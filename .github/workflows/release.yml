@@ -244,6 +244,8 @@ jobs:
           manylinux: ${{ matrix.platform.manylinux }}
           args: --release --out dist -m crates/scrape-py/Cargo.toml --interpreter ${{ matrix.platform.interpreter }}
           sccache: false
+        env:
+          CARGO_BUILD_WARNINGS: warn
 
       # Linux builds run in the manylinux container, which cannot see the host interpreter.
       - name: Build abi3t wheel
@@ -253,6 +255,8 @@ jobs:
           manylinux: ${{ matrix.platform.manylinux }}
           args: --release --out dist -m crates/scrape-py/Cargo.toml --interpreter ${{ runner.os == 'Linux' && 'python3.15t' || steps.free-threaded.outputs.python-path }}
           sccache: false
+        env:
+          CARGO_BUILD_WARNINGS: warn
 
       - name: Assert one wheel per stable ABI
         shell: bash

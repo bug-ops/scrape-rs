@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Release workflow no longer fails the `linux-aarch64` Python wheel build on a cross-linker warning (#340)
+
 ## [0.3.0] - 2026-12-20
 
 ### Breaking Changes
