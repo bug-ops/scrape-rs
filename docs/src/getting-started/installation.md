@@ -8,7 +8,7 @@ Add scrape-core to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-scrape-core = "0.2"
+scrape-core = "0.3"
 ```
 
 Or use `cargo add`:
@@ -23,7 +23,7 @@ scrape-core supports optional features:
 
 ```toml
 [dependencies]
-scrape-core = { version = "0.2", features = ["streaming", "parallel", "simd"] }
+scrape-core = { version = "0.3", features = ["streaming", "parallel", "simd"] }
 ```
 
 scrape-core requires Rust 1.100 or later.

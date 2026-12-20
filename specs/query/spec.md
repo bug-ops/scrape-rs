@@ -8,7 +8,7 @@ related: ["[[plan]]", "[[tasks]]", "[[../product/SRS]]", "[[../soup-api/spec]]"]
 # Query Engine Specification
 
 > [!note]
-> Reverse-engineered from the code in `crates/scrape-core/src/query/` (version 0.2.14, `[Unreleased]` changelog applied). Where code and docs disagree, the code wins and the disagreement is listed in section 9.
+> Reverse-engineered from the code in `crates/scrape-core/src/query/` (version 0.3.0, `[0.3.0]` changelog applied). Where code and docs disagree, the code wins and the disagreement is listed in section 9.
 
 ## 1. Overview
 
@@ -421,4 +421,4 @@ The module SHALL compile warning-free under workspace pedantic and nursery clipp
 - [[plan]], [[tasks]]
 - [[../soup-api/spec]] (`Soup`, `Tag` wrappers, `Error::Query`)
 - [[../product/SRS]]
-- `docs/src/user-guide/querying.md`, `CHANGELOG.md` `[Unreleased]` (#274 follow-ups, #321, #333, #336)
+- `docs/src/user-guide/querying.md`, `CHANGELOG.md` `[0.3.0]` (#274 follow-ups, #321, #333, #336)

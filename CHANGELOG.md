@@ -7,64 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
 ### Breaking Changes
 
 - MSRV is raised from 1.88 to 1.100 and the minimum Python version from 3.10 to 3.11 (#321)
-- `HtmlRewriter`, `RewriterConfig`, `preserve_comments`, `Finished::output` and the `mmap` feature are removed; streaming `on_*` methods return `Result` (#321)
-- `Soup::parse_with_config`, `parse_fragment_with_config` and `parse_batch_with_config` return results; strict mode rejects malformed input, including a document without `<!DOCTYPE html>` (#321)
-- `Error::ParseError` and `Error::parse` are replaced by `Error::Parse`; config and error types are `#[non_exhaustive]` (#321)
+- Removed: `HtmlRewriter`, `RewriterConfig`, `preserve_comments`, `Finished::output`, the `mmap` feature, `ParseWarning`, `ParseResultWithWarnings`, `WarningSeverity`, and WASM `hasSimdSupport()` with the `build:simd` script and `--enable-simd` flag (#321, #333, #336)
+- Streaming `on_*` methods and `Soup::parse_with_config`, `parse_fragment_with_config`, `parse_batch_with_config` return `Result`; strict mode rejects malformed input, including a document without `<!DOCTYPE html>` (#321)
+- `Error::ParseError`/`Error::parse` become `Error::Parse` and `Error::InvalidSelector`/`Error::invalid_selector` become `Error::Query`; config and error types are `#[non_exhaustive]` (#321, #333)
 - `Node` fields, document mutators after build and several `query`/`parser` internals are no longer public (#321)
 - Class attributes are split on ASCII whitespace only (#321)
 - Python, Node.js and WASM constructors and batch parsing raise on parse errors; Node.js and WASM `textNodes` returns descendants and `childrenByName` ignores ASCII case (#321)
-- CLI `-o json` emits objects with `text`, `attrs` and `html` instead of strings for named selectors and for file inputs; `--url` cannot be combined with input files, and with `--select` every positional argument is a file (#321)
-- `ParseWarning`, `ParseResultWithWarnings` and `WarningSeverity` are removed (#333)
-- `Error::InvalidSelector` and `Error::invalid_selector` are replaced by `Error::Query`, converted from `QueryError` (#333)
+- CLI `-o json` emits objects with `text`, `attrs` and `html` for named selectors and file inputs; `--url` cannot be combined with input files, and with `--select` every positional argument is a file (#321)
 - CLI exits with 2 when any input file cannot be read or queried, even if other files matched (#333)
-- WASM `hasSimdSupport()`, the `build:simd` script and the `--enable-simd` flag are removed; published builds never had SIMD (#336)
 
 ### Added
 
-- Python `abi3` wheels and Python 3.15 support (#321)
+- Python `abi3` wheels, free-threaded 3.15t (`abi3t`) wheels and Python 3.15 support (#321, #333)
 - Non-blocking semver check on pull requests (#321)
-- Free-threaded Python 3.15t (`abi3t`) wheels (#333)
 - Reverse-engineered specification package under `specs/` (#337)
-
-### Fixed
-
-- Published `@fast-scrape/node` ships its loader and type files, so it can be imported again (#321)
-- Node.js tests run on Windows, WASM lint checks files, Dependabot auto-merge starts (#321)
-- CLI `--url`, `--timeout`, `-o html` and `:tree` work; `--timeout` is limited to 86400 seconds and an https to http redirect is refused (#321)
-- Selector fast path handles escaped, invalid and duplicate IDs; streaming keeps text and end-tag handlers across chunks (#321)
-- Configured library and binding parsing reports parse errors and `max_depth` overflow; a crafted document can no longer bypass `max_depth` and overflow the stack (#321)
-- `has_class` no longer takes quadratic time on large class attributes (#321)
-- Selectors such as `div.NavBar` match class names and IDs case-sensitively as written (#321)
-- A comment before `<html>` with `include_comments` no longer becomes the document root (#321)
-- Type stubs, package names and documentation match the published packages (#321)
-- The never-published `linux-arm64-musl` Node.js package is no longer listed (#321)
-- Parser keeps non-breaking spaces, spaces next to character references and line breaks inside text (#333)
-- Fragment roots have no hidden parent; trailing comments are kept with `include_comments` (#333)
-- CLI reports `max_depth` overflow and no longer fails on a closed stdout pipe (#333)
-- Release stops when an npm platform package is missing or fails to publish (#333)
-- CI runs checks for CLI, test, bench, fuzz and binding-only changes (#333)
-- READMEs no longer claim SIMD speedups; `SECURITY.md` lists the supported version (#333)
-- `<template>` contents are serialized by `to_html()` and `inner_html()` (#336)
-- Fragment and document parsing apply the same `max_depth` limit to the same markup (#336)
-- CLI invalid selector errors name the selector and the parser cause (#336)
-- `simd` module docs describe the scalar and `memchr` helpers they contain (#336)
-- `cargo bench -p scrape-core` builds with default features and the comparison bench no longer panics (#336)
-- CI runs Rust jobs on `rustfmt.toml` changes; `publish-wasm` can be re-run after a partial release (#336)
 
 ### Changed
 
 - CI and local tasks run through mise with locked tool versions; `Makefile.toml` (cargo-make) is removed, use `mise run <task>` (#298)
 - Lints are tightened: no bare `allow`, no `unsafe`, `unwrap` outside tests is reported (#321)
 
+### Fixed
+
+- Parsing: configured parsing reports parse errors and `max_depth` overflow, fragment and document parsing share the same `max_depth` limit, and a crafted document can no longer overflow the stack (#321, #333, #336)
+- Parser keeps non-breaking spaces, spaces next to character references and line breaks in text; fragment roots have no hidden parent; trailing comments are kept with `include_comments`, and a comment before `<html>` no longer becomes the root (#321, #333)
+- `<template>` contents are serialized by `to_html()` and `inner_html()` (#336)
+- Selectors: the fast path handles escaped, invalid and duplicate IDs, `div.NavBar` matches class names and IDs case-sensitively, and `has_class` is no longer quadratic on large class attributes (#321)
+- Streaming keeps text and end-tag handlers across chunks (#321)
+- CLI: `--url`, `--timeout`, `-o html` and `:tree` work; `--timeout` is limited to 86400 seconds, an https to http redirect is refused, `max_depth` overflow is reported, a closed stdout pipe no longer fails, and invalid selector errors name the selector and the parser cause (#321, #333, #336)
+- Published `@fast-scrape/node` ships its loader and type files; the never-published `linux-arm64-musl` package is no longer listed (#321)
+- Type stubs, package names, READMEs, `SECURITY.md` and `simd` module docs match the published packages and code; READMEs no longer claim SIMD speedups (#321, #333, #336)
+- `cargo bench -p scrape-core` builds with default features and the comparison bench no longer panics (#336)
+- CI: Node.js tests run on Windows, WASM lint checks files, Dependabot auto-merge starts, checks run for CLI, test, bench, fuzz, `rustfmt.toml` and binding-only changes, and `publish-wasm` can be re-run (#321, #333, #336)
+- Release stops when an npm platform package is missing or fails to publish (#333)
+
 ### Dependencies
 
-- Bump `ureq` 3.4 → 3.5, `napi` 3.14.2 → 3.15.0, `lol_html` 3.0.1 → 3.0.2 and other Rust lockfile dependencies (#242)
-- Bump `selectors` 0.41 → 0.42 and adapt to the new `Parser` and `matches_selector` signatures (#251)
+- Bump `selectors` 0.41 → 0.44 with the new `Parser` and `matches_selector` signatures, `ureq` 3.4 → 3.6, `napi` 3.14 → 3.15, `lol_html` 3.0.1 → 3.0.2, `clap` and other Rust lockfile dependencies; add `tracing`, remove unused dependencies (#242, #247, #250, #251, #257, #258, #262, #268, #290, #321)
 - Bump `serde_json` to 1.0.157 (RUSTSEC-2026-0650 and a related `RawValue` advisory) and replace yanked `pin-project-lite` 0.2.17 (#286)
-- Bump `selectors` 0.43 → 0.44, add `tracing`, remove unused dependencies (#321)
+- Bump `@biomejs/biome`, `@napi-rs/cli` and the `@fast-scrape/node-*` platform packages in the Node.js and WASM packages, and `taiki-e/install-action` in CI (#235, #237, #238, #241, #243, #244, #246, #248, #254, #260, #264, #283, #285, #288, #289, #301, #302, #303)
+- Refresh Rust, Node.js (`@biomejs/biome` 2.6, `@napi-rs/cli` 3.12) and Python lockfile dependencies for the release (#338)
 
 ## [0.2.14] - 2026-10-21
 
@@ -455,7 +442,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Zero-copy DOM navigation
 - WASM bundle under 500KB gzipped
 
-[Unreleased]: https://github.com/bug-ops/scrape-rs/compare/v0.2.14...HEAD
+[Unreleased]: https://github.com/bug-ops/scrape-rs/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/bug-ops/scrape-rs/compare/v0.2.14...v0.3.0
 [0.2.14]: https://github.com/bug-ops/scrape-rs/compare/v0.2.13...v0.2.14
 [0.2.13]: https://github.com/bug-ops/scrape-rs/compare/v0.2.12...v0.2.13
 [0.2.12]: https://github.com/bug-ops/scrape-rs/compare/v0.2.11...v0.2.12

@@ -7,7 +7,7 @@ related: ["[[plan]]", "[[tasks]]", "[[../bindings-python/parity-matrix]]", "[[..
 
 # Specification: Node.js bindings (`@fast-scrape/node`)
 
-Reverse-engineered from `crates/scrape-node` at workspace version 0.2.14 (napi-rs 3, `napi9`). Cross-binding comparison: [[../bindings-python/parity-matrix]].
+Reverse-engineered from `crates/scrape-node` at workspace version 0.3.0 (napi-rs 3, `napi9`). Cross-binding comparison: [[../bindings-python/parity-matrix]].
 
 ## 1. Overview
 

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.2.14"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT OR Apache-2.0"
@@ -33,7 +33,7 @@ precomputed-hash = "0.1"
 predicates = "3.1"
 pyo3 = "0.30"
 rayon = "1.12"
-scrape-core = { path = "crates/scrape-core", default-features = false, version = "0.2.14" }
+scrape-core = { path = "crates/scrape-core", default-features = false, version = "0.3.0" }
 selectors = "0.44"
 serde = "1.0"
 serde_json = "1.0"

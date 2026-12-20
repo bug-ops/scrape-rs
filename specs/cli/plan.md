@@ -112,7 +112,7 @@ Gaps: `--select` without `=` (exit 4), `-c always`, `-0` with named text, HTML c
 | `missing_docs = warn` | module and public item docs present; binary-internal items documented |
 | clippy pedantic + nursery | `#[expect(..., reason)]` used for `struct_excessive_bools`, `unused_variables` (no `url`), `unused_self`/`needless_pass_by_ref_mut` |
 | No `#[allow]` | compliant |
-| CHANGELOG updated for breaking changes | CLI breaking changes listed under `[Unreleased]` (#321, #333) |
+| CHANGELOG updated for breaking changes | CLI breaking changes listed under `[0.3.0]` (#321, #333) |
 | PQC | not asserted here; see open question |
 
 ## Risks

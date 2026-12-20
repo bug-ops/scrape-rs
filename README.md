@@ -178,7 +178,7 @@ Same API, consistent performance across all platforms.
 > scrape-rs is **2-135x faster** than competitors for parsing, with **40,000x speedup** for CSS selector queries.
 
 > [!TIP]
-> Run `cargo bench --bench comparison` to benchmark on your hardware.
+> Run `cargo bench -p scrape-core --bench comparison` to benchmark on your hardware.
 
 ## Features
 
@@ -196,7 +196,7 @@ Same API, consistent performance across all platforms.
 
 ```toml
 [dependencies]
-scrape-core = { version = "0.2", features = ["simd", "parallel"] }
+scrape-core = { version = "0.3", features = ["simd", "parallel"] }
 ```
 
 | Feature | Description | Default |
@@ -252,6 +252,8 @@ crates/
 ## Contributing
 
 Contributions welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+
+Build and check tasks run through [mise](https://mise.jdx.dev): install the pinned tools once with `mise install`, then run `mise run ci` for every CI check, or a single task such as `mise run test:rust`.
 
 ## License
 

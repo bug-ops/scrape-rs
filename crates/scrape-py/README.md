@@ -28,9 +28,8 @@ pipenv install fast-scrape
 
 </details>
 
-> [!IMPORTANT]
-> Requires Python 3.11 or later, including 3.15. Wheels use the stable ABI: `abi3` for the standard build, and
-> `abi3t` for free-threaded CPython 3.15 and later (`3.15t`). No wheels are published for `3.13t` or `3.14t`.
+**Important:** Requires Python 3.11 or later, including 3.15. Wheels use the stable ABI: `abi3` for the standard build, and
+`abi3t` for free-threaded CPython 3.15 and later (`3.15t`). No wheels are published for `3.13t` or `3.14t`.
 
 ## Quick start
 
@@ -111,9 +110,8 @@ for soup in soups:
     print(soup.find("title").text)
 ```
 
-> [!TIP]
-> Use `parse_batch()` for processing multiple documents. Uses all CPU cores automatically.
-> It raises `ValueError` for the first document that fails to parse and names its index.
+**Tip:** Use `parse_batch()` for processing multiple documents. Uses all CPU cores automatically.
+It raises `ValueError` for the first document that fails to parse and names its index.
 
 </details>
 

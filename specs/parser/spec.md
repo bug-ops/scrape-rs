@@ -14,7 +14,7 @@ related:
 
 # Parser Specification
 
-Reverse-engineered from `crates/scrape-core/src/parser/*` and the parse-error parts of `crates/scrape-core/src/error.rs` at version 0.2.14 (unreleased changes up to #336). The parser turns UTF-8 HTML into a [[../dom/spec|DOM]] using `html5ever` through a custom `TreeSink`.
+Reverse-engineered from `crates/scrape-core/src/parser/*` and the parse-error parts of `crates/scrape-core/src/error.rs` at version 0.3.0 (changes up to #336). The parser turns UTF-8 HTML into a [[../dom/spec|DOM]] using `html5ever` through a custom `TreeSink`.
 
 ## 1. Overview
 
@@ -179,7 +179,7 @@ WHEN `max_depth` is `0` THE SYSTEM SHALL fail any non-blank input with `MaxDepth
 ### FR-PARSE-019: Strict mode
 WHEN `strict_mode` is `true` and html5ever reports at least one parse error THE SYSTEM SHALL return `Err(ParseError::MalformedHtml { message, span: None })` carrying the first reported message only; a full document without `<!DOCTYPE html>` counts as an error. Depth overflow takes precedence over `MalformedHtml`.
 **Priority**: must
-**Source**: `parser/sink.rs` (`TreeSink::parse_error`, `SinkInner::check`); CHANGELOG [Unreleased] (#321); `docs/src/user-guide/parsing.md` "Strict Mode"
+**Source**: `parser/sink.rs` (`TreeSink::parse_error`, `SinkInner::check`); CHANGELOG [0.3.0] (#321); `docs/src/user-guide/parsing.md` "Strict Mode"
 **Verified by**: `tests/acceptance_271.rs` `test_parse_with_config_strict_stray_end_tag_is_malformed`, `test_parse_with_config_strict_accepts_well_formed_document`; missing-doctype rejection: none found
 
 ### FR-PARSE-020: Recovery in non-strict mode

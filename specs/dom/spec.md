@@ -14,7 +14,7 @@ related:
 
 # DOM Specification
 
-Reverse-engineered from `crates/scrape-core/src/dom/*` at version 0.2.14 (unreleased changes up to #336). Describes the arena-backed document tree, node model, tag interning, lifecycle typestate, id/class index and navigation iterators.
+Reverse-engineered from `crates/scrape-core/src/dom/*` at version 0.3.0 (changes up to #336). Describes the arena-backed document tree, node model, tag interning, lifecycle typestate, id/class index and navigation iterators.
 
 ## 1. Overview
 
@@ -380,7 +380,7 @@ classDiagram
 > `append_child` validates ids with `debug_assert!` only (`dom/document.rs` ~line 125). In release, an invalid `parent_id` still writes `child.parent = Some(parent_id)`, leaving a dangling link. All current callers are the parser, so the severity is low, but the method is `pub`.
 
 > [!question] Building mutators remain public
-> CHANGELOG [Unreleased] (#321) states "document mutators after build ... are no longer public"; `Building`-state mutators (`create_*`, `append_child`, `insert_before`, `remove_from_parent`, `reparent_children`, `set_root`) are still `pub` and re-exported through `DocumentImpl`/`Building`. Intentional (doctests rely on them) or leftover?
+> CHANGELOG [0.3.0] (#321) states "document mutators after build ... are no longer public"; `Building`-state mutators (`create_*`, `append_child`, `insert_before`, `remove_from_parent`, `reparent_children`, `set_root`) are still `pub` and re-exported through `DocumentImpl`/`Building`. Intentional (doctests rely on them) or leftover?
 
 > [!question] No cycle or double-parent protection
 > `append_child`/`insert_before` do not detect attaching an already-attached node or creating a cycle; a cycle would make `descendants`/`ancestors` loop forever. `insert_before` documents the precondition only in prose.

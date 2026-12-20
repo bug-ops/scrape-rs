@@ -7,7 +7,7 @@ related: ["[[spec]]", "[[plan]]", "[[tasks]]", "[[../bindings-node/spec]]", "[[.
 
 # Cross-binding API parity matrix
 
-Reverse-engineered from `crates/scrape-core/src/{soup,tag}.rs`, `crates/scrape-py/src/*.rs`, `crates/scrape-node/src/*.rs`, `crates/scrape-wasm/src/*.rs` at version 0.2.14. Legend: `=` same behavior, `~` renamed or shape differs, `-` missing, `n/a` not applicable to the platform. Linked from [[spec#10 See Also|bindings-python spec]], [[../bindings-node/spec|bindings-node spec]] and [[../bindings-wasm/spec|bindings-wasm spec]].
+Reverse-engineered from `crates/scrape-core/src/{soup,tag}.rs`, `crates/scrape-py/src/*.rs`, `crates/scrape-node/src/*.rs`, `crates/scrape-wasm/src/*.rs` at version 0.3.0. Legend: `=` same behavior, `~` renamed or shape differs, `-` missing, `n/a` not applicable to the platform. Linked from [[spec#10 See Also|bindings-python spec]], [[../bindings-node/spec|bindings-node spec]] and [[../bindings-wasm/spec|bindings-wasm spec]].
 
 ## 1. Naming rules
 

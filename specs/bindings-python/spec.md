@@ -7,7 +7,7 @@ related: ["[[plan]]", "[[tasks]]", "[[parity-matrix]]", "[[../bindings-node/spec
 
 # Specification: Python bindings (`fast-scrape` / `scrape_rs`)
 
-Reverse-engineered from `crates/scrape-py` at workspace version 0.2.14 (pre-1.0, PyO3 0.30). Cross-binding comparison: [[parity-matrix]].
+Reverse-engineered from `crates/scrape-py` at workspace version 0.3.0 (pre-1.0, PyO3 0.30). Cross-binding comparison: [[parity-matrix]].
 
 ## 1. Overview
 
@@ -312,7 +312,7 @@ Python sources SHALL pass `ruff` (rules E, W, F, I, B, C4, UP, ARG, SIM; line le
 > `test_fragment_and_extraction.py::test_children_by_name_case_sensitive` asserts case-insensitive matching (2 matches for `SPAN`/`span`) and its comment says "HTML normalizes to lowercase"; it does not test the ASCII-case-insensitive lookup of the argument (only `test_acceptance_bindings.py` does).
 
 > [!question] Documentation mismatches
-> `docs/src/README.md` calls Python "Stable" and claims an "Identical API" across platforms, while `pyproject.toml` classifier is `Development Status :: 3 - Alpha`, the version is 0.2.14, and the API differs (see [[parity-matrix#8 Gaps summary]]). README performance numbers are not reproducible from the repo tests.
+> `docs/src/README.md` calls Python "Stable" and claims an "Identical API" across platforms, while `pyproject.toml` classifier is `Development Status :: 3 - Alpha`, the version is 0.3.0, and the API differs (see [[parity-matrix#8 Gaps summary]]). README performance numbers are not reproducible from the repo tests.
 
 > [!question] Attribute order
 > `Tag.attrs` order follows a `HashMap`; documentation implies a dict (insertion-ordered) but source order is lost.
