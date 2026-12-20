@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ParseWarning`, `ParseResultWithWarnings` and `WarningSeverity` are removed (#333)
 - `Error::InvalidSelector` and `Error::invalid_selector` are replaced by `Error::Query`, converted from `QueryError` (#333)
 - CLI exits with 2 when any input file cannot be read or queried, even if other files matched (#333)
-- WASM `hasSimdSupport()`, the `build:simd` script and the `--enable-simd` flag are removed; published builds never had SIMD (#PR)
+- WASM `hasSimdSupport()`, the `build:simd` script and the `--enable-simd` flag are removed; published builds never had SIMD (#336)
 
 ### Added
 
@@ -46,12 +46,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release stops when an npm platform package is missing or fails to publish (#333)
 - CI runs checks for CLI, test, bench, fuzz and binding-only changes (#333)
 - READMEs no longer claim SIMD speedups; `SECURITY.md` lists the supported version (#333)
-- `<template>` contents are serialized by `to_html()` and `inner_html()` (#PR)
-- Fragment and document parsing apply the same `max_depth` limit to the same markup (#PR)
-- CLI invalid selector errors name the selector and the parser cause (#PR)
-- `simd` module docs describe the scalar and `memchr` helpers they contain (#PR)
-- `cargo bench -p scrape-core` builds with default features and the comparison bench no longer panics (#PR)
-- CI runs Rust jobs on `rustfmt.toml` changes; `publish-wasm` can be re-run after a partial release (#PR)
+- `<template>` contents are serialized by `to_html()` and `inner_html()` (#336)
+- Fragment and document parsing apply the same `max_depth` limit to the same markup (#336)
+- CLI invalid selector errors name the selector and the parser cause (#336)
+- `simd` module docs describe the scalar and `memchr` helpers they contain (#336)
+- `cargo bench -p scrape-core` builds with default features and the comparison bench no longer panics (#336)
+- CI runs Rust jobs on `rustfmt.toml` changes; `publish-wasm` can be re-run after a partial release (#336)
 
 ### Changed
 
