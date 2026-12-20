@@ -56,9 +56,7 @@ pub fn serialize_node(doc: &Document, id: NodeId, buf: &mut String) {
             buf.push('>');
 
             if !is_void_element(name) {
-                for child_id in doc.children(id) {
-                    serialize_node(doc, child_id, buf);
-                }
+                serialize_inner_html(doc, id, buf);
                 buf.push_str("</");
                 buf.push_str(name);
                 buf.push('>');
@@ -78,7 +76,7 @@ pub fn serialize_node(doc: &Document, id: NodeId, buf: &mut String) {
 /// Serializes only the children of a node to HTML (inner HTML).
 ///
 /// This is equivalent to calling [`serialize_node`] on each child and
-/// concatenating the results.
+/// concatenating the results. The contents of a `template` element count as its children.
 ///
 /// # Examples
 ///
@@ -94,7 +92,7 @@ pub fn serialize_node(doc: &Document, id: NodeId, buf: &mut String) {
 /// assert_eq!(html, "<span>A</span><span>B</span>");
 /// ```
 pub fn serialize_inner_html(doc: &Document, id: NodeId, buf: &mut String) {
-    for child_id in doc.children(id) {
+    for child_id in doc.children(doc.template_contents(id).unwrap_or(id)) {
         serialize_node(doc, child_id, buf);
     }
 }

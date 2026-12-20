@@ -191,3 +191,18 @@ fn test_repl_tree_is_capped_at_100_lines() {
         .success()
         .stdout(predicate::str::contains("... 53 more elements"));
 }
+
+#[test]
+fn test_url_malformed_redirect_does_not_leak_location_into_stderr() {
+    let redirect = "HTTP/1.1 302 Found\r\nLocation: \
+                    ../../../cb?code=SECRET_TOKEN_123\r\nConnection: close\r\n\r\n";
+    let url = serve_once(redirect.as_bytes().to_vec(), Duration::ZERO);
+
+    scrape()
+        .args(["--url", &url, "h1"])
+        .assert()
+        .failure()
+        .stdout("")
+        .stderr(predicate::str::contains("SECRET_TOKEN_123").not())
+        .stderr(predicate::str::contains("cb?code").not());
+}

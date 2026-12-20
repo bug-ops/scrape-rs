@@ -1,7 +1,7 @@
-//! Fast whitespace splitting for CSS class matching.
+//! Allocation-free whitespace splitting for CSS class attributes.
 //!
-//! This module provides allocation-free class attribute parsing. The key function `contains_class`
-//! is designed to replace `split_whitespace().any()` in hot paths with better performance.
+//! Scalar byte loops (no SIMD) that match or iterate class tokens without allocating, as an
+//! alternative to `split_whitespace().any()`.
 
 /// Checks if a byte is ASCII whitespace: space, tab, line feed, form feed or carriage return.
 #[inline]

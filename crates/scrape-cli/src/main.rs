@@ -38,7 +38,7 @@ fn main() -> ExitCode {
         Ok(status) => status.into(),
         Err(e) => {
             if !args.quiet {
-                eprintln!("Error: {e}");
+                eprintln!("Error: {e:#}");
             }
             Status::Failed.into()
         }

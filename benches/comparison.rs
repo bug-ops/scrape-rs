@@ -38,24 +38,26 @@ mod fixtures {
 <html>
 <head><title>Product Catalog</title></head>
 <body>
-<div class="catalog">
+<div class="catalog" id="content">
+<div class="main-content">
+<div class="product-grid">
 "#,
         );
         for i in 0..500 {
             let _ = write!(
                 html,
-                r#"<div class="product-card" id="product-{i}" data-category="cat-{cat}">
+                r#"<article class="product-card" id="product-{i}" data-id="{i}" data-category="cat-{cat}">
     <h2 class="product-title">Product {i}</h2>
     <p class="product-description">Description for product {i}</p>
     <span class="price">${price}</span>
     <button class="add-to-cart">Add to Cart</button>
-</div>
+</article>
 "#,
                 cat = i % 10,
                 price = 10 + (i % 100)
             );
         }
-        html.push_str("</div></body></html>");
+        html.push_str("</div></div></div></body></html>");
         html
     }
 
@@ -135,9 +137,9 @@ fn bench_find_all(c: &mut Criterion) {
     let medium = fixtures::medium();
     let soup = Soup::parse(&medium);
 
-    group.bench_function("all_divs", |b| {
+    group.bench_function("all_articles", |b| {
         b.iter(|| {
-            let _ = soup.find_all(black_box("div")).unwrap();
+            let _ = soup.find_all(black_box("article")).unwrap();
         });
     });
 

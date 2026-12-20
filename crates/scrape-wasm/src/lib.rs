@@ -7,7 +7,7 @@
 //! # Example
 //!
 //! ```javascript
-//! import init, { Soup, parseBatch, hasSimdSupport, version } from '@fast-scrape/wasm';
+//! import init, { Soup, parseBatch, version } from '@fast-scrape/wasm';
 //!
 //! await init();
 //!
@@ -19,8 +19,6 @@
 //! // Batch processing (sequential in WASM)
 //! const soups = parseBatch(["<div>A</div>", "<div>B</div>"]);
 //!
-//! // Check SIMD support
-//! console.log("SIMD:", hasSimdSupport());
 //! console.log("Version:", version());
 //! ```
 
@@ -74,19 +72,6 @@ pub fn parse_batch(documents: Vec<String>) -> Result<Vec<Soup>, JsError> {
             Ok(Soup::from_core(soup))
         })
         .collect()
-}
-
-/// Check if WASM SIMD is supported in the current environment.
-///
-/// Returns true if the module was compiled with SIMD support and
-/// is running on a platform that supports SIMD128 instructions.
-///
-/// SIMD support requires:
-/// - Chrome 91+ / Firefox 89+ / Safari 16.4+
-/// - Module built with RUSTFLAGS='-C target-feature=+simd128'
-#[wasm_bindgen(js_name = "hasSimdSupport")]
-pub fn has_simd_support() -> bool {
-    cfg!(target_feature = "simd128")
 }
 
 /// Get the library version.

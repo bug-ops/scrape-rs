@@ -7,7 +7,7 @@ use wasm_bindgen_test::*;
 
 wasm_bindgen_test_configure!(run_in_browser);
 
-use scrape_wasm::{Soup, SoupConfig, has_simd_support, parse_batch, version};
+use scrape_wasm::{Soup, SoupConfig, parse_batch, version};
 
 // ==================== Module Tests ====================
 
@@ -16,12 +16,6 @@ fn test_version() {
     let v = version();
     assert_ne!(v, "");
     assert!(v.starts_with("0."));
-}
-
-#[wasm_bindgen_test]
-fn test_simd_check() {
-    // Verify it doesn't panic and returns a bool
-    let _ = has_simd_support();
 }
 
 // ==================== SoupConfig Tests ====================

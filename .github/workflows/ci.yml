@@ -51,6 +51,7 @@ jobs:
               - 'rust-toolchain.toml'
               - '.cargo/**'
               - 'clippy.toml'
+              - 'rustfmt.toml'
               - 'deny.toml'
             rust:
               - *core

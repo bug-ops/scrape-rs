@@ -69,6 +69,8 @@ struct SinkInner {
     config: ParseConfig,
     /// Depth of each `NodeId`, used for max-depth enforcement.
     depth_map: HashMap<NodeId, usize>,
+    /// Depth of the root element: a fragment's hidden `html` wrapper is charged as in a document.
+    root_depth: usize,
     /// Whitespace held back until more text shows whether it belongs to a longer run; html5ever
     /// splits one run into chunks at line breaks and character references.
     pending_blank: Option<(TextSlot, StrTendril)>,
@@ -91,6 +93,7 @@ impl SinkInner {
             document: DocumentImpl::<Building>::with_capacity(capacity),
             config,
             depth_map: HashMap::new(),
+            root_depth: 1,
             pending_blank: None,
             blank_before_table: HashMap::new(),
             leading_comments: Vec::new(),
@@ -241,7 +244,10 @@ impl SinkInner {
             self.end_text_run_at_child(*id, child_id);
         }
 
-        let child_depth = parent_depth + 1;
+        let child_depth = match parent {
+            SinkHandle::Document => self.root_depth,
+            _ => parent_depth + 1,
+        };
         if child_depth > self.config.max_depth {
             self.depth_exceeded = true;
             return;
@@ -330,6 +336,7 @@ impl SinkInner {
         if flags.template {
             let contents_id =
                 self.document.create_element("template-contents".to_string(), HashMap::new());
+            self.document.set_template_contents(node_id, contents_id);
             SinkHandle::Template(node_id, contents_id)
         } else {
             SinkHandle::Node(node_id)
@@ -592,6 +599,7 @@ pub fn parse_html_fragment(
         QualName::new(None, html5ever::ns!(html), html5ever::LocalName::from(context));
 
     let sink = DocBuilderSink::new(config.clone(), 64);
+    sink.inner.borrow_mut().root_depth = if context == "html" { 1 } else { 2 };
     let sink = html5ever_parse_fragment(sink, ParseOpts::default(), context_name, vec![], false)
         .from_utf8()
         .read_from(&mut html.as_bytes())
