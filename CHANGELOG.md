@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- CI and local tasks run through mise with locked tool versions; `Makefile.toml` (cargo-make) is removed, use `mise run <task>`
+- CI and local tasks run through mise with locked tool versions; `Makefile.toml` (cargo-make) is removed, use `mise run <task>` (#298)
 
 ### Dependencies
 
