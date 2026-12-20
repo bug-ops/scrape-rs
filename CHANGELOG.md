@@ -9,44 +9,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
-- MSRV is raised from 1.88 to 1.100 and the minimum Python version from 3.10 to 3.11
-- `HtmlRewriter`, `RewriterConfig`, `preserve_comments`, `Finished::output` and the `mmap` feature are removed; streaming `on_*` methods return `Result`
-- `Soup::parse_with_config`, `parse_fragment_with_config` and `parse_batch_with_config` return results; strict mode rejects malformed input, including a document without `<!DOCTYPE html>`
-- `Error::ParseError` and `Error::parse` are replaced by `Error::Parse`; config and error types are `#[non_exhaustive]`
-- `Node` fields, document mutators after build and several `query`/`parser` internals are no longer public
-- Class attributes are split on ASCII whitespace only
-- Python, Node.js and WASM constructors and batch parsing raise on parse errors; Node.js and WASM `textNodes` returns descendants and `childrenByName` ignores ASCII case
-- CLI `-o json` emits objects with `text`, `attrs` and `html` instead of strings for named selectors and for file inputs; `--url` cannot be combined with input files, and with `--select` every positional argument is a file
+- MSRV is raised from 1.88 to 1.100 and the minimum Python version from 3.10 to 3.11 (#321)
+- `HtmlRewriter`, `RewriterConfig`, `preserve_comments`, `Finished::output` and the `mmap` feature are removed; streaming `on_*` methods return `Result` (#321)
+- `Soup::parse_with_config`, `parse_fragment_with_config` and `parse_batch_with_config` return results; strict mode rejects malformed input, including a document without `<!DOCTYPE html>` (#321)
+- `Error::ParseError` and `Error::parse` are replaced by `Error::Parse`; config and error types are `#[non_exhaustive]` (#321)
+- `Node` fields, document mutators after build and several `query`/`parser` internals are no longer public (#321)
+- Class attributes are split on ASCII whitespace only (#321)
+- Python, Node.js and WASM constructors and batch parsing raise on parse errors; Node.js and WASM `textNodes` returns descendants and `childrenByName` ignores ASCII case (#321)
+- CLI `-o json` emits objects with `text`, `attrs` and `html` instead of strings for named selectors and for file inputs; `--url` cannot be combined with input files, and with `--select` every positional argument is a file (#321)
 
 ### Added
 
-- Python `abi3` wheels and Python 3.15 support
-- Non-blocking semver check on pull requests
+- Python `abi3` wheels and Python 3.15 support (#321)
+- Non-blocking semver check on pull requests (#321)
 
 ### Fixed
 
-- Published `@fast-scrape/node` ships its loader and type files, so it can be imported again
-- Node.js tests run on Windows, WASM lint checks files, Dependabot auto-merge starts
-- CLI `--url`, `--timeout`, `-o html` and `:tree` work; `--timeout` is limited to 86400 seconds and an https to http redirect is refused
-- Selector fast path handles escaped, invalid and duplicate IDs; streaming keeps text and end-tag handlers across chunks
-- Configured library and binding parsing reports parse errors and `max_depth` overflow; a crafted document can no longer bypass `max_depth` and overflow the stack
-- `has_class` no longer takes quadratic time on large class attributes
-- Selectors such as `div.NavBar` match class names and IDs case-sensitively as written
-- A comment before `<html>` with `include_comments` no longer becomes the document root
-- Type stubs, package names and documentation match the published packages
-- The never-published `linux-arm64-musl` Node.js package is no longer listed
+- Published `@fast-scrape/node` ships its loader and type files, so it can be imported again (#321)
+- Node.js tests run on Windows, WASM lint checks files, Dependabot auto-merge starts (#321)
+- CLI `--url`, `--timeout`, `-o html` and `:tree` work; `--timeout` is limited to 86400 seconds and an https to http redirect is refused (#321)
+- Selector fast path handles escaped, invalid and duplicate IDs; streaming keeps text and end-tag handlers across chunks (#321)
+- Configured library and binding parsing reports parse errors and `max_depth` overflow; a crafted document can no longer bypass `max_depth` and overflow the stack (#321)
+- `has_class` no longer takes quadratic time on large class attributes (#321)
+- Selectors such as `div.NavBar` match class names and IDs case-sensitively as written (#321)
+- A comment before `<html>` with `include_comments` no longer becomes the document root (#321)
+- Type stubs, package names and documentation match the published packages (#321)
+- The never-published `linux-arm64-musl` Node.js package is no longer listed (#321)
 
 ### Changed
 
 - CI and local tasks run through mise with locked tool versions; `Makefile.toml` (cargo-make) is removed, use `mise run <task>` (#298)
-- Lints are tightened: no bare `allow`, no `unsafe`, `unwrap` outside tests is reported
+- Lints are tightened: no bare `allow`, no `unsafe`, `unwrap` outside tests is reported (#321)
 
 ### Dependencies
 
 - Bump `ureq` 3.4 → 3.5, `napi` 3.14.2 → 3.15.0, `lol_html` 3.0.1 → 3.0.2 and other Rust lockfile dependencies (#242)
 - Bump `selectors` 0.41 → 0.42 and adapt to the new `Parser` and `matches_selector` signatures (#251)
 - Bump `serde_json` to 1.0.157 (RUSTSEC-2026-0650 and a related `RawValue` advisory) and replace yanked `pin-project-lite` 0.2.17 (#286)
-- Bump `selectors` 0.43 → 0.44, add `tracing`, remove unused dependencies
+- Bump `selectors` 0.43 → 0.44, add `tracing`, remove unused dependencies (#321)
 
 ## [0.2.14] - 2026-10-21
 
