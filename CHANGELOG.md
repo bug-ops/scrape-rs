@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Release workflow no longer fails the `linux-aarch64` Python wheel build on a cross-linker warning (#340)
+- Release workflow builds x86_64 macOS artifacts on `macos-latest` because the `macos-14` runner is no longer available (#341)
 
 ## [0.3.0] - 2026-12-20
 
