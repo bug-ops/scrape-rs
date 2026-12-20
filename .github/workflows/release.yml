@@ -120,7 +120,7 @@ jobs:
             archive: tar.gz
 
           - name: darwin-x86_64
-            os: macos-14
+            os: macos-latest
             target: x86_64-apple-darwin
             archive: tar.gz
 
@@ -206,7 +206,7 @@ jobs:
             interpreter: python3.11
 
           - name: macos-x86_64
-            os: macos-14
+            os: macos-latest
             target: x86_64-apple-darwin
             manylinux: auto
             interpreter: python
@@ -357,7 +357,7 @@ jobs:
             target: aarch64-unknown-linux-gnu
 
           - name: darwin-x64
-            os: macos-14
+            os: macos-latest
             target: x86_64-apple-darwin
 
           - name: darwin-arm64
