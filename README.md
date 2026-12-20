@@ -22,6 +22,8 @@ cargo install scrape-cli         # CLI tool
 <details open>
 <summary><strong>Python</strong></summary>
 
+Requires Python 3.11 or later.
+
 ```python
 from scrape_rs import Soup
 
@@ -71,7 +73,7 @@ for el in soup.select("div.content").unwrap() {
 ```
 
 > [!IMPORTANT]
-> Requires Rust 1.88 or later.
+> Requires Rust 1.100 or later.
 
 </details>
 
@@ -99,7 +101,7 @@ scrape 'h1' page.html
 # Extract from URL via curl
 curl -s example.com | scrape 'title'
 
-# Output as JSON
+# Output as JSON (each match has text, attrs, and html)
 scrape -o json 'a[href]' page.html
 ```
 
@@ -177,13 +179,12 @@ Same API, consistent performance across all platforms.
 
 > [!TIP]
 > Run `cargo bench --bench comparison` to benchmark on your hardware.
-> See [Performance Guide](docs/src/performance/benchmarks.md) for full analysis and reproduction instructions.
 
 ## Features
 
 - **Fast** — 8x faster parsing than BeautifulSoup4, 2x faster than Cheerio, with 100-7000x query speedups
 - **Batch processing** — 3-5x speedup parsing multiple documents in parallel (Rayon work-stealing)
-- **Streaming parser** — Constant O(1) memory for large files (16 KB vs 120+ MB for 100 MB files)
+- **Streaming parser** — Processes large files in chunks without building a DOM (Rust only)
 - **Cross-platform** — Rust, Python, Node.js, and browsers
 - **Consistent API** — Same interface everywhere with compile-time type safety
 - **Memory-safe** — Pure Rust core, zero unsafe code
@@ -203,12 +204,11 @@ scrape-core = { version = "0.2", features = ["simd", "parallel"] }
 |---------|-------------|---------|
 | `simd` | SIMD-accelerated parsing | No |
 | `parallel` | Parallel batch processing via Rayon | No |
-| `streaming` | Streaming parser with constant O(1) memory | No |
-| `mmap` | Memory-mapped file support for zero-copy parsing | No |
+| `streaming` | Streaming parser that processes HTML in chunks without building a DOM | No |
 | `full` | Enable all features | No |
 
 > [!NOTE]
-> Python and Node.js bindings enable `simd` and `parallel` by default. WASM uses `simd` only (no threads). Streaming is opt-in for all platforms.
+> Python and Node.js bindings enable `simd` and `parallel`. The WASM bindings use default features. Streaming is available from Rust only, behind the `streaming` feature.
 
 </details>
 
@@ -234,7 +234,7 @@ The core is powered by battle-tested libraries:
 - [cssparser](https://crates.io/crates/cssparser) — CSS parser
 
 **Streaming Parser (Cloudflare):**
-- [lol_html](https://github.com/cloudflare/lol_html) — High-performance streaming HTML parser with constant-memory event-driven API
+- [lol_html](https://github.com/cloudflare/lol_html) — High-performance streaming HTML parser with an event-driven API
 
 <details>
 <summary><strong>Project structure</strong></summary>

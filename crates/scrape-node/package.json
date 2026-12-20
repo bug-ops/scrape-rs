@@ -3,18 +3,11 @@
   "version": "0.2.14",
   "description": "High-performance HTML parsing library for Node.js",
   "main": "index.js",
-  "module": "index.mjs",
   "types": "index.d.ts",
   "exports": {
     ".": {
-      "import": {
-        "types": "./index.d.ts",
-        "default": "./index.mjs"
-      },
-      "require": {
-        "types": "./index.d.ts",
-        "default": "./index.js"
-      }
+      "types": "./index.d.ts",
+      "default": "./index.js"
     }
   },
   "napi": {
@@ -25,13 +18,11 @@
       "x86_64-unknown-linux-gnu",
       "x86_64-unknown-linux-musl",
       "aarch64-unknown-linux-gnu",
-      "aarch64-unknown-linux-musl",
       "x86_64-pc-windows-msvc"
     ]
   },
   "files": [
     "index.js",
-    "index.mjs",
     "index.d.ts"
   ],
   "engines": {
@@ -42,7 +33,7 @@
     "build": "napi build --platform --release",
     "build:debug": "napi build --platform",
     "prepublishOnly": "napi prepublish -t npm",
-    "test": "node --test 'tests/**/*.test.js'",
+    "test": "node scripts/run-tests.mjs",
     "lint": "biome check .",
     "lint:fix": "biome check --write ."
   },
@@ -68,15 +59,8 @@
     "@fast-scrape/node-darwin-arm64": "0.2.14",
     "@fast-scrape/node-darwin-x64": "0.2.14",
     "@fast-scrape/node-linux-arm64-gnu": "0.2.14",
-    "@fast-scrape/node-linux-arm64-musl": "0.2.14",
     "@fast-scrape/node-linux-x64-gnu": "0.2.14",
     "@fast-scrape/node-linux-x64-musl": "0.2.14",
     "@fast-scrape/node-win32-x64-msvc": "0.2.14"
-  },
-  "dependencies": {
-    "@emnapi/core": "~1.11.3",
-    "@emnapi/runtime": "1.11.3",
-    "@octokit/core": "~7.0.8",
-    "typanion": "^3.14.0"
   }
 }

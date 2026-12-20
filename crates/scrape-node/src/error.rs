@@ -3,7 +3,7 @@
 //! Maps scrape_core errors to napi errors.
 
 use napi::{Error, Status};
-use scrape_core::QueryError;
+use scrape_core::{ParseError, QueryError};
 
 /// Convert query errors to napi errors.
 pub trait IntoNapiError {
@@ -14,10 +14,18 @@ pub trait IntoNapiError {
 impl IntoNapiError for QueryError {
     fn into_napi_error(self) -> Error {
         match self {
-            QueryError::InvalidSelector { message, .. } => {
+            Self::InvalidSelector { message, .. } => {
                 Error::new(Status::InvalidArg, format!("Invalid CSS selector: {message}"))
             }
+            other => Error::new(Status::InvalidArg, other.to_string()),
         }
+    }
+}
+
+/// Convert parse errors to napi errors.
+impl IntoNapiError for ParseError {
+    fn into_napi_error(self) -> Error {
+        Error::new(Status::InvalidArg, self.to_string())
     }
 }
 

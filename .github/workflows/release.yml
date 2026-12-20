@@ -197,41 +197,57 @@ jobs:
             os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
             manylinux: auto
+            interpreter: python3.11
 
           - name: linux-aarch64
             os: ubuntu-latest
             target: aarch64-unknown-linux-gnu
             manylinux: auto
+            interpreter: python3.11
 
           - name: macos-x86_64
             os: macos-14
             target: x86_64-apple-darwin
             manylinux: auto
+            interpreter: python
 
           - name: macos-aarch64
             os: macos-latest
             target: aarch64-apple-darwin
             manylinux: auto
+            interpreter: python
 
           - name: windows-x86_64
             os: windows-latest
             target: x86_64-pc-windows-msvc
             manylinux: auto
+            interpreter: python
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12'
+          python-version: '3.11'
 
       - name: Build wheels
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           target: ${{ matrix.platform.target }}
           manylinux: ${{ matrix.platform.manylinux }}
-          args: --release --out dist -m crates/scrape-py/Cargo.toml --find-interpreter
+          args: --release --out dist -m crates/scrape-py/Cargo.toml --interpreter ${{ matrix.platform.interpreter }}
           sccache: false
+
+      - name: Assert a single stable-ABI wheel
+        shell: bash
+        run: |
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          abi3=(dist/*-cp311-abi3-*.whl)
+          if [[ ${#wheels[@]} -ne 1 || ${#abi3[@]} -ne 1 ]]; then
+            echo "::error::expected exactly one cp311-abi3 wheel, got: ${wheels[*]:-none}"
+            exit 1
+          fi
 
       - name: Upload wheels
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -319,11 +335,6 @@ jobs:
             os: ubuntu-latest
             target: aarch64-unknown-linux-gnu
 
-          # TODO: linux-arm64-musl requires proper cross-compiler setup
-          # - name: linux-arm64-musl
-          #   os: ubuntu-latest
-          #   target: aarch64-unknown-linux-musl
-
           - name: darwin-x64
             os: macos-14
             target: x86_64-apple-darwin
@@ -407,10 +418,6 @@ jobs:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
 
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 10.34.10
-
       - name: Download all bindings
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -428,14 +435,15 @@ jobs:
             fi
           done
 
-      - name: Install dependencies
+      - name: Pack and verify the packages
         working-directory: crates/scrape-node
-        run: pnpm install --frozen-lockfile
+        run: scripts/verify-package.sh linux-x64-gnu "$RUNNER_TEMP/tarballs"
 
       - name: Publish platform packages
         working-directory: crates/scrape-node
         run: |
-          for platform in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl win32-x64-msvc; do
+          npm publish "$RUNNER_TEMP"/tarballs/fast-scrape-node-linux-x64-gnu-*.tgz --access public --provenance || true
+          for platform in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-musl win32-x64-msvc; do
             if [[ -f "npm/$platform/package.json" ]] && ls npm/$platform/*.node 1>/dev/null 2>&1; then
               echo "Publishing @fast-scrape/node-$platform"
               cd npm/$platform
@@ -445,8 +453,8 @@ jobs:
           done
 
       - name: Publish main package
-        working-directory: crates/scrape-node
-        run: pnpm publish --access public --no-git-checks --provenance --ignore-scripts
+        run: |
+          npm publish "$RUNNER_TEMP/tarballs/fast-scrape-node-${{ needs.validate.outputs.version }}.tgz" --access public --provenance
 
   # ==========================================================================
   # Build and publish WASM
@@ -487,9 +495,11 @@ jobs:
       - name: Build WASM
         run: wasm-pack build crates/scrape-wasm --target web --release --scope fast-scrape
 
-      - name: Fix package name
+      - name: Set package name
+        working-directory: crates/scrape-wasm/pkg
         run: |
-          sed -i 's/"name": "@fast-scrape\/scrape-wasm"/"name": "@fast-scrape\/wasm"/' crates/scrape-wasm/pkg/package.json
+          npm pkg set name=@fast-scrape/wasm
+          test "$(npm pkg get name)" = '"@fast-scrape/wasm"'
 
       - name: Verify bundle size
         run: |

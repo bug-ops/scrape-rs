@@ -40,7 +40,7 @@ use super::{
 pub struct DocumentImpl<S: DocumentState = Queryable> {
     arena: Arena<Node>,
     root: Option<NodeId>,
-    index: Option<DocumentIndex>,
+    index: DocumentIndex,
     _state: PhantomData<S>,
 }
 
@@ -81,7 +81,12 @@ impl DocumentImpl<Building> {
     /// Use this when you know the approximate number of nodes to avoid reallocations.
     #[must_use]
     pub fn with_capacity(capacity: usize) -> Self {
-        Self { arena: Arena::with_capacity(capacity), root: None, index: None, _state: PhantomData }
+        Self {
+            arena: Arena::with_capacity(capacity),
+            root: None,
+            index: DocumentIndex::default(),
+            _state: PhantomData,
+        }
     }
 
     /// Sets the root node ID.
@@ -261,8 +266,9 @@ impl DocumentImpl<Building> {
 
     /// Transitions the document from Building to Queryable state.
     ///
-    /// This is a one-way transition. Once built, the document structure
-    /// cannot be modified.
+    /// This is a one-way transition and the only place where the [`DocumentIndex`] is built:
+    /// the tree reachable from the root is indexed in document order, so nodes outside it
+    /// (template contents, detached nodes) are never returned by indexed lookups.
     ///
     /// # Examples
     ///
@@ -278,103 +284,42 @@ impl DocumentImpl<Building> {
     /// // Transition to queryable state
     /// let doc = doc.build();
     /// ```
+    ///
+    /// A built document cannot be mutated:
+    ///
+    /// ```compile_fail,E0599
+    /// use std::collections::HashMap;
+    ///
+    /// use scrape_core::Document;
+    ///
+    /// let mut doc = Document::default();
+    /// doc.create_element("div", HashMap::new());
+    /// ```
     #[must_use]
     pub fn build(self) -> DocumentImpl<Queryable> {
-        DocumentImpl { arena: self.arena, root: self.root, index: self.index, _state: PhantomData }
+        let index = self.build_index();
+        DocumentImpl { arena: self.arena, root: self.root, index, _state: PhantomData }
+    }
+
+    fn build_index(&self) -> DocumentIndex {
+        let mut index = DocumentIndex::default();
+        let Some(root) = self.root else { return index };
+        for id in std::iter::once(root).chain(self.descendants(root)) {
+            let Some(attributes) = self.get(id).and_then(|n| n.kind.attributes()) else { continue };
+            if let Some(value) = attributes.get("id") {
+                index.register_id(value.clone(), id);
+            }
+            if let Some(value) = attributes.get("class") {
+                index.register_classes(value, id);
+            }
+        }
+        index
     }
 }
 
 // ==================== Queryable State ====================
 
 impl DocumentImpl<Queryable> {
-    /// Creates a new empty document in queryable state.
-    ///
-    /// This is a convenience method for backward compatibility.
-    /// Internally, it creates a Building document and immediately transitions to Queryable.
-    #[must_use]
-    pub fn new() -> Self {
-        DocumentImpl::<Building>::new().build()
-    }
-
-    /// Creates a new empty document with the specified capacity in queryable state.
-    ///
-    /// This is a convenience method for backward compatibility.
-    #[must_use]
-    pub fn with_capacity(capacity: usize) -> Self {
-        DocumentImpl::<Building>::with_capacity(capacity).build()
-    }
-
-    /// Sets the root node ID.
-    ///
-    /// Available on Queryable for backward compatibility with tests.
-    pub fn set_root(&mut self, id: NodeId) {
-        self.root = Some(id);
-    }
-
-    /// Creates a new element node and returns its ID.
-    ///
-    /// Available on Queryable for backward compatibility with tests.
-    pub fn create_element(
-        &mut self,
-        name: impl Into<String>,
-        attributes: HashMap<String, String>,
-    ) -> NodeId {
-        NodeId::new(self.arena.alloc(Node::element(name, attributes)))
-    }
-
-    /// Creates a new text node and returns its ID.
-    ///
-    /// Available on Queryable for backward compatibility with tests.
-    pub fn create_text(&mut self, content: impl Into<String>) -> NodeId {
-        NodeId::new(self.arena.alloc(Node::text(content)))
-    }
-
-    /// Creates a new comment node and returns its ID.
-    ///
-    /// Available on Queryable for backward compatibility with tests.
-    pub fn create_comment(&mut self, content: impl Into<String>) -> NodeId {
-        NodeId::new(self.arena.alloc(Node::comment(content)))
-    }
-
-    /// Appends a child node to a parent.
-    ///
-    /// Available on Queryable for backward compatibility with tests.
-    ///
-    /// Updates parent, `first_child`, `last_child`, and sibling links.
-    ///
-    /// # Panics
-    ///
-    /// Panics in debug builds if `parent_id` or `child_id` are invalid.
-    pub fn append_child(&mut self, parent_id: NodeId, child_id: NodeId) {
-        debug_assert!(parent_id.index() < self.arena.len(), "Invalid parent_id");
-        debug_assert!(child_id.index() < self.arena.len(), "Invalid child_id");
-
-        // Get current last child of parent
-        let prev_last = self.arena.get(parent_id.index()).and_then(|p| p.last_child);
-
-        // Update child's parent and prev_sibling
-        if let Some(child) = self.arena.get_mut(child_id.index()) {
-            child.parent = Some(parent_id);
-            child.prev_sibling = prev_last;
-            child.next_sibling = None;
-        }
-
-        // Update previous last child's next_sibling
-        if let Some(prev_id) = prev_last
-            && let Some(prev) = self.arena.get_mut(prev_id.index())
-        {
-            prev.next_sibling = Some(child_id);
-        }
-
-        // Update parent's first_child (if first) and last_child
-        if let Some(parent) = self.arena.get_mut(parent_id.index()) {
-            if parent.first_child.is_none() {
-                parent.first_child = Some(child_id);
-            }
-            parent.last_child = Some(child_id);
-        }
-    }
-
     /// Seals the document, preventing any future modifications.
     ///
     /// This is a one-way transition for when you need to guarantee
@@ -382,14 +327,6 @@ impl DocumentImpl<Queryable> {
     #[must_use]
     pub fn seal(self) -> DocumentImpl<Sealed> {
         DocumentImpl { arena: self.arena, root: self.root, index: self.index, _state: PhantomData }
-    }
-
-    /// Sets the document index.
-    ///
-    /// Only available in Queryable state since index would be invalidated
-    /// by structural modifications.
-    pub fn set_index(&mut self, index: DocumentIndex) {
-        self.index = Some(index);
     }
 }
 
@@ -435,7 +372,7 @@ impl<S: MutableState> DocumentImpl<S> {
     /// Only available for documents in mutable states (Building).
     #[inline]
     #[must_use]
-    pub fn get_mut(&mut self, id: NodeId) -> Option<&mut Node> {
+    pub(crate) fn get_mut(&mut self, id: NodeId) -> Option<&mut Node> {
         self.arena.get_mut(id.index())
     }
 }
@@ -443,12 +380,12 @@ impl<S: MutableState> DocumentImpl<S> {
 // ==================== Queryable State Methods ====================
 
 impl<S: QueryableState> DocumentImpl<S> {
-    /// Returns the document index, if built.
+    /// Returns the id/class index built from the tree.
     ///
     /// Only available in queryable states (Queryable, Sealed).
     #[must_use]
-    pub fn index(&self) -> Option<&DocumentIndex> {
-        self.index.as_ref()
+    pub fn index(&self) -> &DocumentIndex {
+        &self.index
     }
 }
 
@@ -501,9 +438,9 @@ impl<S: DocumentState> DocumentImpl<S> {
     /// ```
     /// use std::collections::HashMap;
     ///
-    /// use scrape_core::Document;
+    /// use scrape_core::{Building, DocumentImpl};
     ///
-    /// let mut doc = Document::new();
+    /// let mut doc = DocumentImpl::<Building>::new();
     /// let parent = doc.create_element("div", HashMap::new());
     /// let child1 = doc.create_element("span", HashMap::new());
     /// let child2 = doc.create_element("span", HashMap::new());
@@ -528,9 +465,9 @@ impl<S: DocumentState> DocumentImpl<S> {
     /// ```
     /// use std::collections::HashMap;
     ///
-    /// use scrape_core::Document;
+    /// use scrape_core::{Building, DocumentImpl};
     ///
-    /// let mut doc = Document::new();
+    /// let mut doc = DocumentImpl::<Building>::new();
     /// let grandparent = doc.create_element("html", HashMap::new());
     /// let parent = doc.create_element("body", HashMap::new());
     /// let child = doc.create_element("div", HashMap::new());
@@ -555,9 +492,9 @@ impl<S: DocumentState> DocumentImpl<S> {
     /// ```
     /// use std::collections::HashMap;
     ///
-    /// use scrape_core::Document;
+    /// use scrape_core::{Building, DocumentImpl};
     ///
-    /// let mut doc = Document::new();
+    /// let mut doc = DocumentImpl::<Building>::new();
     /// let root = doc.create_element("html", HashMap::new());
     /// let child1 = doc.create_element("head", HashMap::new());
     /// let child2 = doc.create_element("body", HashMap::new());
@@ -584,9 +521,9 @@ impl<S: DocumentState> DocumentImpl<S> {
     /// ```
     /// use std::collections::HashMap;
     ///
-    /// use scrape_core::Document;
+    /// use scrape_core::{Building, DocumentImpl};
     ///
-    /// let mut doc = Document::new();
+    /// let mut doc = DocumentImpl::<Building>::new();
     /// let parent = doc.create_element("ul", HashMap::new());
     /// let child1 = doc.create_element("li", HashMap::new());
     /// let child2 = doc.create_element("li", HashMap::new());
@@ -614,9 +551,9 @@ impl<S: DocumentState> DocumentImpl<S> {
     /// ```
     /// use std::collections::HashMap;
     ///
-    /// use scrape_core::Document;
+    /// use scrape_core::{Building, DocumentImpl};
     ///
-    /// let mut doc = Document::new();
+    /// let mut doc = DocumentImpl::<Building>::new();
     /// let parent = doc.create_element("ul", HashMap::new());
     /// let child1 = doc.create_element("li", HashMap::new());
     /// let child2 = doc.create_element("li", HashMap::new());
@@ -643,9 +580,9 @@ impl<S: DocumentState> DocumentImpl<S> {
     /// ```
     /// use std::collections::HashMap;
     ///
-    /// use scrape_core::Document;
+    /// use scrape_core::{Building, DocumentImpl};
     ///
-    /// let mut doc = Document::new();
+    /// let mut doc = DocumentImpl::<Building>::new();
     /// let parent = doc.create_element("ul", HashMap::new());
     /// let child1 = doc.create_element("li", HashMap::new());
     /// let child2 = doc.create_element("li", HashMap::new());
@@ -807,7 +744,44 @@ impl<S: DocumentState> Iterator for SiblingsIter<'_, S> {
 
 // ==================== Iterator Extensions ====================
 
-impl<'a, S: DocumentState> ChildrenIter<'a, S> {
+/// Defines the element-only view of a node iterator and its `elements()` adapter.
+macro_rules! element_iter {
+    ($(#[$struct_meta:meta])* $base:ident => $element:ident, $(#[$method_meta:meta])*) => {
+        impl<'a, S: DocumentState> $base<'a, S> {
+            $(#[$method_meta])*
+            #[must_use]
+            pub fn elements(self) -> $element<'a, S> {
+                $element { inner: self }
+            }
+        }
+
+        $(#[$struct_meta])*
+        #[derive(Debug)]
+        pub struct $element<'a, S: DocumentState = Queryable> {
+            inner: $base<'a, S>,
+        }
+
+        impl<S: DocumentState> Iterator for $element<'_, S> {
+            type Item = NodeId;
+
+            #[inline]
+            fn next(&mut self) -> Option<Self::Item> {
+                loop {
+                    let id = self.inner.next()?;
+                    if self.inner.doc.get(id).is_some_and(|n| n.kind.is_element()) {
+                        return Some(id);
+                    }
+                }
+            }
+        }
+    };
+}
+
+element_iter!(
+    /// Iterator over element children only.
+    ///
+    /// Created by [`ChildrenIter::elements`].
+    ChildrenIter => ElementChildrenIter,
     /// Returns an iterator over only element children (skipping text/comment nodes).
     ///
     /// This is more efficient than using `.filter()` externally because
@@ -826,35 +800,13 @@ impl<'a, S: DocumentState> ChildrenIter<'a, S> {
     /// let count = doc.children(div.node_id()).elements().count();
     /// assert_eq!(count, 2); // span, span
     /// ```
-    #[must_use]
-    pub fn elements(self) -> ElementChildrenIter<'a, S> {
-        ElementChildrenIter { inner: self }
-    }
-}
+);
 
-/// Iterator over element children only.
-///
-/// Created by [`ChildrenIter::elements`].
-#[derive(Debug)]
-pub struct ElementChildrenIter<'a, S: DocumentState = Queryable> {
-    inner: ChildrenIter<'a, S>,
-}
-
-impl<S: DocumentState> Iterator for ElementChildrenIter<'_, S> {
-    type Item = NodeId;
-
-    #[inline]
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let id = self.inner.next()?;
-            if self.inner.doc.get(id).is_some_and(|n| n.kind.is_element()) {
-                return Some(id);
-            }
-        }
-    }
-}
-
-impl<'a, S: DocumentState> DescendantsIter<'a, S> {
+element_iter!(
+    /// Iterator over element descendants only.
+    ///
+    /// Created by [`DescendantsIter::elements`].
+    DescendantsIter => ElementDescendantsIter,
     /// Returns an iterator over only element descendants (skipping text/comment nodes).
     ///
     /// # Examples
@@ -869,163 +821,49 @@ impl<'a, S: DocumentState> DescendantsIter<'a, S> {
     /// let count = doc.descendants(div.node_id()).elements().count();
     /// assert_eq!(count, 1); // p only
     /// ```
-    #[must_use]
-    pub fn elements(self) -> ElementDescendantsIter<'a, S> {
-        ElementDescendantsIter { inner: self }
-    }
-}
+);
 
-/// Iterator over element descendants only.
-///
-/// Created by [`DescendantsIter::elements`].
-#[derive(Debug)]
-pub struct ElementDescendantsIter<'a, S: DocumentState = Queryable> {
-    inner: DescendantsIter<'a, S>,
-}
-
-impl<S: DocumentState> Iterator for ElementDescendantsIter<'_, S> {
-    type Item = NodeId;
-
-    #[inline]
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let id = self.inner.next()?;
-            if self.inner.doc.get(id).is_some_and(|n| n.kind.is_element()) {
-                return Some(id);
-            }
-        }
-    }
-}
-
-impl<'a, S: DocumentState> AncestorsIter<'a, S> {
+element_iter!(
+    /// Iterator over element ancestors only.
+    ///
+    /// Created by [`AncestorsIter::elements`].
+    AncestorsIter => ElementAncestorsIter,
     /// Returns an iterator over only element ancestors (skipping non-element nodes).
     ///
     /// In practice, ancestors are almost always elements, but this method
     /// provides consistent API with other iterators.
-    #[must_use]
-    pub fn elements(self) -> ElementAncestorsIter<'a, S> {
-        ElementAncestorsIter { inner: self }
-    }
-}
+);
 
-/// Iterator over element ancestors only.
-///
-/// Created by [`AncestorsIter::elements`].
-#[derive(Debug)]
-pub struct ElementAncestorsIter<'a, S: DocumentState = Queryable> {
-    inner: AncestorsIter<'a, S>,
-}
-
-impl<S: DocumentState> Iterator for ElementAncestorsIter<'_, S> {
-    type Item = NodeId;
-
-    #[inline]
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let id = self.inner.next()?;
-            if self.inner.doc.get(id).is_some_and(|n| n.kind.is_element()) {
-                return Some(id);
-            }
-        }
-    }
-}
-
-impl<'a, S: DocumentState> NextSiblingsIter<'a, S> {
+element_iter!(
+    /// Iterator over next element siblings only.
+    ///
+    /// Created by [`NextSiblingsIter::elements`].
+    NextSiblingsIter => ElementNextSiblingsIter,
     /// Returns an iterator over only element siblings (skipping text/comment nodes).
-    #[must_use]
-    pub fn elements(self) -> ElementNextSiblingsIter<'a, S> {
-        ElementNextSiblingsIter { inner: self }
-    }
-}
+);
 
-/// Iterator over next element siblings only.
-///
-/// Created by [`NextSiblingsIter::elements`].
-#[derive(Debug)]
-pub struct ElementNextSiblingsIter<'a, S: DocumentState = Queryable> {
-    inner: NextSiblingsIter<'a, S>,
-}
-
-impl<S: DocumentState> Iterator for ElementNextSiblingsIter<'_, S> {
-    type Item = NodeId;
-
-    #[inline]
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let id = self.inner.next()?;
-            if self.inner.doc.get(id).is_some_and(|n| n.kind.is_element()) {
-                return Some(id);
-            }
-        }
-    }
-}
-
-impl<'a, S: DocumentState> PrevSiblingsIter<'a, S> {
+element_iter!(
+    /// Iterator over previous element siblings only.
+    ///
+    /// Created by [`PrevSiblingsIter::elements`].
+    PrevSiblingsIter => ElementPrevSiblingsIter,
     /// Returns an iterator over only element siblings (skipping text/comment nodes).
-    #[must_use]
-    pub fn elements(self) -> ElementPrevSiblingsIter<'a, S> {
-        ElementPrevSiblingsIter { inner: self }
-    }
-}
+);
 
-/// Iterator over previous element siblings only.
-///
-/// Created by [`PrevSiblingsIter::elements`].
-#[derive(Debug)]
-pub struct ElementPrevSiblingsIter<'a, S: DocumentState = Queryable> {
-    inner: PrevSiblingsIter<'a, S>,
-}
-
-impl<S: DocumentState> Iterator for ElementPrevSiblingsIter<'_, S> {
-    type Item = NodeId;
-
-    #[inline]
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let id = self.inner.next()?;
-            if self.inner.doc.get(id).is_some_and(|n| n.kind.is_element()) {
-                return Some(id);
-            }
-        }
-    }
-}
-
-impl<'a, S: DocumentState> SiblingsIter<'a, S> {
+element_iter!(
+    /// Iterator over all element siblings (excluding self).
+    ///
+    /// Created by [`SiblingsIter::elements`].
+    SiblingsIter => ElementSiblingsIter,
     /// Returns an iterator over only element siblings (skipping text/comment nodes).
-    #[must_use]
-    pub fn elements(self) -> ElementSiblingsIter<'a, S> {
-        ElementSiblingsIter { inner: self }
-    }
-}
-
-/// Iterator over all element siblings (excluding self).
-///
-/// Created by [`SiblingsIter::elements`].
-#[derive(Debug)]
-pub struct ElementSiblingsIter<'a, S: DocumentState = Queryable> {
-    inner: SiblingsIter<'a, S>,
-}
-
-impl<S: DocumentState> Iterator for ElementSiblingsIter<'_, S> {
-    type Item = NodeId;
-
-    #[inline]
-    fn next(&mut self) -> Option<Self::Item> {
-        loop {
-            let id = self.inner.next()?;
-            if self.inner.doc.get(id).is_some_and(|n| n.kind.is_element()) {
-                return Some(id);
-            }
-        }
-    }
-}
+);
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn create_test_doc() -> Document {
-        let mut doc = Document::new();
+        let mut doc = DocumentImpl::<Building>::new();
 
         let html = doc.create_element("html", HashMap::new());
         doc.set_root(html);
@@ -1040,12 +878,12 @@ mod tests {
         doc.append_child(body, div);
         doc.append_child(div, text);
 
-        doc
+        doc.build()
     }
 
     #[test]
     fn document_create_element() {
-        let mut doc = Document::new();
+        let mut doc = DocumentImpl::<Building>::new();
         let id = doc.create_element("div", HashMap::new());
         assert_eq!(doc.len(), 1);
 
@@ -1056,7 +894,7 @@ mod tests {
 
     #[test]
     fn document_create_text() {
-        let mut doc = Document::new();
+        let mut doc = DocumentImpl::<Building>::new();
         let id = doc.create_text("Hello World");
 
         let node = doc.get(id).unwrap();
@@ -1066,7 +904,7 @@ mod tests {
 
     #[test]
     fn document_root() {
-        let mut doc = Document::new();
+        let mut doc = DocumentImpl::<Building>::new();
         assert!(doc.root().is_none());
 
         let root_id = doc.create_element("html", HashMap::new());
@@ -1170,7 +1008,7 @@ mod tests {
 
     #[test]
     fn document_parent_child_relationship() {
-        let mut doc = Document::new();
+        let mut doc = DocumentImpl::<Building>::new();
         let parent_id = doc.create_element("div", HashMap::new());
         let child_id = doc.create_element("span", HashMap::new());
 
@@ -1186,7 +1024,7 @@ mod tests {
 
     #[test]
     fn document_sibling_links() {
-        let mut doc = Document::new();
+        let mut doc = DocumentImpl::<Building>::new();
         let parent_id = doc.create_element("div", HashMap::new());
         let child1_id = doc.create_element("span", HashMap::new());
         let child2_id = doc.create_element("span", HashMap::new());
@@ -1211,7 +1049,7 @@ mod tests {
 
     #[test]
     fn descendants_order_depth_first() {
-        let mut doc = Document::new();
+        let mut doc = DocumentImpl::<Building>::new();
         let root = doc.create_element("root", HashMap::new());
         let a = doc.create_element("a", HashMap::new());
         let b = doc.create_element("b", HashMap::new());
@@ -1269,7 +1107,7 @@ mod tests {
 
     #[test]
     fn siblings_iteration() {
-        let mut doc = Document::new();
+        let mut doc = DocumentImpl::<Building>::new();
         let parent = doc.create_element("ul", HashMap::new());
         let child1 = doc.create_element("li", HashMap::new());
         let child2 = doc.create_element("li", HashMap::new());
@@ -1287,7 +1125,7 @@ mod tests {
 
     #[test]
     fn siblings_empty_for_only_child() {
-        let mut doc = Document::new();
+        let mut doc = DocumentImpl::<Building>::new();
         let parent = doc.create_element("div", HashMap::new());
         let child = doc.create_element("span", HashMap::new());
 
@@ -1298,7 +1136,7 @@ mod tests {
 
     #[test]
     fn siblings_excludes_self() {
-        let mut doc = Document::new();
+        let mut doc = DocumentImpl::<Building>::new();
         let parent = doc.create_element("ul", HashMap::new());
         let child1 = doc.create_element("li", HashMap::new());
         let child2 = doc.create_element("li", HashMap::new());
@@ -1317,7 +1155,7 @@ mod tests {
 
     #[test]
     fn test_children_elements() {
-        let mut doc = Document::new();
+        let mut doc = DocumentImpl::<Building>::new();
         let parent = doc.create_element("div", HashMap::new());
         let text = doc.create_text("text");
         let child1 = doc.create_element("span", HashMap::new());
@@ -1335,7 +1173,7 @@ mod tests {
 
     #[test]
     fn test_descendants_elements() {
-        let mut doc = Document::new();
+        let mut doc = DocumentImpl::<Building>::new();
         let root = doc.create_element("div", HashMap::new());
         let text = doc.create_text("text");
         let child = doc.create_element("span", HashMap::new());
@@ -1350,7 +1188,7 @@ mod tests {
 
     #[test]
     fn test_ancestors_elements() {
-        let mut doc = Document::new();
+        let mut doc = DocumentImpl::<Building>::new();
         let root = doc.create_element("html", HashMap::new());
         let body = doc.create_element("body", HashMap::new());
         let div = doc.create_element("div", HashMap::new());
@@ -1364,7 +1202,7 @@ mod tests {
 
     #[test]
     fn test_next_siblings_elements() {
-        let mut doc = Document::new();
+        let mut doc = DocumentImpl::<Building>::new();
         let parent = doc.create_element("ul", HashMap::new());
         let li1 = doc.create_element("li", HashMap::new());
         let text = doc.create_text(" ");
@@ -1381,7 +1219,7 @@ mod tests {
 
     #[test]
     fn test_prev_siblings_elements() {
-        let mut doc = Document::new();
+        let mut doc = DocumentImpl::<Building>::new();
         let parent = doc.create_element("ul", HashMap::new());
         let li1 = doc.create_element("li", HashMap::new());
         let text = doc.create_text(" ");
@@ -1398,7 +1236,7 @@ mod tests {
 
     #[test]
     fn test_siblings_elements() {
-        let mut doc = Document::new();
+        let mut doc = DocumentImpl::<Building>::new();
         let parent = doc.create_element("ul", HashMap::new());
         let li1 = doc.create_element("li", HashMap::new());
         let text = doc.create_text(" ");

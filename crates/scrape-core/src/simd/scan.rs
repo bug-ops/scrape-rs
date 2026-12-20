@@ -333,11 +333,11 @@ mod tests {
         }
 
         fn scalar_find_close_tag(bytes: &[u8]) -> Option<usize> {
-            bytes.windows(2).position(|w| w == b"</")
+            bytes.array_windows::<2>().position(|w| w == b"</")
         }
 
         fn scalar_find_self_close(bytes: &[u8]) -> Option<usize> {
-            bytes.windows(2).position(|w| w == b"/>")
+            bytes.array_windows::<2>().position(|w| w == b"/>")
         }
 
         const TEST_CASES: &[&[u8]] = &[

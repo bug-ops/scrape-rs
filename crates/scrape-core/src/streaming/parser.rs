@@ -1,12 +1,26 @@
 //! Streaming HTML parser with typestate pattern.
 
-use std::{cell::RefCell, marker::PhantomData, rc::Rc};
+use std::{
+    borrow::Cow,
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 
-use lol_html::AsciiCompatibleEncoding;
+use lol_html::{
+    ElementContentHandlers, MemorySettings, Selector,
+    errors::RewritingError,
+    html_content::TextChunk,
+    send::{Element, HtmlRewriter, SendHandlerTypes, Settings},
+};
 
 use crate::{
     Error, Result,
-    streaming::{StreamingConfig, StreamingElement, handlers::HandlerRegistry},
+    streaming::{
+        StreamingConfig, StreamingElement,
+        handlers::{Handler, Registration},
+    },
 };
 
 /// State markers for streaming parser typestate pattern.
@@ -22,12 +36,20 @@ pub mod state {
     pub struct Finished;
 }
 
-/// Sealed trait for streaming states.
+/// Sealed trait for streaming states, tying each state to the data it owns.
 mod private {
-    pub trait Sealed {}
-    impl Sealed for super::state::Idle {}
-    impl Sealed for super::state::Processing {}
-    impl Sealed for super::state::Finished {}
+    pub trait Sealed {
+        type Data;
+    }
+    impl Sealed for super::state::Idle {
+        type Data = super::IdleData;
+    }
+    impl Sealed for super::state::Processing {
+        type Data = super::ProcessingData;
+    }
+    impl Sealed for super::state::Finished {
+        type Data = super::StreamingStats;
+    }
 }
 
 /// Marker trait for valid streaming parser states.
@@ -35,6 +57,45 @@ pub trait StreamingState: private::Sealed {}
 impl StreamingState for state::Idle {}
 impl StreamingState for state::Processing {}
 impl StreamingState for state::Finished {}
+
+/// Ceiling for the eagerly reserved parsing buffer.
+const MAX_PREALLOCATED_BUFFER: usize = 1 << 20;
+
+type Sink = Box<dyn FnMut(&[u8]) + Send>;
+type Rewriter = HtmlRewriter<'static, Sink>;
+type ContentHandlers = ElementContentHandlers<'static, SendHandlerTypes>;
+
+/// Data owned while handlers are being registered.
+pub struct IdleData {
+    config: StreamingConfig,
+    handlers: Vec<Registration>,
+}
+
+/// Data owned while chunks are being written.
+pub struct ProcessingData {
+    rewriter: RewriterSlot,
+    bytes_processed: usize,
+    elements: Arc<AtomicUsize>,
+    text_nodes: Arc<AtomicUsize>,
+}
+
+/// `lol_html` panics when a rewriter is reused after a fatal error, so a failed one is dropped.
+enum RewriterSlot {
+    Active(Box<Rewriter>),
+    Failed,
+}
+
+impl RewriterSlot {
+    /// Takes the rewriter out, leaving the slot failed until it is put back.
+    fn take(&mut self) -> Result<Box<Rewriter>> {
+        match std::mem::replace(self, Self::Failed) {
+            Self::Active(rewriter) => Ok(rewriter),
+            Self::Failed => {
+                Err(Error::invalid_streaming_state("the stream failed on an earlier chunk"))
+            }
+        }
+    }
+}
 
 /// Streaming HTML parser with typestate-enforced lifecycle.
 ///
@@ -51,30 +112,24 @@ impl StreamingState for state::Finished {}
 ///
 /// # Examples
 ///
-/// ```ignore
+/// ```
 /// use scrape_core::StreamingSoup;
 ///
 /// let mut streaming = StreamingSoup::new();
 /// streaming.on_element("a[href]", |el| {
-///     println!("Link: {}", el.get_attribute("href").unwrap_or_default());
+///     assert_eq!(el.get_attribute("href").as_deref(), Some("test"));
 ///     Ok(())
 /// })?;
 ///
 /// let mut processor = streaming.start();
-/// processor.write(b"<a href='test'>Link</a>")?;
+/// processor.write(b"<a hr")?;
+/// processor.write(b"ef='test'>Link</a>")?;
 /// let finished = processor.end()?;
-/// println!("Processed {} bytes", finished.stats().bytes_processed);
+/// assert_eq!(finished.stats().elements_count, 1);
+/// # Ok::<(), scrape_core::Error>(())
 /// ```
 pub struct StreamingSoup<S: StreamingState = state::Idle> {
-    inner: StreamingSoupInner,
-    _state: PhantomData<S>,
-}
-
-struct StreamingSoupInner {
-    config: StreamingConfig,
-    handlers: HandlerRegistry,
-    stats: StreamingStats,
-    output_buffer: Vec<u8>,
+    data: S::Data,
 }
 
 /// Statistics collected during streaming parse.
@@ -82,9 +137,9 @@ struct StreamingSoupInner {
 pub struct StreamingStats {
     /// Total bytes processed.
     pub bytes_processed: usize,
-    /// Number of elements encountered.
+    /// Number of element handler calls.
     pub elements_count: usize,
-    /// Number of text nodes encountered.
+    /// Number of complete text nodes seen by text handlers.
     pub text_nodes_count: usize,
 }
 
@@ -98,243 +153,237 @@ impl StreamingSoup<state::Idle> {
     /// Creates a new streaming parser with the given configuration.
     #[must_use]
     pub fn with_config(config: StreamingConfig) -> Self {
-        Self {
-            inner: StreamingSoupInner {
-                config,
-                handlers: HandlerRegistry::new(),
-                stats: StreamingStats::default(),
-                output_buffer: Vec::new(),
-            },
-            _state: PhantomData,
-        }
+        Self { data: IdleData { config, handlers: Vec::new() } }
+    }
+
+    fn register(&mut self, selector: &str, handler: Handler) -> Result<&mut Self> {
+        let selector = selector
+            .parse::<Selector>()
+            .map_err(|e| Error::streaming_selector_error(format!("{selector:?}: {e}")))?;
+        self.data.handlers.push((selector, handler));
+        Ok(self)
     }
 
     /// Registers a handler for elements matching the given selector.
     ///
-    /// The handler will be called for each element that matches the selector
-    /// during streaming parse.
-    ///
     /// # Errors
     ///
-    /// Returns an error if the selector is invalid.
+    /// Returns [`Error::StreamingSelectorError`] if the selector is empty or unsupported.
     ///
     /// # Examples
     ///
-    /// ```ignore
-    /// streaming.on_element("a[href]", |el| {
-    ///     println!("Link: {}", el.get_attribute("href")?);
-    ///     Ok(())
-    /// })?;
+    /// ```
+    /// use scrape_core::StreamingSoup;
+    ///
+    /// let mut streaming = StreamingSoup::new();
+    /// streaming.on_element("a", |el| el.set_attribute("rel", "noopener"))?;
+    /// # Ok::<(), scrape_core::Error>(())
     /// ```
     pub fn on_element<F>(&mut self, selector: &str, handler: F) -> Result<&mut Self>
     where
-        F: FnMut(&mut StreamingElement) -> Result<()> + Send + 'static,
+        F: FnMut(&mut StreamingElement<'_, '_, '_>) -> Result<()> + Send + 'static,
     {
-        // Basic validation - ensure non-empty selector
-        if selector.is_empty() {
-            return Err(Error::streaming_selector_error("selector cannot be empty"));
-        }
-
-        // NOTE: Full selector validation deferred later when we integrate lol_html rewriter
-        // lol_html will validate selectors when building the rewriter
-
-        self.inner.handlers.register_element(selector.to_string(), handler);
-        Ok(self)
+        self.register(selector, Handler::Element(Box::new(handler)))
     }
 
-    /// Registers a handler for text nodes within elements matching the selector.
+    /// Registers a handler for text within elements matching the selector.
+    ///
+    /// One text node may arrive in several chunks. The text is passed as it appears in the
+    /// source: character references such as `&amp;` are not decoded.
     ///
     /// # Errors
     ///
-    /// Returns an error if the selector is invalid.
+    /// Returns [`Error::StreamingSelectorError`] if the selector is empty or unsupported.
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```
+    /// use scrape_core::StreamingSoup;
+    ///
+    /// let mut streaming = StreamingSoup::new();
     /// streaming.on_text("p", |text| {
-    ///     println!("Paragraph text: {}", text);
+    ///     println!("{text}");
     ///     Ok(())
     /// })?;
+    /// # Ok::<(), scrape_core::Error>(())
     /// ```
     pub fn on_text<F>(&mut self, selector: &str, handler: F) -> Result<&mut Self>
     where
         F: FnMut(&str) -> Result<()> + Send + 'static,
     {
-        // Basic validation
-        if selector.is_empty() {
-            return Err(Error::streaming_selector_error("selector cannot be empty"));
-        }
-
-        self.inner.handlers.register_text(selector.to_string(), handler);
-        Ok(self)
+        self.register(selector, Handler::Text(Box::new(handler)))
     }
 
-    /// Registers a handler for end tags matching the given selector.
+    /// Registers a handler for the end tags of elements matching the given selector.
+    ///
+    /// Void and implicitly closed elements have no end tag and never reach the handler.
     ///
     /// # Errors
     ///
-    /// Returns an error if the selector is invalid.
+    /// Returns [`Error::StreamingSelectorError`] if the selector is empty or unsupported.
     ///
     /// # Examples
     ///
-    /// ```ignore
-    /// streaming.on_end_tag("div", |tag_name| {
-    ///     println!("End tag: {}", tag_name);
+    /// ```
+    /// use scrape_core::StreamingSoup;
+    ///
+    /// let mut streaming = StreamingSoup::new();
+    /// streaming.on_end_tag("div", |name| {
+    ///     println!("{name}");
     ///     Ok(())
     /// })?;
+    /// # Ok::<(), scrape_core::Error>(())
     /// ```
     pub fn on_end_tag<F>(&mut self, selector: &str, handler: F) -> Result<&mut Self>
     where
         F: FnMut(&str) -> Result<()> + Send + 'static,
     {
-        // Basic validation
-        if selector.is_empty() {
-            return Err(Error::streaming_selector_error("selector cannot be empty"));
-        }
-
-        self.inner.handlers.register_end_tag(selector.to_string(), handler);
-        Ok(self)
+        self.register(selector, Handler::EndTag(Box::new(handler)))
     }
 
-    /// Starts the streaming parser, transitioning to Processing state.
-    ///
-    /// After calling this method, you can write chunks using `write()`.
+    /// Starts the streaming parser, discarding the rewritten output.
     #[must_use]
     pub fn start(self) -> StreamingSoup<state::Processing> {
-        StreamingSoup { inner: self.inner, _state: PhantomData }
+        self.start_with_output(|_| {})
+    }
+
+    /// Starts the streaming parser, passing the rewritten output to `sink` as it is produced.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::mpsc;
+    ///
+    /// use scrape_core::StreamingSoup;
+    ///
+    /// let (sender, receiver) = mpsc::channel();
+    /// let mut streaming = StreamingSoup::new();
+    /// streaming.on_element("a", |el| el.set_attribute("rel", "noopener"))?;
+    ///
+    /// let mut processor =
+    ///     streaming.start_with_output(move |bytes| sender.send(bytes.to_vec()).unwrap());
+    /// processor.write(b"<a>L</a>")?;
+    /// processor.end()?;
+    ///
+    /// let output: Vec<u8> = receiver.iter().flatten().collect();
+    /// assert_eq!(output, b"<a rel=\"noopener\">L</a>");
+    /// # Ok::<(), scrape_core::Error>(())
+    /// ```
+    #[must_use]
+    pub fn start_with_output(
+        self,
+        sink: impl FnMut(&[u8]) + Send + 'static,
+    ) -> StreamingSoup<state::Processing> {
+        let IdleData { config, handlers } = self.data;
+        let elements = Arc::new(AtomicUsize::new(0));
+        let text_nodes = Arc::new(AtomicUsize::new(0));
+
+        let mut settings = Settings::new_send()
+            .with_strict(config.strict_mode)
+            .with_memory_settings(MemorySettings::new().with_preallocated_parsing_buffer_size(
+                config.buffer_size.min(MAX_PREALLOCATED_BUFFER),
+            ))
+            .with_adjust_charset_on_meta_tag(true);
+        for (selector, handler) in handlers {
+            let content_handlers = match handler {
+                Handler::Element(handler) => element_handler(handler, Arc::clone(&elements)),
+                Handler::Text(handler) => text_handler(handler, Arc::clone(&text_nodes)),
+                Handler::EndTag(handler) => end_tag_handler(handler),
+            };
+            settings =
+                settings.append_element_content_handler((Cow::Owned(selector), content_handlers));
+        }
+
+        let rewriter = Rewriter::new(settings, Box::new(sink));
+        StreamingSoup {
+            data: ProcessingData {
+                rewriter: RewriterSlot::Active(Box::new(rewriter)),
+                bytes_processed: 0,
+                elements,
+                text_nodes,
+            },
+        }
+    }
+}
+
+fn element_handler(
+    mut handler: super::handlers::ElementFn,
+    calls: Arc<AtomicUsize>,
+) -> ContentHandlers {
+    ContentHandlers::default().element(move |el: &mut Element<'_, '_>| {
+        calls.fetch_add(1, Ordering::Relaxed);
+        handler(&mut StreamingElement::new(el))?;
+        Ok(())
+    })
+}
+
+fn text_handler(
+    mut handler: super::handlers::TextFn,
+    text_nodes: Arc<AtomicUsize>,
+) -> ContentHandlers {
+    ContentHandlers::default().text(move |chunk: &mut TextChunk<'_>| {
+        if chunk.last_in_text_node() {
+            text_nodes.fetch_add(1, Ordering::Relaxed);
+        }
+        if !chunk.as_str().is_empty() {
+            handler(chunk.as_str())?;
+        }
+        Ok(())
+    })
+}
+
+/// The end tag hook can only be installed per element, so the handler is shared between them.
+fn end_tag_handler(handler: super::handlers::EndTagFn) -> ContentHandlers {
+    let handler = Arc::new(Mutex::new(handler));
+    ContentHandlers::default().element(move |el: &mut Element<'_, '_>| {
+        if let Some(end_tag_handlers) = el.end_tag_handlers() {
+            let handler = Arc::clone(&handler);
+            end_tag_handlers.push(Box::new(move |end_tag| {
+                let name = end_tag.name();
+                (handler.lock().unwrap_or_else(PoisonError::into_inner))(&name)?;
+                Ok(())
+            }));
+        }
+        Ok(())
+    })
+}
+
+/// Returns a handler's own error unchanged and wraps everything else.
+fn rewriting_error(error: RewritingError) -> Error {
+    match error {
+        RewritingError::ContentHandlerError(source) => match source.downcast::<Error>() {
+            Ok(error) => *error,
+            Err(source) => Error::handler_error(source.to_string()),
+        },
+        other => Error::handler_error(format!("rewriting failed: {other}")),
     }
 }
 
 impl StreamingSoup<state::Processing> {
     /// Writes a chunk of HTML to the streaming parser.
     ///
-    /// The chunk will be processed and any registered handlers will be called
-    /// for matching elements/text.
+    /// Tags and text may be split anywhere between chunks.
     ///
     /// # Errors
     ///
-    /// Returns an error if parsing fails or a handler returns an error.
-    ///
-    /// # Panics
-    ///
-    /// This method contains an `expect()` that should never panic as UTF-8 is always
-    /// ASCII-compatible. If it panics, it indicates a bug in `lol_html`.
+    /// Returns a handler's error unchanged, or [`Error::HandlerError`] if rewriting fails.
+    /// The stream is unusable afterwards: every later call returns
+    /// [`Error::InvalidStreamingState`].
     ///
     /// # Examples
     ///
-    /// ```ignore
+    /// ```
+    /// use scrape_core::StreamingSoup;
+    ///
+    /// let mut processor = StreamingSoup::new().start();
     /// processor.write(b"<div>content</div>")?;
+    /// # Ok::<(), scrape_core::Error>(())
     /// ```
     pub fn write(&mut self, chunk: &[u8]) -> Result<()> {
-        // Update stats
-        self.inner.stats.bytes_processed += chunk.len();
-
-        // Early return if no handlers registered - just pass through
-        if self.inner.handlers.element_count() == 0
-            && self.inner.handlers.text_count() == 0
-            && self.inner.handlers.end_tag_count() == 0
-        {
-            self.inner.output_buffer.extend_from_slice(chunk);
-            return Ok(());
-        }
-
-        // lol_html requires building handlers at Settings creation time
-        // We use Cell/RefCell to share mutable access safely within single-threaded context
-        let error_cell: Rc<RefCell<Option<Error>>> = Rc::new(RefCell::new(None));
-
-        // Share stats for updating counts
-        let element_count: Rc<RefCell<usize>> = Rc::new(RefCell::new(0));
-        let text_count: Rc<RefCell<usize>> = Rc::new(RefCell::new(0));
-
-        // Build element content handlers for lol_html
-        let mut element_handlers = Vec::new();
-
-        // We need to capture handlers but lol_html wants to own the closures
-        // Solution: use unsafe pointer + runtime checks to bridge the ownership gap
-        // SAFETY: This is safe because:
-        // 1. We're single-threaded (no Send/Sync issues)
-        // 2. Handlers live in StreamingSoupInner which outlives this method
-        // 3. lol_html closures don't outlive this method call
-        // 4. The pointer remains valid for the entire duration of HtmlRewriter usage
-
-        let handlers_ptr = &raw mut self.inner.handlers;
-
-        // Process element handlers
-        for (idx, (selector, _)) in self.inner.handlers.element_handlers_mut().iter().enumerate() {
-            let selector_owned = selector.clone();
-            let error_clone = Rc::clone(&error_cell);
-            let elem_count_clone = Rc::clone(&element_count);
-
-            element_handlers.push(lol_html::element!(selector_owned, move |el| {
-                // Stop processing if previous handler failed
-                if error_clone.borrow().is_some() {
-                    return Ok(());
-                }
-
-                // Increment element count
-                *elem_count_clone.borrow_mut() += 1;
-
-                // Get handler
-                // SAFETY: handlers_ptr points to self.inner.handlers which:
-                // 1. Is valid for the entire duration of this method
-                // 2. Will not be moved or dropped while HtmlRewriter is active
-                // 3. We are in single-threaded context (Rc<RefCell> is not Send)
-                // 4. Each handler is accessed at most once per element
-                #[allow(unsafe_code)]
-                let handler =
-                    unsafe { (*handlers_ptr).element_handlers_mut().get_mut(idx).map(|(_, h)| h) };
-
-                if let Some(handler) = handler {
-                    let mut streaming_el = StreamingElement::new(el);
-                    if let Err(e) = handler.handle(&mut streaming_el) {
-                        *error_clone.borrow_mut() = Some(e);
-                    }
-                }
-
-                Ok(())
-            }));
-        }
-
-        // Build lol_html settings
-        let settings = element_handlers.into_iter().fold(
-            lol_html::Settings::new()
-                .with_encoding(
-                    AsciiCompatibleEncoding::new(encoding_rs::UTF_8)
-                        .expect("UTF-8 is always ASCII-compatible"),
-                )
-                .with_strict(self.inner.config.strict_mode)
-                .with_adjust_charset_on_meta_tag(true),
-            lol_html::Settings::append_element_content_handler,
-        );
-
-        // Create output sink
-        let mut output = Vec::new();
-
-        // Create rewriter
-        let mut rewriter = lol_html::HtmlRewriter::new(settings, |chunk: &[u8]| {
-            output.extend_from_slice(chunk);
-        });
-
-        // Write chunk through rewriter
-        rewriter
-            .write(chunk)
-            .map_err(|e| Error::handler_error(format!("lol_html write failed: {e}")))?;
-
-        // Finish rewriter to flush remaining output
-        rewriter.end().map_err(|e| Error::handler_error(format!("lol_html end failed: {e}")))?;
-
-        // Update stats with counts from this chunk
-        self.inner.stats.elements_count += *element_count.borrow();
-        self.inner.stats.text_nodes_count += *text_count.borrow();
-
-        // Append output to buffer
-        self.inner.output_buffer.extend_from_slice(&output);
-
-        // Check if any handler failed
-        if let Some(error) = error_cell.borrow_mut().take() {
-            return Err(error);
-        }
-
+        let mut rewriter = self.data.rewriter.take()?;
+        self.data.bytes_processed += chunk.len();
+        rewriter.write(chunk).map_err(rewriting_error)?;
+        self.data.rewriter = RewriterSlot::Active(rewriter);
         Ok(())
     }
 
@@ -342,7 +391,7 @@ impl StreamingSoup<state::Processing> {
     ///
     /// # Errors
     ///
-    /// Returns an error if parsing fails or a handler returns an error.
+    /// Same as [`write`](Self::write).
     pub fn write_all<'a>(&mut self, chunks: impl Iterator<Item = &'a [u8]>) -> Result<()> {
         for chunk in chunks {
             self.write(chunk)?;
@@ -350,15 +399,20 @@ impl StreamingSoup<state::Processing> {
         Ok(())
     }
 
-    /// Finishes processing and transitions to Finished state.
-    ///
-    /// After calling this method, you can access statistics via `stats()`.
+    /// Flushes the remaining input and transitions to Finished state.
     ///
     /// # Errors
     ///
-    /// Returns an error if finalizing the parse fails.
-    pub fn end(self) -> Result<StreamingSoup<state::Finished>> {
-        Ok(StreamingSoup { inner: self.inner, _state: PhantomData })
+    /// Same as [`write`](Self::write).
+    pub fn end(mut self) -> Result<StreamingSoup<state::Finished>> {
+        self.data.rewriter.take()?.end().map_err(rewriting_error)?;
+        Ok(StreamingSoup {
+            data: StreamingStats {
+                bytes_processed: self.data.bytes_processed,
+                elements_count: self.data.elements.load(Ordering::Relaxed),
+                text_nodes_count: self.data.text_nodes.load(Ordering::Relaxed),
+            },
+        })
     }
 }
 
@@ -366,21 +420,7 @@ impl StreamingSoup<state::Finished> {
     /// Returns statistics about the streaming parse.
     #[must_use]
     pub fn stats(&self) -> &StreamingStats {
-        &self.inner.stats
-    }
-
-    /// Returns the output buffer (for rewriting scenarios).
-    ///
-    /// When handlers modify HTML content, this buffer contains the transformed output.
-    #[must_use]
-    pub fn output(&self) -> &[u8] {
-        &self.inner.output_buffer
-    }
-
-    /// Consumes the streaming parser and returns the output buffer.
-    #[must_use]
-    pub fn into_output(self) -> Vec<u8> {
-        self.inner.output_buffer
+        &self.data
     }
 }
 
@@ -397,38 +437,26 @@ mod tests {
     #[test]
     fn test_streaming_soup_new() {
         let streaming = StreamingSoup::new();
-        assert_eq!(streaming.inner.config.buffer_size, 8192);
+        assert_eq!(streaming.data.config.buffer_size, 8192);
     }
 
     #[test]
     fn test_streaming_soup_with_config() {
         let config = StreamingConfig::new().buffer_size(16384);
         let streaming = StreamingSoup::with_config(config);
-        assert_eq!(streaming.inner.config.buffer_size, 16384);
+        assert_eq!(streaming.data.config.buffer_size, 16384);
     }
 
     #[test]
     fn test_state_transitions() {
         let mut streaming = StreamingSoup::new();
+        assert!(streaming.on_element("div", |_el| Ok(())).is_ok());
 
-        // Register handler in Idle state
-        let result = streaming.on_element("div", |_el| Ok(()));
-        assert!(result.is_ok());
-
-        // Transition to Processing
         let mut processor = streaming.start();
+        assert!(processor.write(b"<div>test</div>").is_ok());
 
-        // Write chunk in Processing state
-        let result = processor.write(b"<div>test</div>");
-        assert!(result.is_ok());
-
-        // Transition to Finished
-        let finished = processor.end();
-        assert!(finished.is_ok());
-
-        // Access stats in Finished state
-        let finished = finished.unwrap();
-        assert_eq!(finished.stats().bytes_processed, 15); // "<div>test</div>" is 15 bytes
+        let finished = processor.end().unwrap();
+        assert_eq!(finished.stats().bytes_processed, 15);
     }
 
     #[test]
@@ -436,11 +464,13 @@ mod tests {
         let mut streaming = StreamingSoup::new();
 
         streaming.on_element("div", |_el| Ok(())).unwrap();
-        streaming.on_element("span", |_el| Ok(())).unwrap();
         streaming.on_text("p", |_text| Ok(())).unwrap();
+        streaming.on_end_tag("p", |_name| Ok(())).unwrap();
 
-        assert_eq!(streaming.inner.handlers.element_count(), 2);
-        assert_eq!(streaming.inner.handlers.text_count(), 1);
+        assert!(matches!(
+            streaming.data.handlers.as_slice(),
+            [(_, Handler::Element(_)), (_, Handler::Text(_)), (_, Handler::EndTag(_))]
+        ));
     }
 
     #[test]
@@ -451,16 +481,23 @@ mod tests {
     }
 
     #[test]
+    fn test_oversized_buffer_is_clamped() {
+        let config = StreamingConfig::new().buffer_size(usize::MAX);
+        let mut processor = StreamingSoup::with_config(config).start();
+        assert!(processor.write(b"<p>x</p>").is_ok());
+        assert!(processor.end().is_ok());
+    }
+
+    #[test]
     fn test_write_all() {
         let streaming = StreamingSoup::new();
         let mut processor = streaming.start();
 
         let chunks = vec![b"<div>".as_slice(), b"test".as_slice(), b"</div>".as_slice()];
-        let result = processor.write_all(chunks.into_iter());
-        assert!(result.is_ok());
+        assert!(processor.write_all(chunks.into_iter()).is_ok());
 
         let finished = processor.end().unwrap();
-        assert_eq!(finished.stats().bytes_processed, 15); // "<div>" + "test" + "</div>" = 5 + 4 + 6 = 15 bytes
+        assert_eq!(finished.stats().bytes_processed, 15);
     }
 
     #[test]

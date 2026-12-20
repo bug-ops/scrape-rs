@@ -6,7 +6,7 @@
 /// Unknown/custom tags fall back to string comparison.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[allow(missing_docs)]
+#[expect(missing_docs, reason = "variants are named after their HTML tags")]
 pub enum TagId {
     Unknown = 0,
     A = 1,
@@ -126,7 +126,7 @@ pub enum TagId {
 impl TagId {
     /// Interns a tag name string to a `TagId`.
     #[must_use]
-    #[allow(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines, reason = "one arm per tag")]
     pub fn from_name(name: &str) -> Self {
         match name {
             "a" => Self::A,
@@ -247,7 +247,7 @@ impl TagId {
 
     /// Returns the canonical tag name.
     #[must_use]
-    #[allow(clippy::too_many_lines)]
+    #[expect(clippy::too_many_lines, reason = "one arm per tag")]
     pub const fn as_str(self) -> Option<&'static str> {
         match self {
             Self::Unknown => None,

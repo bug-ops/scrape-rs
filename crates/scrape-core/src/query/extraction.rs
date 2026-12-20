@@ -1,7 +1,10 @@
 //! Text and attribute extraction from query results.
 
-use super::{QueryResult, find_all, find_all_within, parse_selector};
-use crate::dom::{Document, NodeId, NodeKind};
+use super::{QueryResult, find_all, find_all_within};
+use crate::{
+    dom::{Document, NodeId, NodeKind},
+    serialize::collect_text,
+};
 
 /// Extracts text content from all elements matching a CSS selector.
 ///
@@ -23,7 +26,6 @@ use crate::dom::{Document, NodeId, NodeKind};
 /// assert_eq!(texts, vec!["A", "B"]);
 /// ```
 pub fn select_text(doc: &Document, selector: &str) -> QueryResult<Vec<String>> {
-    let selector_list = parse_selector(selector)?;
     let node_ids = find_all(doc, selector)?;
 
     Ok(node_ids.into_iter().map(|id| extract_text(doc, id)).collect())
@@ -40,7 +42,6 @@ pub fn select_text_within(
     root: NodeId,
     selector: &str,
 ) -> QueryResult<Vec<String>> {
-    let selector_list = parse_selector(selector)?;
     let node_ids = find_all_within(doc, root, selector)?;
 
     Ok(node_ids.into_iter().map(|id| extract_text(doc, id)).collect())
@@ -66,7 +67,6 @@ pub fn select_text_within(
 /// assert_eq!(hrefs, vec![Some("/a".to_string()), Some("/b".to_string())]);
 /// ```
 pub fn select_attr(doc: &Document, selector: &str, attr: &str) -> QueryResult<Vec<Option<String>>> {
-    let selector_list = parse_selector(selector)?;
     let node_ids = find_all(doc, selector)?;
 
     Ok(node_ids.into_iter().map(|id| extract_attr(doc, id, attr)).collect())
@@ -84,7 +84,6 @@ pub fn select_attr_within(
     selector: &str,
     attr: &str,
 ) -> QueryResult<Vec<Option<String>>> {
-    let selector_list = parse_selector(selector)?;
     let node_ids = find_all_within(doc, root, selector)?;
 
     Ok(node_ids.into_iter().map(|id| extract_attr(doc, id, attr)).collect())
@@ -95,25 +94,6 @@ fn extract_text(doc: &Document, root: NodeId) -> String {
     let mut text = String::new();
     collect_text(doc, root, &mut text);
     text
-}
-
-/// Recursively collects text from a node and its descendants.
-fn collect_text(doc: &Document, node_id: NodeId, buffer: &mut String) {
-    let Some(node) = doc.get(node_id) else {
-        return;
-    };
-
-    match &node.kind {
-        NodeKind::Text { content } => {
-            buffer.push_str(content);
-        }
-        NodeKind::Element { .. } => {
-            for child_id in doc.children(node_id) {
-                collect_text(doc, child_id, buffer);
-            }
-        }
-        NodeKind::Comment { .. } => {}
-    }
 }
 
 /// Extracts an attribute value from an element.

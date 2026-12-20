@@ -1,5 +1,7 @@
 //! Benchmarks for Phase 13b query enhancement features.
 
+#![expect(clippy::unwrap_used, reason = "a benchmark aborts on a broken fixture")]
+
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};

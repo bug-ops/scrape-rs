@@ -5,6 +5,11 @@
 //! Rust, Python, and Node.js test runners to ensure API consistency.
 
 #![cfg(target_arch = "wasm32")]
+#![expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a broken shared fixture must fail the test"
+)]
 
 use std::collections::HashMap;
 
@@ -25,16 +30,12 @@ struct TestSuite {
 #[derive(Debug, Deserialize)]
 struct Suite {
     name: String,
-    #[allow(dead_code)]
-    description: String,
     cases: Vec<TestCase>,
 }
 
 #[derive(Debug, Deserialize)]
 struct TestCase {
     id: String,
-    #[allow(dead_code)]
-    description: String,
     input: String,
     assertions: Vec<Assertion>,
 }
@@ -108,14 +109,12 @@ fn run_find_assertion(soup: &Soup, selector: &str, expected: &FindExpected, test
         return;
     }
 
-    let tag = match result {
-        Some(t) => t,
-        None => {
-            if expected.exists != Some(false) {
-                panic!("[{test_id}] Expected selector '{selector}' to find element");
-            }
-            return;
-        }
+    let Some(tag) = result else {
+        assert!(
+            expected.exists == Some(false),
+            "[{test_id}] Expected selector '{selector}' to find element"
+        );
+        return;
     };
 
     if let Some(expected_text) = &expected.text {
@@ -322,17 +321,12 @@ fn run_scoped_find_assertion(
         return;
     }
 
-    let tag = match result {
-        Some(t) => t,
-        None => {
-            if expected.exists != Some(false) {
-                panic!(
-                    "[{test_id}] Expected scoped selector '{selector}' within '{scope}' to find \
-                     element"
-                );
-            }
-            return;
-        }
+    let Some(tag) = result else {
+        assert!(
+            expected.exists == Some(false),
+            "[{test_id}] Expected scoped selector '{selector}' within '{scope}' to find element"
+        );
+        return;
     };
 
     if let Some(expected_text) = &expected.text {
@@ -362,7 +356,7 @@ fn run_scoped_find_all_assertion(
 }
 
 fn run_test_case(case: &TestCase) {
-    let soup = Soup::new(&case.input, None);
+    let soup = Soup::new(&case.input, None).unwrap();
 
     for assertion in &case.assertions {
         match assertion {

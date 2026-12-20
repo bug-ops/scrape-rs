@@ -1,5 +1,7 @@
 //! Node.js wrapper for CompiledSelector.
 
+#![expect(clippy::needless_pass_by_value, reason = "napi extracts arguments by value")]
+
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use scrape_core::query::CompiledSelector as CoreCompiledSelector;
@@ -12,7 +14,7 @@ use crate::error::IntoNapiError;
 ///
 /// @example
 /// ```javascript
-/// import { CompiledSelector, Soup } from 'scrape-rs';
+/// import { CompiledSelector, Soup } from '@fast-scrape/node';
 ///
 /// const selector = CompiledSelector.compile("div.item");
 /// const soup = new Soup("<div class='item'>A</div><div class='item'>B</div>");
@@ -31,6 +33,10 @@ impl CompiledSelector {
     /// @param selector - The CSS selector to compile
     /// @returns A compiled selector
     /// @throws Error if the selector syntax is invalid
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selector is invalid.
     #[napi(factory)]
     pub fn compile(selector: String) -> Result<Self> {
         CoreCompiledSelector::compile(&selector)

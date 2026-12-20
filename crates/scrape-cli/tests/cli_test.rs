@@ -1,15 +1,13 @@
 //! CLI integration tests.
-#![allow(missing_docs)]
 
-use std::fs;
+use std::{fs, path::PathBuf, time::Duration};
 
 use assert_cmd::Command;
 use predicates::prelude::*;
 use tempfile::TempDir;
 
 fn scrape() -> Command {
-    #[allow(deprecated)]
-    Command::cargo_bin("scrape").unwrap()
+    Command::new(env!("CARGO_BIN_EXE_scrape"))
 }
 
 #[test]
@@ -142,13 +140,15 @@ fn test_missing_selector() {
 }
 
 #[test]
-fn test_conflicting_selector_and_select() {
+fn test_select_reads_every_positional_as_a_file() {
     scrape()
-        .args(["h1", "-s", "title=h1"])
-        .write_stdin("<h1>Test</h1>")
+        .args(["-s", "t=h1", "missing.html"])
+        .write_stdin("")
+        .timeout(Duration::from_secs(30))
         .assert()
-        .code(4)
-        .stderr(predicate::str::contains("Cannot use both"));
+        .failure()
+        .stdout("")
+        .stderr(predicate::str::contains("missing.html"));
 }
 
 #[test]
@@ -397,4 +397,68 @@ fn test_very_large_document() {
     });
     let very_large = format!("<html><body>{items}</body></html>");
     scrape().arg("p").write_stdin(very_large).assert().success();
+}
+
+/// A readable file next to a missing one, to exercise per-file failures.
+fn good_and_missing(dir: &TempDir) -> [PathBuf; 2] {
+    let good = dir.path().join("good.html");
+    let Ok(()) = fs::write(&good, "<h1>Good</h1>") else { panic!("write failed") };
+    [good, dir.path().join("missing.html")]
+}
+
+#[test]
+fn test_multi_file_errors_name_the_file_unless_quiet() {
+    let dir = TempDir::new().unwrap();
+    let files = good_and_missing(&dir);
+
+    for select in [vec!["h1"], vec!["-s", "t=h1"]] {
+        scrape()
+            .args(&select)
+            .args(&files)
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("Good"))
+            .stderr(predicate::str::contains("missing.html"));
+        scrape()
+            .arg("-q")
+            .args(&select)
+            .args(&files)
+            .assert()
+            .success()
+            .stdout(predicate::str::contains("Good"))
+            .stderr("");
+    }
+}
+
+#[cfg(feature = "url")]
+#[test]
+fn test_repl_url_honors_the_timeout_flag() {
+    // Never accepted: the connection opens, but no response ever comes.
+    let Ok(listener) = std::net::TcpListener::bind("127.0.0.1:0") else { panic!("bind failed") };
+    let Ok(addr) = listener.local_addr() else { panic!("no local address") };
+
+    scrape()
+        .env_remove("http_proxy")
+        .env_remove("HTTP_PROXY")
+        .env_remove("ALL_PROXY")
+        .env_remove("all_proxy")
+        .args(["-i", "--timeout", "1"])
+        .write_stdin(format!(":url http://{addr}\n:quit\n"))
+        // Below the 30 s default, so ignoring the flag fails the test.
+        .timeout(Duration::from_secs(15))
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Error fetching URL: request timed out"));
+}
+
+#[cfg(feature = "url")]
+#[test]
+fn test_oversized_timeout_is_rejected() {
+    for timeout in ["86401", "18446744073709551615"] {
+        scrape()
+            .args(["--timeout", timeout, "--url", "http://127.0.0.1:9", "h1"])
+            .assert()
+            .code(2)
+            .stderr(predicate::str::contains("--timeout"));
+    }
 }

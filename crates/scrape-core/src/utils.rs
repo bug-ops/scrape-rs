@@ -139,20 +139,22 @@ pub fn is_void_element(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     #[test]
     fn test_escape_text_no_special_chars() {
         let input = "Hello World";
         let result = escape_text(input);
-        assert!(matches!(result, Cow::Borrowed(_)));
+        assert_matches!(result, Cow::Borrowed(_));
         assert_eq!(result, "Hello World");
     }
 
     #[test]
     fn test_escape_text_with_ampersand() {
         let result = escape_text("Tom & Jerry");
-        assert!(matches!(result, Cow::Owned(_)));
+        assert_matches!(result, Cow::Owned(_));
         assert_eq!(result, "Tom &amp; Jerry");
     }
 
@@ -171,7 +173,7 @@ mod tests {
     #[test]
     fn test_escape_text_empty() {
         let result = escape_text("");
-        assert!(matches!(result, Cow::Borrowed(_)));
+        assert_matches!(result, Cow::Borrowed(_));
         assert_eq!(result, "");
     }
 
@@ -179,7 +181,7 @@ mod tests {
     fn test_escape_attr_no_special_chars() {
         let input = "simple-value";
         let result = escape_attr(input);
-        assert!(matches!(result, Cow::Borrowed(_)));
+        assert_matches!(result, Cow::Borrowed(_));
         assert_eq!(result, "simple-value");
     }
 

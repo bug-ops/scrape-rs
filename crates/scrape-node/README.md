@@ -76,6 +76,25 @@ const href = element.attr("href");            // Get attribute
 </details>
 
 <details>
+<summary><strong>Parse errors and strict mode</strong></summary>
+
+The constructor throws when the document nests deeper than `maxDepth` (default 512). In strict mode it
+also throws on malformed HTML, which includes a document without `<!DOCTYPE html>`. Empty input gives an
+empty document.
+
+```typescript
+import { Soup } from '@fast-scrape/node';
+
+try {
+    new Soup("<div></span></div>", { strictMode: true });
+} catch (error) {
+    console.error(error.message);
+}
+```
+
+</details>
+
+<details>
 <summary><strong>Batch processing</strong></summary>
 
 ```typescript
@@ -89,6 +108,8 @@ for (const soup of soups) {
     console.log(soup.find("title")?.text);
 }
 ```
+
+`parseBatch()` throws on the first document that fails to parse and names its index.
 
 > [!TIP]
 > Use `parseBatch()` for multiple documents. Uses all CPU cores via native threads.
@@ -113,7 +134,7 @@ function extractLinks(soup: Soup): string[] {
 ## Requirements
 
 - Node.js >= 20
-- Platforms: macOS (arm64, x64), Linux (x64, arm64, musl), Windows (x64)
+- Platforms: macOS (arm64, x64), Linux (x64 glibc and musl, arm64 glibc), Windows (x64)
 
 ## Performance
 
@@ -129,7 +150,7 @@ Compared to Cheerio (the popular Node.js choice):
 **Highlights:**
 - **SIMD-accelerated class matching** — 2-10x faster on documents with many class selectors
 - **Zero-copy serialization** — 50-70% memory reduction in HTML output
-- **Batch processing** — `Soup.parseBatch()` parallelizes across all CPU cores
+- **Batch processing** — `parseBatch()` parallelizes across all CPU cores
 - **Query speed dominance** — CSS selectors run in nanoseconds vs microseconds
 
 See [complete benchmarks](https://github.com/bug-ops/scrape-rs#performance) comparing all platforms and competitors.
@@ -139,7 +160,7 @@ See [complete benchmarks](https://github.com/bug-ops/scrape-rs#performance) comp
 - [selectors](https://crates.io/crates/selectors) — CSS selector matching engine
 
 **Streaming Parser (Cloudflare):**
-- [lol_html](https://github.com/cloudflare/lol_html) — High-performance streaming HTML parser with constant-memory event-driven API
+- [lol_html](https://github.com/cloudflare/lol_html) — High-performance streaming HTML parser with an event-driven API
 
 ## Related packages
 

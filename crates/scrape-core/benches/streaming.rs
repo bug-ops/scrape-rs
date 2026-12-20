@@ -6,6 +6,11 @@
 //! - Memory overhead (typestate pattern should be zero-cost)
 //! - State transition overhead
 
+#![cfg_attr(
+    feature = "streaming",
+    expect(clippy::unwrap_used, reason = "a benchmark aborts on a broken fixture")
+)]
+
 #[cfg(feature = "streaming")]
 use std::hint::black_box;
 

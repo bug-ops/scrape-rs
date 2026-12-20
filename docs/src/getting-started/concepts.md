@@ -19,7 +19,7 @@ When you parse HTML, scrape-rs builds a Document Object Model (DOM) - a tree rep
 
 This becomes:
 
-```
+```text
 Document
 └── html
     └── body
@@ -67,23 +67,9 @@ Memory usage: O(n) where n is document size
 
 ### Streaming Parser
 
-The streaming parser processes HTML incrementally:
-
-```rust
-let mut streaming = StreamingSoup::new();
-streaming.on_element("a", |el| {
-    println!("Link: {:?}", el.get_attribute("href"));
-    Ok(())
-})?;
-```
-
-Best for:
-- Large documents (100MB+)
-- Sequential processing
-- One-pass extraction
-- Memory-constrained environments
-
-Memory usage: O(1) constant memory
+The streaming parser (Rust only, `streaming` feature) processes HTML in chunks and calls your handlers, without
+building a tree. Use it for large documents that you can process in one pass. See
+[Streaming Parser](../user-guide/parsing.md#streaming-parser).
 
 ## CSS Selectors
 
@@ -185,212 +171,75 @@ Optimization tips:
 For repeated queries, compile the selector once:
 
 ```rust
-use scrape_core::compile_selector;
+use scrape_core::{Soup, compile_selector};
 
-// Compile once
 let selector = compile_selector("div.product")?;
 
-// Reuse many times
-for html in documents {
+for html in ["<div class='product'>A</div>", "<div class='product'>B</div>"] {
     let soup = Soup::parse(html);
-    let products = soup.find_all_compiled(&selector)?;
-    // Process...
+    for product in soup.select_compiled(&selector) {
+        println!("{}", product.text());
+    }
 }
+# Ok::<(), scrape_core::QueryError>(())
 ```
-
-Performance benefit: ~50% faster for complex selectors
 
 ## Element References
 
-Elements are represented by the `Tag` type:
+Elements are represented by the `Tag` type. A `Tag` borrows from its `Soup`, so the compiler rejects code that
+uses it after the document is dropped. `Tag` is `Copy`: it is a reference plus a node ID, not the element data.
 
-```rust
-let tag = soup.find("div")?.unwrap();
-```
+## Class and ID Matching
 
-### Lifetime Relationship
-
-`Tag` borrows from the `Soup`:
-
-```rust
-let soup = Soup::parse(html);
-let tag = soup.find("div")?.unwrap();  // Borrows from soup
-// soup cannot be modified or dropped while tag is in scope
-```
-
-This prevents dangling references at compile time.
-
-### Copy Semantics
-
-`Tag` implements `Copy`, so it can be duplicated cheaply:
-
-```rust
-let tag1 = soup.find("div")?.unwrap();
-let tag2 = tag1;  // Copies, both valid
-```
-
-The copy is just a reference (pointer + ID), not the actual element data.
+The `class` attribute is split on ASCII whitespace only (space, tab, line feed, form feed, carriage return), as
+HTML defines it. A non-breaking space is part of a class name, so `class="a\u{a0}b"` does not match `.a`.
+When several elements share an ID, `find("#id")` returns the first in document order and `find_all("#id")`
+returns all of them.
 
 ## Text Extraction
 
-Text can be extracted in different ways:
-
-### Direct Text
-
-```rust
-// Just the text of this element's direct text nodes
-let text = tag.text();
-```
-
-### Deep Text
-
-```rust
-// Text of this element and all descendants
-let all_text = tag.text();  // Default behavior
-```
-
-### Normalized Text
-
-Text extraction automatically:
-- Collapses multiple spaces into one
-- Trims leading/trailing whitespace
-- Converts newlines to spaces
-
-To preserve whitespace, use configuration:
-
-```rust
-let config = SoupConfig::builder()
-    .preserve_whitespace(true)
-    .build();
-let soup = Soup::parse_with_config(html, config);
-```
+`tag.text()` returns the text of the element and all its descendants, exactly as parsed: scrape-rs does not
+trim or collapse whitespace.
 
 ## Error Handling
 
-scrape-rs uses explicit error types:
-
-### QueryError
-
-Returned when a CSS selector is invalid:
+An invalid selector is an error. A selector that matches nothing is not:
 
 ```rust
-match soup.find("div[") {
-    Err(Error::InvalidSelector { selector }) => {
-        println!("Bad selector: {}", selector);
-    }
-    _ => {}
-}
+use scrape_core::Soup;
+
+let soup = Soup::parse("<div>Hello</div>");
+
+assert!(soup.find("div[").is_err());
+assert!(soup.find(".missing")?.is_none());
+# Ok::<(), scrape_core::QueryError>(())
 ```
 
-### NotFound
-
-Not an error - use `Option`:
-
-```rust
-// Returns Ok(Some(tag)) or Ok(None), not Err
-match soup.find(".missing")? {
-    Some(tag) => println!("Found: {}", tag.text()),
-    None => println!("Not found"),
-}
-```
-
-## Memory Efficiency
-
-scrape-rs minimizes memory usage through:
-
-### String Interning
-
-Tag names and attribute names are interned:
-
-```rust
-// Many <div> elements share the same "div" string
-let divs = soup.find_all("div")?;
-// Memory: O(1) for tag names, not O(n)
-```
-
-### Compact Node Representation
-
-Nodes use space-efficient layouts:
-
-- Element: 64 bytes
-- Text: 40 bytes
-- Comment: 40 bytes
-
-For comparison, BeautifulSoup's Python objects use 200-400 bytes per node.
-
-### Zero-copy Text
-
-Text content is stored as references into the original HTML string when possible, avoiding duplication.
+For parse errors, see [Parse Errors](../user-guide/parsing.md#parse-errors).
 
 ## Thread Safety
 
-### DOM Types
-
-`Soup` and `Tag` are `!Send` and `!Sync` by design:
+`Soup` is `Send` and `Sync`: you can move a parsed document to another thread or query it from several threads.
+A parsed document cannot be modified.
 
 ```rust
-// This won't compile:
-let soup = Soup::parse(html);
-std::thread::spawn(move || {
-    soup.find("div");  // Error: Soup is not Send
+use scrape_core::Soup;
+
+let soup = Soup::parse("<h1>Title</h1>");
+
+std::thread::scope(|scope| {
+    scope.spawn(|| assert!(soup.find("h1").is_ok()));
 });
 ```
 
-Rationale: DOM uses interior mutability for caching, unsafe to share.
+To parse many documents at once, use `parse_batch` (`parallel` feature):
 
-### Parallel Processing
-
-Use the parallel module for multi-threaded parsing:
-
-```rust
+```rust,ignore
 use scrape_core::parallel::parse_batch;
 
-// Parses documents in parallel
-let results = parse_batch(&documents)?;
+let soups = parse_batch(&["<p>One</p>", "<p>Two</p>"]);
+assert_eq!(soups.len(), 2);
 ```
-
-Each document gets its own thread-local DOM.
-
-## Configuration Options
-
-Customize parsing behavior:
-
-```rust
-use scrape_core::SoupConfig;
-
-let config = SoupConfig::builder()
-    .max_depth(256)              // Limit nesting depth
-    .strict_mode(true)           // Fail on malformed HTML
-    .preserve_whitespace(true)   // Keep whitespace-only text nodes
-    .include_comments(true)      // Include comment nodes
-    .build();
-
-let soup = Soup::parse_with_config(html, config);
-```
-
-### max_depth
-
-Limits DOM tree depth to prevent stack overflow on deeply nested HTML.
-
-Default: 512
-
-### strict_mode
-
-When enabled, parsing fails on malformed HTML instead of attempting recovery.
-
-Default: false (forgiving mode)
-
-### preserve_whitespace
-
-Keeps text nodes that contain only whitespace.
-
-Default: false (whitespace-only nodes removed)
-
-### include_comments
-
-Includes HTML comments in the DOM tree.
-
-Default: false (comments ignored)
 
 ## Next Steps
 

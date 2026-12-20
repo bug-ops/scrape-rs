@@ -138,7 +138,7 @@ print(f"Processed {len(documents)} documents in {end - start:.2f}s")
 | BeautifulSoup | `.get_text()` or `.text` | Manual `strip()` needed |
 | Cheerio | `.text()` | Automatic trim |
 | lxml | `.text_content()` | Manual `strip()` needed |
-| scrape-rs | `.text` | Automatic normalize |
+| scrape-rs | `.text` | Returned as parsed; strip yourself |
 
 ### Attribute Access
 
@@ -157,7 +157,7 @@ scrape-rs intentionally does not support:
 
 1. **DOM Modification**: The DOM is immutable after parsing
    - No `.append()`, `.insert()`, `.remove()` methods
-   - Use HTML rewriting for output modification
+   - In Rust, the `streaming` feature rewrites HTML while it is read
 
 2. **XML Parsing**: Only HTML5 parsing is supported
    - No XML namespaces

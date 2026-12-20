@@ -1,27 +1,18 @@
 //! Fast whitespace splitting for CSS class matching.
 //!
-//! This module provides optimized class attribute parsing using SIMD-accelerated
-//! whitespace detection. The key function `contains_class` is designed to replace
-//! `split_whitespace().any()` in hot paths with better performance.
+//! This module provides allocation-free class attribute parsing. The key function `contains_class`
+//! is designed to replace `split_whitespace().any()` in hot paths with better performance.
 
-use memchr::{memchr, memchr3};
-
-/// ASCII whitespace characters: space, tab, newline, carriage return.
-#[allow(dead_code)]
-const WHITESPACE: &[u8] = b" \t\n\r";
-
-/// Checks if a byte is ASCII whitespace.
+/// Checks if a byte is ASCII whitespace: space, tab, line feed, form feed or carriage return.
 #[inline]
-fn is_whitespace(b: u8) -> bool {
-    matches!(b, b' ' | b'\t' | b'\n' | b'\r')
+const fn is_whitespace(b: u8) -> bool {
+    b.is_ascii_whitespace()
 }
 
 /// Checks if a class attribute contains a specific class name.
 ///
 /// This function splits the class attribute by whitespace and checks if any
-/// of the resulting tokens exactly matches the target class. It uses SIMD-
-/// accelerated whitespace detection for better performance than
-/// `split_whitespace().any()`.
+/// of the resulting tokens exactly matches the target class.
 ///
 /// # Examples
 ///
@@ -90,19 +81,12 @@ pub fn contains_class(class_attr: &str, target: &str) -> bool {
 }
 
 /// Finds the position of the next whitespace character.
+///
+/// One pass that stops at the first match: searching per separator set would rescan the rest of
+/// the attribute for every token.
 #[inline]
 fn find_next_whitespace(bytes: &[u8]) -> Option<usize> {
-    // Use memchr3 for common whitespace (space, tab, newline)
-    // then check for carriage return separately
-    let space_pos = memchr3(b' ', b'\t', b'\n', bytes);
-    let cr_pos = memchr(b'\r', bytes);
-
-    match (space_pos, cr_pos) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (Some(a), None) => Some(a),
-        (None, Some(b)) => Some(b),
-        (None, None) => None,
-    }
+    bytes.iter().position(|&b| is_whitespace(b))
 }
 
 /// An iterator over individual classes in a class attribute string.
@@ -127,7 +111,7 @@ fn find_next_whitespace(bytes: &[u8]) -> Option<usize> {
 /// ```
 #[must_use]
 pub fn split_classes(class_attr: &str) -> ClassIter<'_> {
-    ClassIter { remaining: class_attr.as_bytes() }
+    ClassIter { remaining: class_attr }
 }
 
 /// Iterator over class names in a class attribute.
@@ -135,32 +119,23 @@ pub fn split_classes(class_attr: &str) -> ClassIter<'_> {
 /// Created by [`split_classes`].
 #[derive(Debug, Clone)]
 pub struct ClassIter<'a> {
-    remaining: &'a [u8],
+    remaining: &'a str,
 }
 
 impl<'a> Iterator for ClassIter<'a> {
     type Item = &'a str;
 
     fn next(&mut self) -> Option<Self::Item> {
-        // Skip leading whitespace
-        while !self.remaining.is_empty() && is_whitespace(self.remaining[0]) {
-            self.remaining = &self.remaining[1..];
-        }
-
+        self.remaining = self.remaining.trim_ascii_start();
         if self.remaining.is_empty() {
             return None;
         }
 
-        // Find end of current token
-        let end = find_next_whitespace(self.remaining).unwrap_or(self.remaining.len());
-
-        let token = &self.remaining[..end];
-        self.remaining = &self.remaining[end..];
-
-        // The input was a valid UTF-8 string, and we're only splitting
-        // on ASCII whitespace, so the result is also valid UTF-8.
-        // Using expect here because the invariant is guaranteed by construction.
-        Some(std::str::from_utf8(token).expect("valid UTF-8 slice from valid UTF-8 input"))
+        // ASCII whitespace offsets are always char boundaries.
+        let end = find_next_whitespace(self.remaining.as_bytes()).unwrap_or(self.remaining.len());
+        let (token, rest) = self.remaining.split_at(end);
+        self.remaining = rest;
+        Some(token)
     }
 }
 
@@ -330,11 +305,11 @@ mod tests {
         use super::*;
 
         fn scalar_contains_class(class_attr: &str, target: &str) -> bool {
-            class_attr.split_whitespace().any(|c| c == target)
+            class_attr.split_ascii_whitespace().any(|c| c == target)
         }
 
         fn scalar_split_classes(class_attr: &str) -> Vec<&str> {
-            class_attr.split_whitespace().collect()
+            class_attr.split_ascii_whitespace().collect()
         }
 
         const CLASS_ATTRS: &[&str] = &[
@@ -376,5 +351,15 @@ mod tests {
                 assert_eq!(simd_result, scalar_result, "mismatch for {attr:?}");
             }
         }
+    }
+
+    #[test]
+    fn test_many_tokens_are_scanned_in_linear_time() {
+        let classes = "a ".repeat(1_000_000);
+        let start = std::time::Instant::now();
+
+        assert!(!contains_class(&classes, "b"));
+        assert_eq!(split_classes(&classes).count(), 1_000_000);
+        assert!(start.elapsed() < std::time::Duration::from_secs(20), "{:?}", start.elapsed());
     }
 }

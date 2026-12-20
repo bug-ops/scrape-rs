@@ -1,7 +1,7 @@
 # scrape-cli
 
 [![Crates.io](https://img.shields.io/crates/v/scrape-cli)](https://crates.io/crates/scrape-cli)
-[![MSRV](https://img.shields.io/badge/MSRV-1.88-blue)](https://github.com/bug-ops/scrape-rs)
+[![MSRV](https://img.shields.io/badge/MSRV-1.100-blue)](https://github.com/bug-ops/scrape-rs)
 [![License](https://img.shields.io/crates/l/scrape-cli)](../../LICENSE-MIT)
 
 **10-50x faster** HTML extraction from command line. Rust-powered, shell-friendly.
@@ -34,7 +34,7 @@ curl -L https://github.com/bug-ops/scrape-rs/releases/latest/download/scrape-lin
 </details>
 
 > [!IMPORTANT]
-> Requires Rust 1.88 or later when building from source.
+> Requires Rust 1.100 or later when building from source.
 
 ## Quick start
 
@@ -80,9 +80,9 @@ scrape -1 'p' page.html
 scrape 'h1' page.html
 # Output: Hello World
 
-# JSON
+# JSON: one object per match
 scrape -o json 'a[href]' page.html
-# Output: ["Link 1","Link 2"]
+# Output: [{"attrs":{"href":"/a"},"html":"<a href=\"/a\">Link 1</a>","text":"Link 1"}]
 
 # Pretty JSON
 scrape -o json -p 'a' page.html
@@ -108,7 +108,16 @@ scrape -o json \
   -s links='a[href]' \
   -s images='img[src]' \
   page.html
-# Output: {"title":["Page Title"],"links":[...],"images":[...]}
+# Output: {"title":[{"attrs":{},"html":"<h1>Page Title</h1>","text":"Page Title"}],"links":[...],"images":[...]}
+```
+
+Every match is an object with `text`, `attrs`, and `html` (the outer HTML). This is the same for a single
+selector, named selectors, stdin, and batch mode. With `-a`, `text` holds the attribute value.
+
+With `--select`, every positional argument is an input file:
+
+```bash
+scrape --select title='h1' page.html
 ```
 
 </details>
@@ -126,6 +135,8 @@ scrape 'h1' pages/*.html
 # Control parallelism
 scrape -j 4 'h1' pages/*.html
 ```
+
+With `-o json`, batch mode prints one JSON document per file, one per line.
 
 > [!TIP]
 > Batch processing uses all CPU cores by default. Use `-j N` to limit threads.
@@ -159,6 +170,12 @@ scrape -u https://example.com 'title'
 scrape -u https://example.com --timeout 10 'h1'
 ```
 
+`--url` replaces file input, so it cannot be combined with `FILES`. The fetch fails with exit code 2 on an
+HTTP status of 400 or above, when `--timeout` expires, or when the body exceeds 10 MiB.
+
+An `https` URL stays on `https`: a redirect to an `http` address is refused, and the fetch fails with exit
+code 2. `--timeout` accepts at most 86400 seconds (24 hours) and rejects larger values.
+
 </details>
 
 <details>
@@ -188,6 +205,22 @@ scrape -i
 # Commands: :load <file>, :url <url>, :explain <selector>, :history, :help, :quit
 ```
 
+After loading a document, type a selector to query it, or `:tree` to print its elements as an indented
+`name#id.class` outline (the first 100 elements).
+
+</details>
+
+<details>
+<summary><strong>Diagnostics</strong></summary>
+
+The CLI logs nothing unless `RUST_LOG` is set. Logs go to stderr, so they do not mix with results:
+
+```bash
+RUST_LOG=debug scrape -u https://example.com 'title'
+```
+
+A URL fetch logs the host only, never the full URL.
+
 </details>
 
 ## Options
@@ -206,7 +239,7 @@ scrape -i
 | `--with-filename` | `-H` | Always show filename prefix |
 | `--no-filename` | | Never show filename prefix |
 | `--url URL` | `-u` | Fetch HTML from a URL instead of a file |
-| `--timeout SECONDS` | | Request timeout for URL fetch (default: 30) |
+| `--timeout SECONDS` | | Request timeout for URL fetch (default: 30, maximum: 86400) |
 | `--interactive` | `-i` | Start interactive REPL mode |
 | `--explain` | | Explain selector specificity and optimization hints |
 
@@ -227,7 +260,7 @@ Performance improvements:
 |------|---------|
 | 0 | Success, matches found |
 | 1 | No matches found |
-| 2 | Runtime error (invalid selector, I/O error) |
+| 2 | Runtime error (invalid selector, I/O or fetch error), or conflicting options |
 | 4 | Argument validation error |
 
 ## Built on Servo and Cloudflare
@@ -237,7 +270,7 @@ Performance improvements:
 - [selectors](https://crates.io/crates/selectors) — CSS selector matching engine
 
 **Streaming Parser (Cloudflare):**
-- [lol_html](https://github.com/cloudflare/lol_html) — High-performance streaming HTML parser with constant-memory event-driven API
+- [lol_html](https://github.com/cloudflare/lol_html) — High-performance streaming HTML parser with an event-driven API
 
 ## Related packages
 

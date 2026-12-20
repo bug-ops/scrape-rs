@@ -83,7 +83,7 @@ mod tests {
     use super::*;
 
     #[test]
-    #[allow(clippy::no_effect_underscore_binding)]
+    #[expect(clippy::no_effect_underscore_binding, reason = "the bindings prove `Copy`")]
     fn states_are_copy() {
         // Copy trait is verified by using value twice
         let b = Building;

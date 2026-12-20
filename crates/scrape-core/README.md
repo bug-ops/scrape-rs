@@ -2,7 +2,7 @@
 
 [![Crates.io](https://img.shields.io/crates/v/scrape-core)](https://crates.io/crates/scrape-core)
 [![docs.rs](https://img.shields.io/docsrs/scrape-core)](https://docs.rs/scrape-core)
-[![MSRV](https://img.shields.io/badge/MSRV-1.88-blue)](https://github.com/bug-ops/scrape-rs)
+[![MSRV](https://img.shields.io/badge/MSRV-1.100-blue)](https://github.com/bug-ops/scrape-rs)
 [![License](https://img.shields.io/crates/l/scrape-core)](../../LICENSE-MIT)
 
 High-performance HTML parsing library core. Pure Rust implementation with no FFI dependencies.
@@ -21,7 +21,7 @@ cargo add scrape-core
 ```
 
 > [!IMPORTANT]
-> Requires Rust 1.88 or later.
+> Requires Rust 1.100 or later.
 
 ## Usage
 
@@ -50,6 +50,21 @@ for el in soup.select("div.content").unwrap() {
 }
 ```
 
+## Parse errors
+
+`Soup::parse` never fails: it returns an empty document when parsing fails. To see the error, use
+`Soup::parse_with_config`, which fails when the input nests deeper than `max_depth` and, in strict mode, on
+malformed HTML, which includes a full document without `<!DOCTYPE html>`.
+
+```rust
+use scrape_core::{Soup, SoupConfig};
+
+let config = SoupConfig::builder().strict_mode(true).build();
+assert!(Soup::parse_with_config("<div></span></div>", config).is_err());
+```
+
+`Soup` is `Send` and `Sync`.
+
 ## Features
 
 Enable optional features in `Cargo.toml`:
@@ -63,8 +78,7 @@ scrape-core = { version = "0.2", features = ["simd", "parallel"] }
 |---------|-------------|---------|
 | `simd` | SIMD-accelerated byte scanning (SSE4.2, AVX2, NEON, WASM SIMD128) | No |
 | `parallel` | Parallel batch processing via Rayon | No |
-| `streaming` | Streaming parser with O(1) memory via lol_html | No |
-| `mmap` | Memory-mapped file support for zero-copy parsing | No |
+| `streaming` | Streaming parser via lol_html, processes HTML in chunks without building a DOM | No |
 | `full` | Enable all features | No |
 
 > [!TIP]
@@ -104,7 +118,7 @@ All safety guarantees are verified at compile time with zero performance impact.
 
 ## Architecture
 
-```
+```text
 scrape-core/
 ├── dom/       # Arena-based DOM representation
 ├── parser/    # html5ever integration
@@ -122,11 +136,11 @@ scrape-core/
 - [markup5ever](https://crates.io/crates/markup5ever) — Common HTML/XML tree data structures
 
 **Streaming Parser (Cloudflare):**
-- [lol_html](https://github.com/cloudflare/lol_html) — High-performance streaming HTML parser with constant-memory event-driven API
+- [lol_html](https://github.com/cloudflare/lol_html) — High-performance streaming HTML parser with an event-driven API
 
 ## MSRV policy
 
-Minimum Supported Rust Version: **1.88**. MSRV increases are minor version bumps.
+Minimum Supported Rust Version: **1.100**. MSRV increases are minor version bumps.
 
 ## Related packages
 

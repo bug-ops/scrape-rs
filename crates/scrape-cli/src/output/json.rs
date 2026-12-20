@@ -22,19 +22,7 @@ impl Output for JsonOutput {
         results: &[Extraction],
         _filename: Option<&str>,
     ) -> io::Result<()> {
-        let value: Value = results
-            .iter()
-            .map(|e| if e.attrs.is_some() || e.html.is_some() { json!(e) } else { json!(e.text) })
-            .collect();
-
-        let output = if self.pretty {
-            serde_json::to_string_pretty(&value)
-        } else {
-            serde_json::to_string(&value)
-        }
-        .map_err(io::Error::other)?;
-
-        writeln!(writer, "{output}")
+        self.write_value(writer, &to_array(results))
     }
 
     fn format_named(
@@ -45,21 +33,32 @@ impl Output for JsonOutput {
     ) -> io::Result<()> {
         let value: Value = results
             .iter()
-            .map(|(name, extractions)| {
-                let texts: Vec<&str> = extractions.iter().map(|e| e.text.as_str()).collect();
-                (name.clone(), json!(texts))
-            })
+            .map(|(name, extractions)| (name.clone(), to_array(extractions)))
             .collect();
 
+        self.write_value(writer, &value)
+    }
+}
+
+impl JsonOutput {
+    fn write_value(&self, writer: &mut dyn Write, value: &Value) -> io::Result<()> {
         let output = if self.pretty {
-            serde_json::to_string_pretty(&value)
+            serde_json::to_string_pretty(value)
         } else {
-            serde_json::to_string(&value)
+            serde_json::to_string(value)
         }
         .map_err(io::Error::other)?;
 
         writeln!(writer, "{output}")
     }
+}
+
+/// Plain strings for text-only extractions, objects for those that carry markup.
+fn to_array(results: &[Extraction]) -> Value {
+    results
+        .iter()
+        .map(|e| if e.attrs.is_some() || e.html.is_some() { json!(e) } else { json!(e.text) })
+        .collect()
 }
 
 #[cfg(test)]
@@ -97,6 +96,17 @@ mod tests {
         assert!(json_str.contains("\"text\":\"Link\""));
         assert!(json_str.contains("\"attrs\""));
         assert!(json_str.contains("\"html\""));
+    }
+
+    #[test]
+    fn test_either_kind_of_markup_yields_an_object() {
+        let attrs = Extraction { text: "a".into(), attrs: Some(HashMap::new()), html: None };
+        let html = Extraction { text: "h".into(), attrs: None, html: Some("<p>h</p>".into()) };
+
+        assert_eq!(
+            to_array(&[attrs, html]),
+            json!([{ "text": "a", "attrs": {} }, { "text": "h", "html": "<p>h</p>" }])
+        );
     }
 
     #[test]

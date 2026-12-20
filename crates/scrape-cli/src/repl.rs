@@ -2,51 +2,78 @@
 
 use std::io::{self, BufRead, Write};
 
-use scrape_core::{Soup, query::explain};
+use scrape_core::{Soup, Tag, query::explain};
+
+#[cfg(feature = "url")]
+use crate::fetch::{FetchConfig, fetch_url};
+
+/// Most element lines `:tree` prints.
+const TREE_LINES: usize = 100;
+
+/// Whether the session goes on after a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Flow {
+    Continue,
+    Quit,
+}
 
 /// REPL state.
 pub struct Repl {
     soup: Option<Soup>,
-    source: Option<String>,
     history: Vec<String>,
+    #[cfg(feature = "url")]
+    fetch: FetchConfig,
 }
 
 impl Repl {
     /// Creates a new REPL instance.
     #[must_use]
     pub fn new() -> Self {
-        Self { soup: None, source: None, history: Vec::new() }
+        Self {
+            soup: None,
+            history: Vec::new(),
+            #[cfg(feature = "url")]
+            fetch: FetchConfig::default(),
+        }
+    }
+
+    /// Replaces the limits `:url` fetches under.
+    #[cfg(feature = "url")]
+    #[must_use]
+    pub fn with_fetch_config(mut self, fetch: FetchConfig) -> Self {
+        self.fetch = fetch;
+        self
     }
 
     /// Loads HTML into the REPL.
-    pub fn load(&mut self, html: &str) {
-        self.soup = Some(Soup::parse(html));
-        self.source = Some(html.to_string());
-        println!("Loaded {} bytes of HTML", html.len());
-    }
-
-    /// Runs the interactive REPL loop.
     ///
     /// # Errors
     ///
-    /// Returns an I/O error if reading from stdin fails.
-    pub fn run(&mut self) -> io::Result<()> {
-        let stdin = io::stdin();
-        let mut stdout = io::stdout();
+    /// Returns an I/O error if writing the confirmation fails.
+    pub fn load(&mut self, html: &str, out: &mut impl Write) -> io::Result<()> {
+        self.soup = Some(Soup::parse(html));
+        writeln!(out, "Loaded {} bytes of HTML", html.len())
+    }
 
-        println!("scrape-rs interactive mode");
-        println!("Commands: :load <file>, :url <url>, :explain <selector>, :history, :help, :quit");
-        println!();
+    /// Reads commands from `input` until `:quit` or end of input, answering on `out`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an I/O error if reading `input` or writing `out` fails.
+    pub fn run<R: BufRead, W: Write>(&mut self, input: R, out: &mut W) -> io::Result<()> {
+        writeln!(out, "scrape-rs interactive mode")?;
+        writeln!(
+            out,
+            "Commands: :load <file>, :url <url>, :explain <selector>, :history, :help, :quit"
+        )?;
+        writeln!(out)?;
 
+        let mut lines = input.lines();
         loop {
-            print!("> ");
-            stdout.flush()?;
+            write!(out, "> ")?;
+            out.flush()?;
 
-            let mut line = String::new();
-            if stdin.lock().read_line(&mut line)? == 0 {
-                break;
-            }
-
+            let Some(line) = lines.next().transpose()? else { break };
             let line = line.trim();
             if line.is_empty() {
                 continue;
@@ -55,145 +82,130 @@ impl Repl {
             self.history.push(line.to_string());
 
             if line.starts_with(':') {
-                if !self.handle_command(line) {
+                if self.handle_command(line, out)? == Flow::Quit {
                     break;
                 }
             } else {
-                self.execute_selector(line);
+                self.execute_selector(line, out)?;
             }
         }
 
+        out.flush()
+    }
+
+    fn handle_command(&mut self, line: &str, out: &mut impl Write) -> io::Result<Flow> {
+        let (cmd, arg) = line.split_once(' ').unwrap_or((line, ""));
+
+        match cmd {
+            ":quit" | ":q" => return Ok(Flow::Quit),
+            ":help" | ":h" => print_help(out)?,
+            ":history" => self.print_history(out)?,
+            ":load" => self.cmd_load(arg, out)?,
+            ":url" => self.cmd_url(arg, out)?,
+            ":explain" => cmd_explain(arg, out)?,
+            ":count" => self.cmd_count(arg, out)?,
+            ":tree" => self.cmd_tree(out)?,
+            _ => writeln!(out, "Unknown command: {cmd}. Type :help for available commands.")?,
+        }
+        Ok(Flow::Continue)
+    }
+
+    fn print_history(&self, out: &mut impl Write) -> io::Result<()> {
+        for (i, cmd) in self.history.iter().enumerate() {
+            writeln!(out, "{:4}: {}", i + 1, cmd)?;
+        }
         Ok(())
     }
 
-    fn handle_command(&mut self, line: &str) -> bool {
-        let parts: Vec<&str> = line.splitn(2, ' ').collect();
-        let cmd = parts[0];
-        let arg = parts.get(1).copied().unwrap_or("");
-
-        match cmd {
-            ":quit" | ":q" => return false,
-            ":help" | ":h" => self.print_help(),
-            ":history" => self.print_history(),
-            ":load" => self.cmd_load(arg),
-            ":url" => self.cmd_url(arg),
-            ":explain" => self.cmd_explain(arg),
-            ":count" => self.cmd_count(arg),
-            ":tree" => self.cmd_tree(),
-            _ => println!("Unknown command: {cmd}. Type :help for available commands."),
-        }
-        true
-    }
-
-    fn print_help(&self) {
-        println!("Commands:");
-        println!("  :load <file>      Load HTML from file");
-        println!("  :url <url>        Fetch and load HTML from URL");
-        println!("  :explain <sel>    Explain a CSS selector");
-        println!("  :count <sel>      Count matches for selector");
-        println!("  :tree             Show DOM tree structure");
-        println!("  :history          Show command history");
-        println!("  :help, :h         Show this help");
-        println!("  :quit, :q         Exit");
-        println!();
-        println!("Or enter a CSS selector directly to find matching elements.");
-    }
-
-    fn print_history(&self) {
-        for (i, cmd) in self.history.iter().enumerate() {
-            println!("{:4}: {}", i + 1, cmd);
-        }
-    }
-
-    fn cmd_load(&mut self, path: &str) {
+    fn cmd_load(&mut self, path: &str, out: &mut impl Write) -> io::Result<()> {
         if path.is_empty() {
-            println!("Usage: :load <file>");
-            return;
+            return writeln!(out, "Usage: :load <file>");
         }
         match std::fs::read_to_string(path) {
-            Ok(html) => self.load(&html),
-            Err(e) => println!("Error loading file: {e}"),
+            Ok(html) => self.load(&html, out),
+            Err(e) => writeln!(out, "Error loading file: {e}"),
         }
     }
 
-    #[allow(clippy::needless_pass_by_ref_mut)]
-    fn cmd_url(&mut self, url: &str) {
+    #[cfg(feature = "url")]
+    fn cmd_url(&mut self, url: &str, out: &mut impl Write) -> io::Result<()> {
         if url.is_empty() {
-            println!("Usage: :url <url>");
-            return;
+            return writeln!(out, "Usage: :url <url>");
         }
-        #[cfg(feature = "url")]
-        {
-            use super::fetch::{FetchConfig, fetch_url};
-            match fetch_url(url, &FetchConfig::default()) {
-                Ok(html) => self.load(&html),
-                Err(e) => println!("Error fetching URL: {e}"),
+        match fetch_url(url, &self.fetch) {
+            Ok(html) => self.load(&html, out),
+            Err(e) => writeln!(out, "Error fetching URL: {e}"),
+        }
+    }
+
+    #[cfg(not(feature = "url"))]
+    #[expect(
+        clippy::unused_self,
+        clippy::needless_pass_by_ref_mut,
+        reason = "same signature as the `url` build"
+    )]
+    fn cmd_url(&mut self, _url: &str, out: &mut impl Write) -> io::Result<()> {
+        writeln!(out, "URL support not available. Compile with --features url")
+    }
+
+    /// The loaded document; says so on `out` when there is none.
+    fn loaded(&self, out: &mut impl Write) -> io::Result<Option<&Soup>> {
+        if self.soup.is_none() {
+            writeln!(out, "No HTML loaded. Use :load or :url first.")?;
+        }
+        Ok(self.soup.as_ref())
+    }
+
+    fn cmd_count(&self, selector: &str, out: &mut impl Write) -> io::Result<()> {
+        let Some(soup) = self.loaded(out)? else { return Ok(()) };
+        if selector.is_empty() {
+            return writeln!(out, "Usage: :count <selector>");
+        }
+        match soup.find_all(selector) {
+            Ok(tags) => writeln!(out, "{} matches", tags.len()),
+            Err(e) => writeln!(out, "Error: {e}"),
+        }
+    }
+
+    fn cmd_tree(&self, out: &mut impl Write) -> io::Result<()> {
+        let Some(soup) = self.loaded(out)? else { return Ok(()) };
+
+        // An explicit stack keeps deep documents off the call stack.
+        let mut pending: Vec<(Tag<'_>, usize)> =
+            soup.root().map(|root| (root, 0)).into_iter().collect();
+        let mut elements = 0_usize;
+        while let Some((tag, depth)) = pending.pop() {
+            elements += 1;
+            if elements <= TREE_LINES {
+                writeln!(out, "{:indent$}{}", "", label(&tag), indent = depth * 2)?;
             }
+            let first_child = pending.len();
+            pending.extend(tag.children().map(|child| (child, depth + 1)));
+            pending[first_child..].reverse();
         }
-        #[cfg(not(feature = "url"))]
-        {
-            let _ = url; // Suppress unused variable warning
-            println!("URL support not available. Compile with --features url");
+
+        if elements > TREE_LINES {
+            writeln!(out, "... {} more elements", elements - TREE_LINES)?;
         }
+        Ok(())
     }
 
-    fn cmd_explain(&self, selector: &str) {
-        if selector.is_empty() {
-            println!("Usage: :explain <selector>");
-            return;
-        }
-        match explain(selector) {
-            Ok(explanation) => println!("{}", explanation.format()),
-            Err(e) => println!("Error: {e}"),
-        }
-    }
-
-    fn cmd_count(&self, selector: &str) {
-        let Some(soup) = &self.soup else {
-            println!("No HTML loaded. Use :load or :url first.");
-            return;
-        };
-        if selector.is_empty() {
-            println!("Usage: :count <selector>");
-            return;
-        }
-        match soup.find_all(selector) {
-            Ok(tags) => println!("{} matches", tags.len()),
-            Err(e) => println!("Error: {e}"),
-        }
-    }
-
-    fn cmd_tree(&self) {
-        let Some(_soup) = &self.soup else {
-            println!("No HTML loaded. Use :load or :url first.");
-            return;
-        };
-        // Simplified DOM tree display
-        println!("DOM tree (feature not yet fully implemented):");
-        println!("Use CSS selectors to explore the structure instead.");
-    }
-
-    fn execute_selector(&self, selector: &str) {
-        let Some(soup) = &self.soup else {
-            println!("No HTML loaded. Use :load or :url first.");
-            return;
-        };
+    fn execute_selector(&self, selector: &str, out: &mut impl Write) -> io::Result<()> {
+        let Some(soup) = self.loaded(out)? else { return Ok(()) };
 
         match soup.find_all(selector) {
+            Ok(tags) if tags.is_empty() => writeln!(out, "No matches found."),
             Ok(tags) => {
-                if tags.is_empty() {
-                    println!("No matches found.");
-                } else {
-                    for (i, tag) in tags.iter().enumerate().take(10) {
-                        let name = tag.name().unwrap_or("?");
-                        println!("[{}] <{}> {}", i + 1, name, truncate(tag.text(), 60));
-                    }
-                    if tags.len() > 10 {
-                        println!("... and {} more", tags.len() - 10);
-                    }
+                for (i, tag) in tags.iter().enumerate().take(10) {
+                    let name = tag.name().unwrap_or("?");
+                    writeln!(out, "[{}] <{}> {}", i + 1, name, truncate(tag.text(), 60))?;
                 }
+                if tags.len() > 10 {
+                    writeln!(out, "... and {} more", tags.len() - 10)?;
+                }
+                Ok(())
             }
-            Err(e) => println!("Error: {e}"),
+            Err(e) => writeln!(out, "Error: {e}"),
         }
     }
 }
@@ -204,16 +216,52 @@ impl Default for Repl {
     }
 }
 
+fn print_help(out: &mut impl Write) -> io::Result<()> {
+    writeln!(
+        out,
+        "Commands:
+  :load <file>      Load HTML from file
+  :url <url>        Fetch and load HTML from URL
+  :explain <sel>    Explain a CSS selector
+  :count <sel>      Count matches for selector
+  :tree             Show DOM tree structure
+  :history          Show command history
+  :help, :h         Show this help
+  :quit, :q         Exit
+
+Or enter a CSS selector directly to find matching elements."
+    )
+}
+
+fn cmd_explain(selector: &str, out: &mut impl Write) -> io::Result<()> {
+    if selector.is_empty() {
+        return writeln!(out, "Usage: :explain <selector>");
+    }
+    match explain(selector) {
+        Ok(explanation) => writeln!(out, "{}", explanation.format()),
+        Err(e) => writeln!(out, "Error: {e}"),
+    }
+}
+
+/// An element as `name#id.class`.
+fn label(tag: &Tag<'_>) -> String {
+    let mut label = tag.name().unwrap_or("?").to_string();
+    if let Some(id) = tag.get("id") {
+        label.push('#');
+        label.push_str(id);
+    }
+    for class in tag.classes() {
+        label.push('.');
+        label.push_str(class);
+    }
+    label
+}
+
 fn truncate(s: String, max_len: usize) -> String {
     if s.len() <= max_len {
         s
     } else {
-        let truncate_at = max_len.saturating_sub(3);
-        // Find valid UTF-8 boundary
-        let mut boundary = truncate_at;
-        while boundary > 0 && !s.is_char_boundary(boundary) {
-            boundary -= 1;
-        }
+        let boundary = s.floor_char_boundary(max_len.saturating_sub(3));
         format!("{}...", &s[..boundary])
     }
 }
@@ -226,16 +274,14 @@ mod tests {
     fn test_repl_creation() {
         let repl = Repl::new();
         assert!(repl.soup.is_none());
-        assert!(repl.source.is_none());
         assert_eq!(repl.history.len(), 0);
     }
 
     #[test]
     fn test_repl_load() {
         let mut repl = Repl::new();
-        repl.load("<div>test</div>");
+        repl.load("<div>test</div>", &mut io::sink()).unwrap();
         assert!(repl.soup.is_some());
-        assert!(repl.source.is_some());
     }
 
     #[test]
@@ -264,29 +310,17 @@ mod tests {
     }
 
     #[test]
-    fn test_repl_load_updates_state() {
-        let mut repl = Repl::new();
-        let html = "<html><body><p>Test</p></body></html>";
-        repl.load(html);
-
-        assert!(repl.soup.is_some());
-        assert!(repl.source.is_some());
-        assert_eq!(repl.source.as_ref().unwrap(), html);
-    }
-
-    #[test]
     fn test_repl_load_empty_html() {
         let mut repl = Repl::new();
-        repl.load("");
+        repl.load("", &mut io::sink()).unwrap();
         assert!(repl.soup.is_some());
-        assert_eq!(repl.source.as_ref().unwrap(), "");
     }
 
     #[test]
     fn test_repl_load_malformed_html() {
         let mut repl = Repl::new();
         let malformed = "<div><p>Unclosed tags<span>";
-        repl.load(malformed);
+        repl.load(malformed, &mut io::sink()).unwrap();
         assert!(repl.soup.is_some());
     }
 
@@ -297,24 +331,111 @@ mod tests {
         assert_eq!(repl.history.len(), 0);
     }
 
+    fn session(input: &str) -> String {
+        let mut out = Vec::new();
+        Repl::new().run(input.as_bytes(), &mut out).unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
     #[test]
-    fn test_repl_multiple_loads() {
+    fn test_run_reads_until_quit() {
+        let out = session(":tree\n:history\n:quit\n:help\n");
+
+        assert!(out.contains("No HTML loaded"));
+        assert!(out.contains("2: :history"));
+        assert!(!out.contains("Commands:\n"));
+    }
+
+    #[test]
+    fn test_run_stops_at_end_of_input() {
+        assert!(session(":unknown").contains("Unknown command: :unknown"));
+    }
+
+    fn loaded_session(html: &str, input: &str) -> String {
         let mut repl = Repl::new();
-        repl.load("<div>First</div>");
-        let first_source = repl.source.clone();
+        repl.load(html, &mut io::sink()).unwrap();
+        let mut out = Vec::new();
+        repl.run(input.as_bytes(), &mut out).unwrap();
+        String::from_utf8(out).unwrap()
+    }
 
-        repl.load("<span>Second</span>");
-        let second_source = repl.source.clone();
+    #[test]
+    fn test_help_lists_the_commands() {
+        for command in [":help", ":h"] {
+            assert!(session(command).contains("  :count <sel>      Count matches for selector"));
+        }
+    }
 
-        assert_ne!(first_source, second_source);
-        assert_eq!(second_source.as_ref().unwrap(), "<span>Second</span>");
+    #[test]
+    fn test_history_numbers_the_entered_lines() {
+        assert!(session("p\n\n:history").contains("   1: p\n   2: :history\n"));
+    }
+
+    #[test]
+    fn test_commands_without_argument_print_usage() {
+        let out = loaded_session("<p>x</p>", ":load\n:url\n:explain\n:count");
+
+        for usage in [":load <file>", ":url <url>", ":explain <selector>", ":count <selector>"] {
+            #[cfg(not(feature = "url"))]
+            if usage.starts_with(":url") {
+                continue;
+            }
+            assert!(out.contains(&format!("Usage: {usage}")), "{usage}");
+        }
+    }
+
+    #[test]
+    fn test_count_explain_and_their_errors() {
+        let out = loaded_session("<p>1</p><p>2</p>", ":count p\n:explain p\n:count [[[");
+
+        assert!(out.contains("2 matches"));
+        assert!(out.contains("Selector: p"));
+        assert!(out.contains("Error: "));
+        assert!(session(":explain [[[").contains("Error: "));
+        assert!(session(":load /nonexistent").contains("Error loading file: "));
+    }
+
+    #[cfg(feature = "url")]
+    #[test]
+    fn test_url_reports_a_failed_fetch() {
+        assert!(session(":url nonsense").contains("Error fetching URL: invalid URL"));
+    }
+
+    #[test]
+    fn test_selector_lists_at_most_ten_matches() {
+        let ten = loaded_session(&"<p>x</p>".repeat(10), "p");
+        assert!(ten.contains("[10] <p> x"));
+        assert!(!ten.contains("more"));
+
+        let eleven = loaded_session(&"<p>x</p>".repeat(11), "p");
+        assert!(!eleven.contains("[11]"));
+        assert!(eleven.contains("... and 1 more"));
+    }
+
+    #[test]
+    fn test_tree_counts_only_the_elements_past_the_cap() {
+        // html, head and body come on top of the paragraphs.
+        assert!(!loaded_session(&"<p></p>".repeat(97), ":tree").contains("more elements"));
+        assert!(loaded_session(&"<p></p>".repeat(98), ":tree").contains("... 1 more elements"));
+    }
+
+    #[test]
+    fn test_reload_replaces_the_document() {
+        let mut repl = Repl::new();
+        repl.load("<div>First</div>", &mut io::sink()).unwrap();
+        repl.load("<span>Second</span>", &mut io::sink()).unwrap();
+
+        let mut out = Vec::new();
+        repl.execute_selector("div", &mut out).unwrap();
+
+        assert_eq!(String::from_utf8(out).unwrap(), "No matches found.\n");
     }
 
     #[test]
     fn test_repl_load_large_document() {
         let mut repl = Repl::new();
         let large_doc = format!("<html>{}</html>", "<div>content</div>".repeat(10000));
-        repl.load(&large_doc);
+        repl.load(&large_doc, &mut io::sink()).unwrap();
         assert!(repl.soup.is_some());
     }
 }

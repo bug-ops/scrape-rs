@@ -1,5 +1,7 @@
 //! Benchmarks for HTML parsing performance.
 
+#![expect(clippy::unwrap_used, reason = "a benchmark aborts on a broken fixture")]
+
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
@@ -20,8 +22,6 @@ mod samples {
             </body>
         </html>
     "#;
-
-    pub const MEDIUM: &str = include_str!("samples/medium.html");
 
     /// Generate a large HTML document with many elements.
     pub fn generate_large(element_count: usize) -> String {

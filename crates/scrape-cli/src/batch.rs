@@ -3,76 +3,77 @@
 use std::{collections::HashMap, fs, path::PathBuf};
 
 use anyhow::Result;
-use rayon::prelude::*;
+use rayon::{ThreadPoolBuildError, ThreadPoolBuilder, prelude::*};
 
-use crate::extract::{Extraction, extract, extract_named};
+use crate::extract::{Capture, Extraction, extract, extract_named};
 
 /// Result of processing a single file.
-pub struct FileResult {
+pub struct FileResult<T> {
     /// The filename that was processed.
     pub filename: String,
-    /// The extraction result or error.
-    pub result: Result<Vec<Extraction>>,
+    /// What was extracted, or why the file could not be processed.
+    pub result: Result<T>,
 }
 
-/// Result of processing a single file with named selectors.
-pub struct FileNamedResult {
-    /// The filename that was processed.
-    pub filename: String,
-    /// The extraction results or error.
-    pub result: Result<HashMap<String, Vec<Extraction>>>,
-}
+/// One result per input file, or why the thread pool could not be built.
+pub type FileResults<T> = Result<Vec<FileResult<T>>, ThreadPoolBuildError>;
 
 /// Process multiple files in parallel with a single selector.
+///
+/// # Errors
+///
+/// Returns an error if a pool of `threads` threads cannot be built.
 pub fn process_files(
     files: &[PathBuf],
     selector: &str,
     attribute: Option<&str>,
     first_only: bool,
+    capture: Capture,
     threads: Option<usize>,
-) -> Vec<FileResult> {
-    if let Some(n) = threads {
-        rayon::ThreadPoolBuilder::new().num_threads(n).build_global().ok();
-    }
-
-    files
-        .par_iter()
-        .map(|path| {
-            let filename = path.display().to_string();
-
-            let result = fs::read_to_string(path)
-                .map_err(anyhow::Error::from)
-                .and_then(|html| extract(&html, selector, attribute, first_only, false));
-
-            FileResult { filename, result }
-        })
-        .collect()
+) -> FileResults<Vec<Extraction>> {
+    process(files, threads, |html| extract(html, selector, attribute, first_only, capture))
 }
 
 /// Process multiple files in parallel with named selectors.
+///
+/// # Errors
+///
+/// Returns an error if a pool of `threads` threads cannot be built.
 pub fn process_files_named(
     files: &[PathBuf],
     selectors: &[(String, String)],
     attribute: Option<&str>,
     first_only: bool,
+    capture: Capture,
     threads: Option<usize>,
-) -> Vec<FileNamedResult> {
-    if let Some(n) = threads {
-        rayon::ThreadPoolBuilder::new().num_threads(n).build_global().ok();
-    }
+) -> FileResults<HashMap<String, Vec<Extraction>>> {
+    process(files, threads, |html| extract_named(html, selectors, attribute, first_only, capture))
+}
 
-    files
-        .par_iter()
-        .map(|path| {
-            let filename = path.display().to_string();
+/// Runs `job` over the content of every file, on a pool scoped to this call if `threads` is set.
+fn process<T: Send>(
+    files: &[PathBuf],
+    threads: Option<usize>,
+    job: impl Fn(&str) -> Result<T> + Sync,
+) -> FileResults<T> {
+    let _span = tracing::debug_span!("process_files", files = files.len(), ?threads).entered();
+    let run = || {
+        files
+            .par_iter()
+            .map(|path| {
+                let filename = path.display().to_string();
+                let result = fs::read_to_string(path)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|html| job(&html));
+                FileResult { filename, result }
+            })
+            .collect()
+    };
 
-            let result = fs::read_to_string(path)
-                .map_err(anyhow::Error::from)
-                .and_then(|html| extract_named(&html, selectors, attribute, first_only));
-
-            FileNamedResult { filename, result }
-        })
-        .collect()
+    Ok(match threads {
+        Some(n) => ThreadPoolBuilder::new().num_threads(n).build()?.install(run),
+        None => run(),
+    })
 }
 
 #[cfg(test)]
@@ -96,7 +97,7 @@ mod tests {
         writeln!(f2, "<h1>File B</h1>").unwrap();
 
         let files = vec![path_a, path_b];
-        let results = process_files(&files, "h1", None, false, None);
+        let results = process_files(&files, "h1", None, false, Capture::Text, None).unwrap();
 
         assert_eq!(results.len(), 2);
 
@@ -114,7 +115,7 @@ mod tests {
     #[test]
     fn test_process_files_with_error() {
         let files = vec![PathBuf::from("/nonexistent/file.html")];
-        let results = process_files(&files, "h1", None, false, None);
+        let results = process_files(&files, "h1", None, false, Capture::Text, None).unwrap();
 
         assert_eq!(results.len(), 1);
         assert!(results[0].result.is_err());
@@ -130,7 +131,8 @@ mod tests {
 
         let files = vec![file];
         let selectors = vec![("title".into(), "h1".into()), ("link".into(), "a".into())];
-        let results = process_files_named(&files, &selectors, None, false, None);
+        let results =
+            process_files_named(&files, &selectors, None, false, Capture::Text, None).unwrap();
 
         assert_eq!(results.len(), 1);
 
@@ -148,7 +150,7 @@ mod tests {
         writeln!(f, "<h1>Test</h1>").unwrap();
 
         let files = vec![file];
-        let results = process_files(&files, "h1", None, false, Some(2));
+        let results = process_files(&files, "h1", None, false, Capture::Text, Some(2)).unwrap();
 
         assert_eq!(results.len(), 1);
         assert!(results[0].result.is_ok());

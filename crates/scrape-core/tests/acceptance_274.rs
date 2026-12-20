@@ -13,7 +13,8 @@ fn assert_fast_matches_full(html: &str, simple: &str, expected_count: usize) {
     let full = ids(&soup, &format!("*{simple}"));
     assert_eq!(full.len(), expected_count, "full matcher, {simple} in {html:?}");
     assert_eq!(ids(&soup, simple), full, "find_all({simple}) in {html:?}");
-    let first = soup.find(simple).unwrap().map(|t| t.node_id());
+    let Ok(found) = soup.find(simple) else { panic!("selector {simple:?} rejected") };
+    let first = found.map(|t| t.node_id());
     assert_eq!(first, full.first().copied(), "find({simple}) in {html:?}");
 }
 

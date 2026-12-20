@@ -74,11 +74,6 @@ impl<T> Arena<T> {
     pub fn iter(&self) -> impl Iterator<Item = (usize, &T)> {
         self.nodes.iter().enumerate()
     }
-
-    /// Clears all items from the arena.
-    pub fn clear(&mut self) {
-        self.nodes.clear();
-    }
 }
 
 impl<T> Index<usize> for Arena<T> {
@@ -156,17 +151,6 @@ mod tests {
 
         let collected: Vec<_> = arena.iter().collect();
         assert_eq!(collected, vec![(0, &'a'), (1, &'b'), (2, &'c')]);
-    }
-
-    #[test]
-    fn clear_removes_all_items() {
-        let mut arena: Arena<i32> = Arena::new();
-        arena.alloc(1);
-        arena.alloc(2);
-        arena.clear();
-
-        assert!(arena.is_empty());
-        assert!(arena.get(0).is_none());
     }
 
     #[test]

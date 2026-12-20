@@ -4,12 +4,13 @@
 
 use crate::{
     Result, Tag,
-    dom::{Document, NodeId, NodeKind},
-    parser::{Html5everParser, ParseConfig},
+    dom::Document,
+    parser::{Html5everParser, ParseConfig, ParseResult},
     query::{
         CompiledSelector, QueryResult, find, find_all, find_all_compiled, find_compiled,
         select_attr, select_text,
     },
+    serialize::collect_text,
 };
 
 /// Configuration options for HTML parsing.
@@ -22,10 +23,11 @@ use crate::{
 /// let config = SoupConfig::builder().max_depth(256).strict_mode(false).build();
 /// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct SoupConfig {
     /// Maximum nesting depth for DOM tree.
     pub max_depth: usize,
-    /// Enable strict parsing mode (fail on malformed HTML).
+    /// Enable strict parsing mode (fail on malformed HTML, including a missing doctype).
     pub strict_mode: bool,
     /// Whether to preserve whitespace-only text nodes.
     pub preserve_whitespace: bool,
@@ -49,6 +51,15 @@ impl SoupConfig {
     #[must_use]
     pub fn builder() -> SoupConfigBuilder {
         SoupConfigBuilder::default()
+    }
+
+    fn to_parse_config(&self) -> ParseConfig {
+        ParseConfig {
+            max_depth: self.max_depth,
+            preserve_whitespace: self.preserve_whitespace,
+            include_comments: self.include_comments,
+            strict_mode: self.strict_mode,
+        }
     }
 }
 
@@ -141,15 +152,14 @@ impl SoupConfigBuilder {
 #[derive(Debug)]
 pub struct Soup {
     document: Document,
-    #[allow(dead_code)]
-    config: SoupConfig,
 }
 
 impl Soup {
     /// Parses an HTML string into a `Soup` document.
     ///
-    /// This uses the default configuration. For custom configuration,
-    /// use [`Soup::parse_with_config`].
+    /// This uses the default configuration and never fails: input nested deeper than
+    /// [`SoupConfig::max_depth`] yields an empty document. Use
+    /// [`Soup::parse_with_config`] to observe that error.
     ///
     /// # Examples
     ///
@@ -160,34 +170,48 @@ impl Soup {
     /// ```
     #[must_use]
     pub fn parse(html: &str) -> Self {
-        Self::parse_with_config(html, SoupConfig::default())
+        Self::parse_with_config(html, SoupConfig::default()).unwrap_or_else(|_| Self::empty())
     }
 
     /// Parses an HTML string with custom configuration.
     ///
+    /// Empty or whitespace-only input yields an empty document.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ParseError::MaxDepthExceeded`](crate::ParseError::MaxDepthExceeded) if nesting
+    /// exceeds `config.max_depth`, and
+    /// [`ParseError::MalformedHtml`](crate::ParseError::MalformedHtml) if `config.strict_mode`
+    /// is set and the input is malformed.
+    ///
     /// # Examples
     ///
     /// ```rust
-    /// use scrape_core::{Soup, SoupConfig};
+    /// use scrape_core::{ParseError, Soup, SoupConfig};
     ///
-    /// let config = SoupConfig::builder().max_depth(128).build();
-    /// let soup = Soup::parse_with_config("<html>...</html>", config);
+    /// let config = SoupConfig::builder().max_depth(2).build();
+    /// let result = Soup::parse_with_config("<div><div>deep</div></div>", config);
+    /// assert!(matches!(result, Err(ParseError::MaxDepthExceeded { .. })));
     /// ```
-    #[must_use]
-    pub fn parse_with_config(html: &str, config: SoupConfig) -> Self {
-        let parser = Html5everParser;
-        let parse_config = ParseConfig {
-            max_depth: config.max_depth,
-            preserve_whitespace: config.preserve_whitespace,
-            include_comments: config.include_comments,
-        };
-
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "owned configuration is the public signature"
+    )]
+    pub fn parse_with_config(html: &str, config: SoupConfig) -> ParseResult<Self> {
+        if html.trim().is_empty() {
+            return Ok(Self::empty());
+        }
         let estimated_nodes = estimate_node_count(html.len());
-        let document = parser
-            .parse_with_config_and_capacity(html, &parse_config, estimated_nodes)
-            .unwrap_or_default();
+        let document = Html5everParser.parse_with_config_and_capacity(
+            html,
+            &config.to_parse_config(),
+            estimated_nodes,
+        )?;
+        Ok(Self { document })
+    }
 
-        Self { document, config }
+    fn empty() -> Self {
+        Self { document: Document::default() }
     }
 
     /// Returns a reference to the underlying document.
@@ -254,21 +278,41 @@ impl Soup {
     #[must_use]
     pub fn parse_fragment_with_context(html: &str, context: &str) -> Self {
         Self::parse_fragment_with_config(html, context, SoupConfig::default())
+            .unwrap_or_else(|_| Self::empty())
     }
 
     /// Parses an HTML fragment with custom context and configuration.
-    #[must_use]
-    pub fn parse_fragment_with_config(html: &str, context: &str, config: SoupConfig) -> Self {
-        let parse_config = ParseConfig {
-            max_depth: config.max_depth,
-            preserve_whitespace: config.preserve_whitespace,
-            include_comments: config.include_comments,
-        };
-
-        let document = crate::parser::fragment::parse_fragment_impl(html, context, &parse_config)
-            .unwrap_or_default();
-
-        Self { document, config }
+    ///
+    /// Empty or whitespace-only input yields an empty document.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Soup::parse_with_config`].
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use scrape_core::{Soup, SoupConfig};
+    ///
+    /// let config = SoupConfig::builder().strict_mode(true).build();
+    /// let soup = Soup::parse_fragment_with_config("<p>x</p>", "body", config).unwrap();
+    /// assert!(soup.find("p").unwrap().is_some());
+    /// ```
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "owned configuration is the public signature"
+    )]
+    pub fn parse_fragment_with_config(
+        html: &str,
+        context: &str,
+        config: SoupConfig,
+    ) -> ParseResult<Self> {
+        if html.trim().is_empty() {
+            return Ok(Self::empty());
+        }
+        let document =
+            crate::parser::fragment::parse_fragment_impl(html, context, &config.to_parse_config())?;
+        Ok(Self { document })
     }
 
     // ==================== Query Methods ====================
@@ -490,22 +534,7 @@ impl Soup {
     /// ```
     #[must_use]
     pub fn to_html(&self) -> String {
-        self.root().map(|tag| tag.outer_html()).unwrap_or_default()
-    }
-}
-
-/// Recursively collects text content from a subtree.
-fn collect_text(doc: &Document, id: NodeId, buf: &mut String) {
-    let Some(node) = doc.get(id) else { return };
-
-    match &node.kind {
-        NodeKind::Text { content } => buf.push_str(content),
-        NodeKind::Element { .. } => {
-            for child_id in doc.children(id) {
-                collect_text(doc, child_id, buf);
-            }
-        }
-        NodeKind::Comment { .. } => {}
+        self.root().map_or_default(|tag| tag.outer_html())
     }
 }
 
@@ -560,7 +589,7 @@ mod tests {
     #[test]
     fn test_soup_parse_with_config() {
         let config = SoupConfig::builder().max_depth(256).build();
-        let soup = Soup::parse_with_config("<div>Test</div>", config);
+        let soup = Soup::parse_with_config("<div>Test</div>", config).unwrap();
         assert!(soup.document().root().is_some());
     }
 

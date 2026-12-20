@@ -21,6 +21,18 @@ class SoupConfig:
     ) -> None: ...
     def __repr__(self) -> str: ...
 
+class CompiledSelector:
+    """A pre-compiled CSS selector for repeated matching."""
+
+    @property
+    def source(self) -> str:
+        """Get the selector string it was compiled from."""
+        ...
+
+    def __repr__(self) -> str:
+        """Get string representation for debugging."""
+        ...
+
 class Tag:
     """An HTML element in the document."""
 
@@ -103,6 +115,63 @@ class Tag:
         """Find all descendants matching CSS selector (alias for find_all)."""
         ...
 
+    @property
+    def parents(self) -> list[Tag]:
+        """Get all ancestor elements, nearest first."""
+        ...
+
+    @property
+    def ancestors(self) -> list[Tag]:
+        """Get all ancestor elements (alias for parents)."""
+        ...
+
+    @property
+    def next_siblings(self) -> list[Tag]:
+        """Get all following sibling elements."""
+        ...
+
+    @property
+    def prev_siblings(self) -> list[Tag]:
+        """Get all preceding sibling elements."""
+        ...
+
+    @property
+    def siblings(self) -> list[Tag]:
+        """Get all sibling elements."""
+        ...
+
+    def closest(self, selector: str) -> Tag | None:
+        """Find the nearest ancestor matching a CSS selector."""
+        ...
+
+    def find_compiled(self, selector: CompiledSelector) -> Tag | None:
+        """Find the first descendant matching a compiled selector."""
+        ...
+
+    def select_compiled(self, selector: CompiledSelector) -> list[Tag]:
+        """Find all descendants matching a compiled selector."""
+        ...
+
+    def text_nodes(self) -> list[str]:
+        """Get the descendant text nodes in document order."""
+        ...
+
+    def children_by_name(self, name: str) -> list[Tag]:
+        """Get child elements by tag name, ignoring ASCII case."""
+        ...
+
+    def children_by_class(self, class_name: str) -> list[Tag]:
+        """Get child elements having a CSS class."""
+        ...
+
+    def select_text(self, selector: str) -> list[str]:
+        """Get the text of every matching descendant."""
+        ...
+
+    def select_attr(self, selector: str, attr: str) -> list[str | None]:
+        """Get an attribute of every matching descendant."""
+        ...
+
     def __getitem__(self, name: str) -> str:
         """Get attribute value using dict-like access.
 
@@ -148,6 +217,9 @@ class Soup:
         Args:
             html: HTML string to parse.
             config: Optional parsing configuration.
+
+        Raises:
+            ValueError: If the document fails to parse.
         """
         ...
 
@@ -166,7 +238,7 @@ class Soup:
             A new Soup instance.
 
         Raises:
-            ValueError: If the file cannot be read.
+            ValueError: If the file cannot be read or fails to parse.
         """
         ...
 
@@ -217,6 +289,35 @@ class Soup:
         """Find all elements matching a CSS selector (alias for find_all)."""
         ...
 
+    @staticmethod
+    def parse_fragment(
+        html: str,
+        context: str | None = None,
+        config: SoupConfig | None = None,
+    ) -> Soup:
+        """Parse an HTML fragment in the given context element (default "body").
+
+        Raises:
+            ValueError: If the fragment fails to parse.
+        """
+        ...
+
+    def find_compiled(self, selector: CompiledSelector) -> Tag | None:
+        """Find the first element matching a compiled selector."""
+        ...
+
+    def select_compiled(self, selector: CompiledSelector) -> list[Tag]:
+        """Find all elements matching a compiled selector."""
+        ...
+
+    def select_text(self, selector: str) -> list[str]:
+        """Get the text of every matching element."""
+        ...
+
+    def select_attr(self, selector: str, attr: str) -> list[str | None]:
+        """Get an attribute of every matching element."""
+        ...
+
     def to_html(self) -> str:
         """Get the HTML representation of the document."""
         ...
@@ -243,5 +344,17 @@ def parse_batch(
 
     Returns:
         List of Soup instances in the same order as input.
+
+    Raises:
+        ValueError: If a document fails to parse; names the first failing index.
+        RuntimeError: If the thread pool cannot be created.
+    """
+    ...
+
+def compile_selector(selector: str) -> CompiledSelector:
+    """Compile a CSS selector for repeated use.
+
+    Raises:
+        ValueError: If selector syntax is invalid.
     """
     ...

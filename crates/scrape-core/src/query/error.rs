@@ -13,6 +13,7 @@ pub type QueryResult<T> = std::result::Result<T, QueryError>;
 /// enabling `Result<Option<Tag>, QueryError>` to differentiate "not found" from
 /// "invalid query".
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum QueryError {
     /// Invalid CSS selector syntax.
     #[error("invalid selector{}: {message}", format_position(span.as_ref()))]

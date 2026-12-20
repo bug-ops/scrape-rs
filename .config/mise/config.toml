@@ -17,6 +17,7 @@ cargo-nextest = "0.9"
 cargo-deny = "0.22"
 "aqua:taiki-e/cargo-llvm-cov" = "0.9"
 git-cliff = "2"
+"github:obi1kenobi/cargo-semver-checks" = "0.52"
 
 [env]
 UV_PYTHON = "3.12"
@@ -50,8 +51,8 @@ run = "cargo deny check"
 description = "CI job: MSRV (version read from rust-version in Cargo.toml)"
 env = { RUSTFLAGS = "-D warnings", RUSTUP_TOOLCHAIN = "{{ read_file(path=config_root ~ '/Cargo.toml') | split(pat='rust-version = \"') | nth(n=1) | split(pat='\"') | first }}" }
 run = [
-    "cargo check --workspace",
-    "cargo check --workspace --all-features",
+    "cargo check --workspace --all-targets",
+    "cargo check --workspace --all-targets --all-features",
 ]
 
 [tasks."test:rust"]
@@ -65,9 +66,9 @@ env = { RUSTFLAGS = "-D warnings" }
 run = "cargo nextest run --workspace --all-features"
 
 [tasks."bench:build"]
-description = "CI job: Test (default features), benchmarks compile check (scrape-py has no benches and its release test binary does not link on macOS, #297)"
+description = "CI job: Test (default features), benchmarks compile check"
 env = { RUSTFLAGS = "-D warnings" }
-run = "cargo build --release --benches --workspace --exclude scrape-py"
+run = "cargo build --release --benches --workspace"
 
 [tasks."build:cli"]
 description = "CI job: Test (all features), release CLI build"
@@ -138,12 +139,17 @@ run = "pnpm install --frozen-lockfile"
 description = "CI job: WASM (chrome), biome"
 dir = "{{ config_root }}/crates/scrape-wasm"
 depends = ["wasm:install"]
-run = "pnpm exec biome check --no-errors-on-unmatched js/"
+run = "pnpm exec biome check js/ scripts/"
 
 [tasks."wasm:build"]
 description = "CI job: WASM, release build"
 env = { RUSTFLAGS = "-D warnings" }
 run = "wasm-pack build crates/scrape-wasm --target web --release"
+
+[tasks."wasm:check-dts"]
+description = "CI job: WASM (chrome), hand-written declarations against wasm:build output"
+dir = "{{ config_root }}/crates/scrape-wasm"
+run = "node scripts/check-dts.mjs pkg/scrape_wasm.d.ts js/index.d.ts"
 
 [tasks."wasm:test"]
 description = "CI job: WASM, headless browser tests (BROWSER=firefox|chrome|safari, default firefox)"
@@ -155,12 +161,17 @@ description = "Documentation workflow: mdBook"
 run = "mdbook build docs"
 
 [tasks."docs:api"]
-description = "Documentation workflow: rustdoc"
+description = "CI job: Clippy (all features), rustdoc"
+env = { RUSTDOCFLAGS = "--deny rustdoc::broken_intra_doc_links -D warnings" }
 run = "cargo doc --no-deps --all-features --workspace"
 
 [tasks."test:doc"]
 description = "Documentation workflow: doc tests"
 run = "cargo test --doc --all-features --workspace"
+
+[tasks.semver]
+description = "CI job: Semver (release signal), scrape-core against its latest crates.io release"
+run = "cargo semver-checks -p scrape-core --all-features"
 
 [tasks.coverage]
 description = "CI job: Coverage (all features)"
@@ -185,6 +196,7 @@ run = [
     { task = "node:test" },
     { task = "wasm:lint" },
     { task = "wasm:build" },
+    { task = "wasm:check-dts" },
     { task = "wasm:test" },
     { task = "docs:api" },
     { task = "test:doc" },

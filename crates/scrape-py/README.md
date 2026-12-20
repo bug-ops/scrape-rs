@@ -29,7 +29,7 @@ pipenv install fast-scrape
 </details>
 
 > [!IMPORTANT]
-> Requires Python 3.10 or later.
+> Requires Python 3.11 or later, including 3.15. Wheels use the stable ABI (`abi3`).
 
 ## Quick start
 
@@ -79,6 +79,24 @@ href = element.get("href")  # Get attribute
 </details>
 
 <details>
+<summary><strong>Parse errors and strict mode</strong></summary>
+
+`Soup(...)` raises `ValueError` when the document nests deeper than `max_depth` (default 512). In strict
+mode it also raises on malformed HTML, which includes a document without `<!DOCTYPE html>`. Empty input gives
+an empty document.
+
+```python
+from scrape_rs import Soup, SoupConfig
+
+try:
+    Soup("<div></span></div>", SoupConfig(strict_mode=True))
+except ValueError as error:
+    print(error)
+```
+
+</details>
+
+<details>
 <summary><strong>Batch processing</strong></summary>
 
 ```python
@@ -94,6 +112,7 @@ for soup in soups:
 
 > [!TIP]
 > Use `parse_batch()` for processing multiple documents. Uses all CPU cores automatically.
+> It raises `ValueError` for the first document that fails to parse and names its index.
 
 </details>
 
@@ -166,7 +185,7 @@ Massive performance improvements across all operations:
 - [selectors](https://crates.io/crates/selectors) — CSS selector matching engine
 
 **Streaming Parser (Cloudflare):**
-- [lol_html](https://github.com/cloudflare/lol_html) — High-performance streaming HTML parser with constant-memory event-driven API
+- [lol_html](https://github.com/cloudflare/lol_html) — High-performance streaming HTML parser with an event-driven API
 
 ## Related packages
 

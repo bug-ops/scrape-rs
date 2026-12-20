@@ -11,18 +11,27 @@ pub enum ContentType {
     Html,
 }
 
+impl From<ContentType> for lol_html::html_content::ContentType {
+    fn from(content_type: ContentType) -> Self {
+        match content_type {
+            ContentType::Text => Self::Text,
+            ContentType::Html => Self::Html,
+        }
+    }
+}
+
 /// Wrapper around `lol_html`'s Element type providing safe, ergonomic API.
 ///
 /// This type wraps `lol_html`'s `Element` to provide a stable API that is
 /// independent of upstream changes in `lol_html`.
 pub struct StreamingElement<'r, 's, 'e> {
-    inner: &'e mut lol_html::html_content::Element<'r, 's>,
+    inner: &'e mut lol_html::send::Element<'r, 's>,
 }
 
 impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// Creates a new `StreamingElement` from a mutable reference to `lol_html`'s Element.
     #[must_use]
-    pub(crate) fn new(element: &'e mut lol_html::html_content::Element<'r, 's>) -> Self {
+    pub(crate) fn new(element: &'e mut lol_html::send::Element<'r, 's>) -> Self {
         Self { inner: element }
     }
 
@@ -125,14 +134,7 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// element.before("<p>Before</p>", ContentType::Html);
     /// ```
     pub fn before(&mut self, content: &str, content_type: ContentType) {
-        match content_type {
-            ContentType::Text => {
-                self.inner.before(content, lol_html::html_content::ContentType::Text);
-            }
-            ContentType::Html => {
-                self.inner.before(content, lol_html::html_content::ContentType::Html);
-            }
-        }
+        self.inner.before(content, content_type.into());
     }
 
     /// Inserts content after this element.
@@ -143,14 +145,7 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// element.after("<p>After</p>", ContentType::Html);
     /// ```
     pub fn after(&mut self, content: &str, content_type: ContentType) {
-        match content_type {
-            ContentType::Text => {
-                self.inner.after(content, lol_html::html_content::ContentType::Text);
-            }
-            ContentType::Html => {
-                self.inner.after(content, lol_html::html_content::ContentType::Html);
-            }
-        }
+        self.inner.after(content, content_type.into());
     }
 
     /// Prepends content as the first child of this element.
@@ -161,14 +156,7 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// element.prepend("<span>First</span>", ContentType::Html);
     /// ```
     pub fn prepend(&mut self, content: &str, content_type: ContentType) {
-        match content_type {
-            ContentType::Text => {
-                self.inner.prepend(content, lol_html::html_content::ContentType::Text);
-            }
-            ContentType::Html => {
-                self.inner.prepend(content, lol_html::html_content::ContentType::Html);
-            }
-        }
+        self.inner.prepend(content, content_type.into());
     }
 
     /// Appends content as the last child of this element.
@@ -179,14 +167,7 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// element.append("<span>Last</span>", ContentType::Html);
     /// ```
     pub fn append(&mut self, content: &str, content_type: ContentType) {
-        match content_type {
-            ContentType::Text => {
-                self.inner.append(content, lol_html::html_content::ContentType::Text);
-            }
-            ContentType::Html => {
-                self.inner.append(content, lol_html::html_content::ContentType::Html);
-            }
-        }
+        self.inner.append(content, content_type.into());
     }
 
     /// Sets the inner content of this element, replacing all children.
@@ -197,14 +178,7 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// element.set_inner_content("<p>New content</p>", ContentType::Html);
     /// ```
     pub fn set_inner_content(&mut self, content: &str, content_type: ContentType) {
-        match content_type {
-            ContentType::Text => {
-                self.inner.set_inner_content(content, lol_html::html_content::ContentType::Text);
-            }
-            ContentType::Html => {
-                self.inner.set_inner_content(content, lol_html::html_content::ContentType::Html);
-            }
-        }
+        self.inner.set_inner_content(content, content_type.into());
     }
 
     /// Replaces this element with the given content.
@@ -215,14 +189,7 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// element.replace("<div>Replacement</div>", ContentType::Html);
     /// ```
     pub fn replace(&mut self, content: &str, content_type: ContentType) {
-        match content_type {
-            ContentType::Text => {
-                self.inner.replace(content, lol_html::html_content::ContentType::Text);
-            }
-            ContentType::Html => {
-                self.inner.replace(content, lol_html::html_content::ContentType::Html);
-            }
-        }
+        self.inner.replace(content, content_type.into());
     }
 
     /// Removes this element from the document.

@@ -1,7 +1,5 @@
 //! Phase 19 edge case tests for selector explanation and complex queries.
 
-#![allow(missing_docs)]
-
 use scrape_core::{
     Soup,
     query::{QueryError, explain},

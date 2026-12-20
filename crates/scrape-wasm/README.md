@@ -65,6 +65,26 @@ for (const el of soup.select("div.content > p")) {
 </details>
 
 <details>
+<summary><strong>Parse errors</strong></summary>
+
+The `Soup` constructor throws when the document nests deeper than 512 elements. Empty input gives an empty
+document.
+
+```typescript
+import init, { Soup } from '@fast-scrape/wasm';
+
+await init();
+
+try {
+    new Soup('<div>'.repeat(1000));
+} catch (error) {
+    console.error(error);
+}
+```
+
+</details>
+
+<details>
 <summary><strong>Bundlers</strong></summary>
 
 **Vite:**
@@ -165,7 +185,7 @@ Optimized package under 500 KB:
 - [selectors](https://crates.io/crates/selectors) — CSS selector matching engine
 
 **Streaming Parser (Cloudflare):**
-- [lol_html](https://github.com/cloudflare/lol_html) — High-performance streaming HTML parser with constant-memory event-driven API
+- [lol_html](https://github.com/cloudflare/lol_html) — High-performance streaming HTML parser with an event-driven API
 
 ## Related packages
 

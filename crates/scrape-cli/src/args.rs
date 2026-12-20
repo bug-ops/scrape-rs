@@ -4,6 +4,10 @@ use std::path::PathBuf;
 
 use clap::{Parser, ValueEnum};
 
+/// One day. Far larger values overflow the deadline arithmetic of the HTTP client.
+#[cfg(feature = "url")]
+const MAX_TIMEOUT_SECS: u64 = 86_400;
+
 /// High-performance HTML extraction tool.
 ///
 /// Extract data from HTML using CSS selectors. Supports multiple output
@@ -18,11 +22,12 @@ use clap::{Parser, ValueEnum};
     curl url | scrape 'title'          Extract from stdin
     scrape -s title='h1' -s links='a' page.html
 ")]
-#[allow(clippy::struct_excessive_bools)]
+#[expect(clippy::struct_excessive_bools, reason = "each bool is an independent command-line flag")]
 pub struct Args {
     /// CSS selector for extraction.
     ///
     /// If not provided, --select must be used instead.
+    /// Ignored with --select: then every positional argument is an input file.
     #[arg(value_name = "SELECTOR")]
     pub selector: Option<String>,
 
@@ -81,7 +86,7 @@ pub struct Args {
 
     /// Fetch HTML from URL instead of file.
     #[cfg(feature = "url")]
-    #[arg(short = 'u', long = "url", value_name = "URL")]
+    #[arg(short = 'u', long = "url", value_name = "URL", conflicts_with = "files")]
     pub url: Option<String>,
 
     /// Start interactive REPL mode.
@@ -92,9 +97,14 @@ pub struct Args {
     #[arg(long = "explain")]
     pub explain: bool,
 
-    /// Request timeout in seconds (for URL fetch).
+    /// Request timeout in seconds (for URL fetch), at most 86400.
     #[cfg(feature = "url")]
-    #[arg(long = "timeout", default_value = "30", value_name = "SECONDS")]
+    #[arg(
+        long = "timeout",
+        default_value = "30",
+        value_name = "SECONDS",
+        value_parser = clap::value_parser!(u64).range(..=MAX_TIMEOUT_SECS)
+    )]
     pub timeout: u64,
 }
 
@@ -129,7 +139,20 @@ impl Args {
     ///
     /// Returns an error if arguments are invalid or conflicting.
     pub fn parse_and_validate() -> Result<Self, String> {
-        let args = Self::parse();
+        let mut args = Self::parse();
+
+        // clap fills SELECTOR first, but with --select it is the first input file.
+        if !args.selects.is_empty()
+            && let Some(first) = args.selector.take()
+        {
+            args.files.insert(0, first.into());
+        }
+
+        // clap cannot see a conflict for the input that was parsed as a selector.
+        #[cfg(feature = "url")]
+        if args.url.is_some() && !args.files.is_empty() {
+            return Err("--url cannot be used with FILES".into());
+        }
 
         // Interactive and explain modes don't need selectors
         if args.interactive || args.explain {
@@ -138,10 +161,6 @@ impl Args {
 
         if args.selector.is_none() && args.selects.is_empty() {
             return Err("Either <SELECTOR> or --select must be provided".into());
-        }
-
-        if args.selector.is_some() && !args.selects.is_empty() {
-            return Err("Cannot use both <SELECTOR> and --select".into());
         }
 
         if args.output == OutputFormat::Csv && args.selects.is_empty() {

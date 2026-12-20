@@ -42,7 +42,7 @@ fn main() {
 ```
 
 Output:
-```
+```text
 Product: Laptop, Price: $999
 ```
 
@@ -100,7 +100,7 @@ if (product) {
 ### WASM
 
 ```typescript
-import init, { Soup } from '@scrape-rs/wasm';
+import init, { Soup } from '@fast-scrape/wasm';
 
 await init();
 
@@ -171,7 +171,7 @@ let tag = soup.find("h1")?.unwrap();
 let text = tag.text();
 
 // Get HTML content
-let html = tag.html();
+let html = tag.inner_html();
 
 // Get attribute value
 if let Some(href) = tag.get("href") {
@@ -279,8 +279,8 @@ for article in soup.find_all("article.post")? {
 
     let date = article
         .find("time")?
-        .and_then(|t| t.get("datetime"))
-        .unwrap_or("");
+        .and_then(|t| t.get("datetime").map(String::from))
+        .unwrap_or_default();
 
     println!("{} by {} on {}", title, author, date);
 }
@@ -288,14 +288,16 @@ for article in soup.find_all("article.post")? {
 
 ## Error Handling
 
-scrape-rs uses `Result` for fallible operations:
+Parsing fails when a document nests deeper than the configured `max_depth` (default 512), or on malformed
+HTML in strict mode. `Soup::parse` returns an empty document in that case, `Soup::parse_with_config` returns
+an error, and the Python, Node.js, and WASM constructors raise. Queries fail on an invalid selector.
 
 ### Rust
 
 ```rust
-use scrape_core::{Soup, Error};
+use scrape_core::{Error, Soup};
 
-fn extract_title(html: &str) -> Result<String, Error> {
+fn extract_title(html: &str) -> Result<String, Box<dyn std::error::Error>> {
     let soup = Soup::parse(html);
     let title = soup
         .find("title")?
@@ -307,16 +309,16 @@ fn extract_title(html: &str) -> Result<String, Error> {
 ### Python
 
 ```python
-from scrape_rs import Soup, ScrapeError
+from scrape_rs import Soup
 
 def extract_title(html):
     try:
         soup = Soup(html)
         title = soup.find("title")
         if not title:
-            raise ScrapeError("Title not found")
+            raise ValueError("Title not found")
         return title.text
-    except ScrapeError as e:
+    except ValueError as e:
         print(f"Error: {e}")
         return None
 ```
@@ -354,7 +356,7 @@ let selector = compile_selector("div.product")?;
 
 for html in documents {
     let soup = Soup::parse(html);
-    let products = soup.find_all_compiled(&selector)?;
+    let products = soup.select_compiled(&selector);
     // Process products...
 }
 ```
@@ -379,7 +381,7 @@ streaming.on_element("a[href]", |el| {
 ```rust
 use scrape_core::parallel::parse_batch;
 
-let results = parse_batch(&html_documents)?;
+let soups = parse_batch(&html_documents);
 ```
 
 ## Next Steps

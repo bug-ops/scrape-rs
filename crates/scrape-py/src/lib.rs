@@ -2,7 +2,14 @@
 //!
 //! This module provides Python bindings for the scrape-core library using PyO3.
 
-use pyo3::prelude::*;
+use std::sync::Arc;
+
+use pyo3::{
+    exceptions::{PyRuntimeError, PyValueError},
+    prelude::*,
+};
+use rayon::ThreadPoolBuilder;
+use scrape_core::{SoupConfig, parallel::parse_batch_with_config};
 
 mod config;
 mod error;
@@ -23,9 +30,7 @@ use tag::{PyTag, PyTagIterator};
 /// Args:
 ///     documents: List of HTML strings to parse.
 ///     n_threads: Optional number of threads (defaults to CPU count).
-///         Note: This parameter only takes effect on the first call per process.
-///         Rayon's global thread pool is initialized once and cannot be reconfigured.
-///         Subsequent calls with different n_threads values will be silently ignored.
+///         Each call with a value builds its own thread pool of that size.
 ///
 /// Returns:
 ///     List of Soup instances in the same order as input.
@@ -37,26 +42,39 @@ use tag::{PyTag, PyTagIterator};
 ///     # Returns: A, B, C
 #[pyfunction]
 #[pyo3(signature = (documents, n_threads=None))]
-fn parse_batch(py: Python<'_>, documents: Vec<String>, n_threads: Option<usize>) -> Vec<PySoup> {
-    use std::sync::Arc;
+#[expect(clippy::needless_pass_by_value, reason = "PyO3 extracts arguments by value")]
+fn parse_batch(
+    py: Python<'_>,
+    documents: Vec<String>,
+    n_threads: Option<usize>,
+) -> PyResult<Vec<PySoup>> {
+    let parse = || {
+        let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
+        parse_batch_with_config(&documents, &SoupConfig::default())
+    };
 
-    // Configure thread pool if specified
-    if let Some(threads) = n_threads {
-        let _ = rayon::ThreadPoolBuilder::new().num_threads(threads).build_global();
-    }
-
-    // Release GIL during parsing using Python::detach
-    py.detach(|| {
-        use rayon::prelude::*;
-
-        documents
-            .par_iter()
-            .map(|html| {
-                let soup = scrape_core::Soup::parse(html);
-                PySoup { inner: Arc::new(soup) }
+    // Release the GIL while parsing.
+    let results = match n_threads {
+        Some(threads) => py
+            .detach(|| {
+                ThreadPoolBuilder::new()
+                    .num_threads(threads)
+                    .build()
+                    .map(|pool| pool.install(parse))
             })
-            .collect()
-    })
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?,
+        None => py.detach(parse),
+    };
+
+    results
+        .into_iter()
+        .enumerate()
+        .map(|(index, result)| {
+            result
+                .map(|soup| PySoup { inner: Arc::new(soup) })
+                .map_err(|e| PyValueError::new_err(format!("document {index}: {e}")))
+        })
+        .collect()
 }
 
 /// Compile a CSS selector string for efficient repeated use.

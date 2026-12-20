@@ -21,16 +21,15 @@ include = [
 
 [dependencies]
 cssparser.workspace = true
-encoding_rs = { workspace = true, optional = true }
 html5ever.workspace = true
 lol_html = { workspace = true, optional = true }
 markup5ever.workspace = true
 memchr.workspace = true
-memmap2 = { workspace = true, optional = true }
 precomputed-hash.workspace = true
 rayon = { workspace = true, optional = true }
 selectors.workspace = true
 thiserror.workspace = true
+tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
 criterion.workspace = true
@@ -43,10 +42,9 @@ workspace = true
 [features]
 default = []
 simd = []
-parallel = ["rayon"]
-streaming = ["lol_html", "encoding_rs"]
-mmap = ["memmap2"]
-full = ["streaming", "mmap", "simd", "parallel"]
+parallel = ["dep:rayon", "dep:tracing"]
+streaming = ["dep:lol_html"]
+full = ["streaming", "simd", "parallel"]
 
 [[bench]]
 name = "parse"

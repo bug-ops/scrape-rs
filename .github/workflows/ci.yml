@@ -48,6 +48,9 @@ jobs:
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
+              - '.cargo/**'
+              - 'clippy.toml'
+              - 'deny.toml'
             python:
               - 'crates/scrape-py/**'
             node:
@@ -117,6 +120,8 @@ jobs:
           shared-key: clippy-all-features
       - uses: ./.github/actions/setup-mise
       - run: mise run lint:clippy-all
+      - name: Check API documentation
+        run: mise run docs:api
 
   security:
     name: Security
@@ -243,11 +248,11 @@ jobs:
       matrix:
         # Full version matrix on Linux, single version on macOS/Windows
         include:
-          - { os: ubuntu-latest, python-version: "3.10", mise-env: py310 }
           - { os: ubuntu-latest, python-version: "3.11", mise-env: py311 }
           - { os: ubuntu-latest, python-version: "3.12", mise-env: "" }
           - { os: ubuntu-latest, python-version: "3.13", mise-env: py313 }
           - { os: ubuntu-latest, python-version: "3.14", mise-env: py314 }
+          - { os: ubuntu-latest, python-version: "3.15", mise-env: py315 }
           - { os: macos-latest, python-version: "3.12", mise-env: "" }
           - { os: windows-latest, python-version: "3.12", mise-env: "" }
     env:
@@ -309,6 +314,9 @@ jobs:
         run: mise run node:lint
       - name: Build and test
         run: mise run node:test
+      - name: Check committed loader and declarations are up to date
+        if: matrix.os == 'ubuntu-latest'
+        run: git diff --exit-code crates/scrape-node/index.js crates/scrape-node/index.d.ts
 
   build-wasm:
     name: WASM (${{ matrix.browser }})
@@ -350,6 +358,9 @@ jobs:
         run: mise run wasm:lint
       - name: Build WASM
         run: mise run wasm:build
+      - name: Check type declarations
+        if: matrix.browser == 'chrome'
+        run: mise run wasm:check-dts
       - name: Test WASM
         run: mise run wasm:test
         env:
@@ -392,6 +403,35 @@ jobs:
           flags: rust
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: false
+
+  # ==========================================================================
+  # Release signal: deliberately absent from ci-gate.needs, so it never blocks
+  # ==========================================================================
+  semver:
+    name: Semver (release signal)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: semver
+      - uses: ./.github/actions/setup-mise
+        with:
+          install_args: "github:obi1kenobi/cargo-semver-checks"
+      - run: mise run semver
+      - name: Report that a release is due
+        if: failure()
+        run: |
+          message="scrape-core has semver-incompatible changes since the last crates.io release"
+          echo "::warning title=Release due::$message"
+          echo "Release due: $message" >> "$GITHUB_STEP_SUMMARY"
 
   # ==========================================================================
   # CI Gate: single required status check for branch protection

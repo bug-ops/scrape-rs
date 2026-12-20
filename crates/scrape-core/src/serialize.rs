@@ -290,7 +290,7 @@ mod tests {
         use crate::SoupConfig;
 
         let config = SoupConfig { include_comments: true, ..Default::default() };
-        let soup = Soup::parse_with_config("<div>text<!-- comment -->more</div>", config);
+        let soup = Soup::parse_with_config("<div>text<!-- comment -->more</div>", config).unwrap();
         let doc = soup.document();
         let div = soup.find("div").unwrap().unwrap();
 

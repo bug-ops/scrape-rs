@@ -87,7 +87,7 @@ fn bench_close_tag_scanning(c: &mut Criterion) {
         });
 
         group.bench_with_input(BenchmarkId::new("scalar", tag_count), &content, |b, bytes| {
-            b.iter(|| bytes.windows(2).position(|w| w == b"</"));
+            b.iter(|| bytes.array_windows::<2>().position(|w| w == b"</"));
         });
     }
 

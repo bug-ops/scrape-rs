@@ -49,8 +49,6 @@ pnpm-debug.log*
 # Build outputs
 *.node
 crates/scrape-node/*.node
-crates/scrape-node/index.js
-crates/scrape-node/index.mjs
 
 # =============================================================================
 # WASM

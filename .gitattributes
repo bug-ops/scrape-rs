@@ -1,8 +1,10 @@
 # biome rejects CRLF, which a Windows checkout with core.autocrlf=true would produce.
 # JSON is listed because biome also checks its own biome.json.
 crates/scrape-node/**/*.js text eol=lf
+crates/scrape-node/**/*.mjs text eol=lf
 crates/scrape-node/**/*.ts text eol=lf
 crates/scrape-node/**/*.json text eol=lf
 crates/scrape-wasm/**/*.js text eol=lf
+crates/scrape-wasm/**/*.mjs text eol=lf
 crates/scrape-wasm/**/*.ts text eol=lf
 crates/scrape-wasm/**/*.json text eol=lf

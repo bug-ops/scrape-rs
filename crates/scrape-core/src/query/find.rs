@@ -35,20 +35,12 @@ use crate::dom::{Document, NodeId};
 /// assert!(result.is_some());
 /// ```
 pub fn find(doc: &Document, selector: &str) -> QueryResult<Option<NodeId>> {
-    // Fast path: simple ID selector
-    if let Some(id) = selector.strip_prefix('#')
-        && is_simple_selector(id)
-        && let Some(index) = doc.index()
-    {
-        return Ok(index.get_by_id(id));
-    }
-
-    // Fast path: simple class selector
-    if let Some(class) = selector.strip_prefix('.')
-        && is_simple_selector(class)
-        && let Some(index) = doc.index()
-    {
-        return Ok(index.get_by_class(class).first().copied());
+    match IndexedSelector::of(selector) {
+        Some(IndexedSelector::Id(id)) => return Ok(doc.index().get_by_id(id)),
+        Some(IndexedSelector::Class(class)) => {
+            return Ok(doc.index().get_by_class(class).first().copied());
+        }
+        None => {}
     }
 
     // Fall back to full selector matching
@@ -75,20 +67,10 @@ pub fn find(doc: &Document, selector: &str) -> QueryResult<Option<NodeId>> {
 /// assert_eq!(items.len(), 3);
 /// ```
 pub fn find_all(doc: &Document, selector: &str) -> QueryResult<Vec<NodeId>> {
-    // Fast path: simple ID selector
-    if let Some(id) = selector.strip_prefix('#')
-        && is_simple_selector(id)
-        && let Some(index) = doc.index()
-    {
-        return Ok(index.get_by_id(id).into_iter().collect());
-    }
-
-    // Fast path: simple class selector
-    if let Some(class) = selector.strip_prefix('.')
-        && is_simple_selector(class)
-        && let Some(index) = doc.index()
-    {
-        return Ok(index.get_by_class(class).to_vec());
+    match IndexedSelector::of(selector) {
+        Some(IndexedSelector::Id(id)) => return Ok(doc.index().get_all_by_id(id).to_vec()),
+        Some(IndexedSelector::Class(class)) => return Ok(doc.index().get_by_class(class).to_vec()),
+        None => {}
     }
 
     // Fall back to full selector matching
@@ -118,7 +100,7 @@ pub fn find_all(doc: &Document, selector: &str) -> QueryResult<Vec<NodeId>> {
 /// // Find div#a first
 /// let scope = doc
 ///     .nodes()
-///     .find(|(_, n)| n.kind.attributes().and_then(|a| a.get("id")) == Some(&"a".to_string()))
+///     .find(|(_, n)| n.kind().attributes().and_then(|a| a.get("id")) == Some(&"a".to_string()))
 ///     .map(|(id, _)| id)
 ///     .unwrap();
 ///
@@ -307,7 +289,7 @@ pub fn find_all_compiled(doc: &Document, selector: &CompiledSelector) -> Vec<Nod
 /// // Find div#a first
 /// let scope = doc
 ///     .nodes()
-///     .find(|(_, n)| n.kind.attributes().and_then(|a| a.get("id")) == Some(&"a".to_string()))
+///     .find(|(_, n)| n.kind().attributes().and_then(|a| a.get("id")) == Some(&"a".to_string()))
 ///     .map(|(id, _)| id)
 ///     .unwrap();
 ///
@@ -333,20 +315,42 @@ pub fn find_all_within_compiled(
     find_all_within_with_selector(doc, scope, selector.selector_list())
 }
 
-/// Checks if a selector string is simple (no combinators or complex syntax).
-///
-/// A simple selector is one that contains only alphanumeric characters, hyphens,
-/// and underscores. It does not contain combinators (>, +, ~, space), attribute
-/// selectors, pseudo-classes, or multiple selectors.
-#[inline]
-fn is_simple_selector(s: &str) -> bool {
-    !s.is_empty() && !s.contains(['.', '#', '[', ']', ':', ' ', '>', '+', '~', ',', '*', '(', ')'])
+/// A selector that the document index answers without parsing.
+enum IndexedSelector<'a> {
+    Id(&'a str),
+    Class(&'a str),
+}
+
+impl<'a> IndexedSelector<'a> {
+    fn of(selector: &'a str) -> Option<Self> {
+        if let Some(id) = selector.strip_prefix('#') {
+            is_plain_identifier(id).then_some(Self::Id(id))
+        } else {
+            let class = selector.strip_prefix('.')?;
+            is_plain_identifier(class).then_some(Self::Class(class))
+        }
+    }
+}
+
+/// Whether [`find`] and [`find_all`] answer `selector` from the document index.
+pub(super) fn is_indexed(selector: &str) -> bool {
+    IndexedSelector::of(selector).is_some()
+}
+
+/// Whether `s` is a CSS identifier that needs no unescaping or validation.
+fn is_plain_identifier(s: &str) -> bool {
+    let mut chars = s.trim_prefix('-').chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic() || matches!(c, '_' | '-') || !c.is_ascii())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_') || !c.is_ascii())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::{Html5everParser, Parser};
+    use crate::{
+        dom::{Building, DocumentImpl},
+        parser::{Html5everParser, Parser},
+    };
 
     fn parse_doc(html: &str) -> Document {
         Html5everParser.parse(html).unwrap()
@@ -505,14 +509,14 @@ mod tests {
 
     #[test]
     fn test_find_empty_document() {
-        let doc = Document::new();
+        let doc = Document::default();
         let result = find(&doc, "div").unwrap();
         assert!(result.is_none());
     }
 
     #[test]
     fn test_find_all_empty_document() {
-        let doc = Document::new();
+        let doc = Document::default();
         let results = find_all(&doc, "div").unwrap();
         assert_eq!(results.len(), 0);
     }
@@ -540,24 +544,43 @@ mod tests {
     }
 
     #[test]
-    fn test_is_simple_selector() {
-        assert!(is_simple_selector("main"));
-        assert!(is_simple_selector("my-id"));
-        assert!(is_simple_selector("my_class"));
-        assert!(is_simple_selector("id123"));
+    fn test_is_plain_identifier() {
+        for plain in ["main", "my-id", "my_class", "id123", "_x", "Ünï", "-a", "-mt-4", "--x"] {
+            assert!(is_plain_identifier(plain), "{plain}");
+            assert!(parse_selector(&format!(".{plain}")).is_ok(), "{plain}");
+        }
+        for complex in [
+            "",
+            "123",
+            "-",
+            "-1",
+            "a\\@b",
+            "foo bar",
+            "foo.bar",
+            "foo#bar",
+            "foo[attr]",
+            "foo:hover",
+            "foo>bar",
+            "foo+bar",
+            "foo~bar",
+            "foo,bar",
+            "*",
+            "foo(bar)",
+        ] {
+            assert!(!is_plain_identifier(complex), "{complex}");
+        }
+    }
 
-        assert!(!is_simple_selector(""));
-        assert!(!is_simple_selector("foo bar"));
-        assert!(!is_simple_selector("foo.bar"));
-        assert!(!is_simple_selector("foo#bar"));
-        assert!(!is_simple_selector("foo[attr]"));
-        assert!(!is_simple_selector("foo:hover"));
-        assert!(!is_simple_selector("foo>bar"));
-        assert!(!is_simple_selector("foo+bar"));
-        assert!(!is_simple_selector("foo~bar"));
-        assert!(!is_simple_selector("foo,bar"));
-        assert!(!is_simple_selector("*"));
-        assert!(!is_simple_selector("foo(bar)"));
+    #[test]
+    fn test_full_matcher_preserves_id_and_class_case() {
+        let doc = parse_doc("<div id='MainBox' class='NavBar'>x</div>");
+
+        for selector in ["div#MainBox", "div.NavBar", "*#MainBox", "*.NavBar"] {
+            assert!(find(&doc, selector).unwrap().is_some(), "{selector}");
+        }
+        for selector in ["div#mainbox", "div.navbar"] {
+            assert!(find(&doc, selector).unwrap().is_none(), "{selector}");
+        }
     }
 
     #[test]
@@ -638,14 +661,14 @@ mod tests {
     }
 
     #[test]
-    fn test_fast_path_with_no_index() {
-        let mut doc = Document::new();
-        #[allow(clippy::default_trait_access)]
-        let root_id = doc.create_element("html".to_string(), Default::default());
+    fn test_fast_path_on_manually_built_document() {
+        let mut doc = DocumentImpl::<Building>::new();
+        let root_id = doc.create_element("html".to_string(), std::collections::HashMap::new());
         doc.set_root(root_id);
-        #[allow(clippy::default_trait_access)]
-        let elem = doc.create_element("div".to_string(), Default::default());
+        let elem = doc.create_element("div".to_string(), std::collections::HashMap::new());
         doc.append_child(root_id, elem);
+
+        let doc = doc.build();
 
         let result = find(&doc, "#test").unwrap();
         assert!(result.is_none());

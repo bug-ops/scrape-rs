@@ -3,6 +3,11 @@
 //! Measures parallel batch parsing performance with different document counts,
 //! sizes, and CPU utilization patterns.
 
+#![cfg_attr(
+    feature = "parallel",
+    expect(clippy::unwrap_used, reason = "a benchmark aborts on a broken fixture")
+)]
+
 use std::{fmt::Write, hint::black_box};
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};

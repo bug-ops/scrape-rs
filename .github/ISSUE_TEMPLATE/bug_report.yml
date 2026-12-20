@@ -74,5 +74,5 @@ body:
         OS, Rust version, Python version, etc.
       placeholder: |
         - OS: macOS 14.0
-        - Rust: 1.88.0
-        - Python: 3.12.0
+        - Rust: 1.100.0
+        - Python: 3.14.0
