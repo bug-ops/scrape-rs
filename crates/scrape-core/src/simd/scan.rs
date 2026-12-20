@@ -1,8 +1,7 @@
-//! SIMD-accelerated byte scanning for HTML parsing.
+//! Byte scanning helpers for HTML markup.
 //!
-//! This module provides fast single-byte and multi-byte scanning using
-//! the `memchr` crate, which automatically uses SIMD instructions when
-//! available.
+//! Thin wrappers over `memchr`, `memchr2` and `memchr3`; any vectorization is done by that
+//! crate. These functions are not used by the parser itself.
 
 use memchr::{memchr, memchr2, memchr3};
 

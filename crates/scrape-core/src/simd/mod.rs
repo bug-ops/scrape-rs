@@ -1,17 +1,11 @@
-//! SIMD-accelerated operations for HTML parsing.
+//! Byte-scanning and substring-search helpers built on the [`memchr`] crate.
 //!
-//! This module provides optimized byte scanning and text search
-//! using SIMD instructions where available, with automatic
-//! fallback to scalar implementations via the `memchr` crate.
+//! The scanners ([`find_tag_start`], [`find_text`], ...) delegate to `memchr`, which picks a
+//! vectorized or scalar implementation on its own. The class helpers ([`contains_class`],
+//! [`split_classes`]) are allocation-free scalar loops.
 //!
-//! # Platform Support
-//!
-//! | Platform   | SIMD Instructions |
-//! |------------|-------------------|
-//! | `x86_64`   | SSE2, SSE4.2, AVX2 (auto-detected at runtime) |
-//! | `aarch64`  | NEON |
-//! | `wasm32`   | SIMD128 |
-//! | Other      | Scalar fallback |
+//! The HTML parser and the selector engine do not call these helpers; they are standalone
+//! utilities for callers that scan raw bytes or class attributes themselves.
 //!
 //! # Feature Flag
 //!
@@ -19,7 +13,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! scrape-core = { version = "0.1", features = ["simd"] }
+//! scrape-core = { version = "0.2", features = ["simd"] }
 //! ```
 //!
 //! # Examples
@@ -30,15 +24,15 @@
 //!
 //! # #[cfg(feature = "simd")]
 //! # fn example() {
-//! // Fast byte scanning
+//! // Byte scanning
 //! let html = b"<div>Hello</div>";
 //! assert_eq!(find_tag_start(html), Some(0));
 //!
-//! // Fast class matching
+//! // Class matching
 //! let classes = "container flex-row justify-center";
 //! assert!(contains_class(classes, "flex-row"));
 //!
-//! // Fast text search
+//! // Text search
 //! let content = b"Hello World";
 //! assert_eq!(find_text(content, b"World"), Some(6));
 //! # }
@@ -55,9 +49,11 @@ pub use scan::{
 pub use text::{TextFinder, contains_text, count_text, find_text, find_text_all};
 pub use whitespace::{ClassIter, contains_class, split_classes};
 
-/// Returns a string describing the current SIMD implementation.
+/// Returns a string describing the CPU target the helpers run on.
 ///
-/// This is primarily for diagnostics and logging purposes.
+/// The value reflects the detected architecture and instruction-set extensions. It is a
+/// diagnostic label only: the actual vectorization is chosen internally by `memchr`, and the
+/// class helpers are scalar regardless of the label.
 ///
 /// # Examples
 ///
@@ -66,7 +62,7 @@ pub use whitespace::{ClassIter, contains_class, split_classes};
 /// # fn example() {
 /// use scrape_core::simd::simd_impl;
 ///
-/// println!("Using SIMD backend: {}", simd_impl());
+/// println!("Target label (memchr selects the backend): {}", simd_impl());
 /// # }
 /// ```
 #[must_use]

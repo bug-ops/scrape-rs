@@ -307,18 +307,6 @@ export declare class Soup {
 export declare function parseBatch(documents: string[]): Soup[];
 
 /**
- * Check if WASM SIMD is supported in the current environment.
- *
- * Returns true if the module was compiled with SIMD support.
- * SIMD support requires:
- * - Chrome 91+ / Firefox 89+ / Safari 16.4+
- * - Module built with RUSTFLAGS='-C target-feature=+simd128'
- *
- * @returns true if SIMD is supported
- */
-export declare function hasSimdSupport(): boolean;
-
-/**
  * Get the library version.
  * @returns Version string (e.g., "0.1.0")
  */

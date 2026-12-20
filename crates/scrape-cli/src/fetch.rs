@@ -27,7 +27,9 @@ impl Default for FetchConfig {
 
 /// Why a fetch failed.
 ///
-/// No message contains the URL, which may carry credentials or tokens.
+/// No message contains the URL, which may carry credentials or tokens. The wrapped transport
+/// error is deliberately not a `source`: error chains are printed in full and its text can echo
+/// server-controlled data.
 #[derive(Debug, thiserror::Error)]
 pub enum FetchError {
     /// The server answered with a status of 400 or above.
@@ -50,7 +52,7 @@ pub enum FetchError {
     },
     /// The connection or the transfer failed.
     #[error("request failed: {}", describe(.0))]
-    Transport(#[source] ureq::Error),
+    Transport(ureq::Error),
 }
 
 impl From<ureq::Error> for FetchError {

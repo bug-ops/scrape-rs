@@ -166,7 +166,7 @@ Optimized package under 500 KB:
 | Minified | ~400 KB |
 
 > [!TIP]
-> The published package is built without WASM SIMD, so `hasSimdSupport()` returns `false`. Zero-copy serialization provides 50-70% memory savings in HTML extraction.
+> Zero-copy serialization provides 50-70% memory savings in HTML extraction.
 
 ## Browser support
 

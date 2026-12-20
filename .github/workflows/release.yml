@@ -549,7 +549,19 @@ jobs:
 
       - name: Publish to npm
         working-directory: crates/scrape-wasm/pkg
-        run: npm publish --access public --provenance
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          publish_once() {
+            local name="$1" package="$2"
+            if [[ "$(npm view "$name@$VERSION" version)" == "$VERSION" ]]; then
+              echo "$name@$VERSION is already published"
+              return
+            fi
+            npm publish "$package" --access public --provenance
+          }
+
+          publish_once @fast-scrape/wasm .
 
   # ==========================================================================
   # Create GitHub Release

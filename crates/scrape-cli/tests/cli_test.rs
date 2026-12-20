@@ -586,3 +586,23 @@ fn test_repl_input_that_is_not_utf8_exits_2() {
         .code(2)
         .stderr(predicate::str::contains("UTF-8"));
 }
+
+#[test]
+fn test_invalid_selector_error_names_selector_and_cause() {
+    scrape()
+        .arg("div[")
+        .write_stdin("<div></div>")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("Invalid CSS selector 'div[': "));
+}
+
+#[test]
+fn test_invalid_named_selector_error_names_selector_and_cause() {
+    scrape()
+        .args(["--select", "title=div["])
+        .write_stdin("<div></div>")
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("Invalid CSS selector 'div[' for 'title': "));
+}

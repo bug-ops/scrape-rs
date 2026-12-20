@@ -53,6 +53,7 @@ harness = false
 [[bench]]
 name = "simd"
 harness = false
+required-features = ["simd"]
 
 [[bench]]
 name = "selector_optimization"
@@ -73,10 +74,12 @@ harness = false
 [[bench]]
 name = "batch_processing"
 harness = false
+required-features = ["parallel"]
 
 [[bench]]
 name = "streaming_memory"
 harness = false
+required-features = ["streaming"]
 
 [[test]]
 name = "integration"

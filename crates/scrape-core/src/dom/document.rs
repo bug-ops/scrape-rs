@@ -41,6 +41,7 @@ pub struct DocumentImpl<S: DocumentState = Queryable> {
     arena: Arena<Node>,
     root: Option<NodeId>,
     index: DocumentIndex,
+    template_contents: HashMap<NodeId, NodeId>,
     _state: PhantomData<S>,
 }
 
@@ -85,6 +86,7 @@ impl DocumentImpl<Building> {
             arena: Arena::with_capacity(capacity),
             root: None,
             index: DocumentIndex::default(),
+            template_contents: HashMap::new(),
             _state: PhantomData,
         }
     }
@@ -92,6 +94,14 @@ impl DocumentImpl<Building> {
     /// Sets the root node ID.
     pub fn set_root(&mut self, id: NodeId) {
         self.root = Some(id);
+    }
+
+    /// Records `contents` as the detached node holding the children of the `template` element.
+    ///
+    /// The contents stay outside the document tree, so selectors and text extraction do not
+    /// reach them; serialization does.
+    pub(crate) fn set_template_contents(&mut self, template: NodeId, contents: NodeId) {
+        self.template_contents.insert(template, contents);
     }
 
     /// Creates a new element node and returns its ID.
@@ -298,7 +308,13 @@ impl DocumentImpl<Building> {
     #[must_use]
     pub fn build(self) -> DocumentImpl<Queryable> {
         let index = self.build_index();
-        DocumentImpl { arena: self.arena, root: self.root, index, _state: PhantomData }
+        DocumentImpl {
+            arena: self.arena,
+            root: self.root,
+            index,
+            template_contents: self.template_contents,
+            _state: PhantomData,
+        }
     }
 
     fn build_index(&self) -> DocumentIndex {
@@ -326,7 +342,13 @@ impl DocumentImpl<Queryable> {
     /// the document will never change.
     #[must_use]
     pub fn seal(self) -> DocumentImpl<Sealed> {
-        DocumentImpl { arena: self.arena, root: self.root, index: self.index, _state: PhantomData }
+        DocumentImpl {
+            arena: self.arena,
+            root: self.root,
+            index: self.index,
+            template_contents: self.template_contents,
+            _state: PhantomData,
+        }
     }
 }
 
@@ -392,6 +414,13 @@ impl<S: QueryableState> DocumentImpl<S> {
 // ==================== Navigation APIs ====================
 
 impl<S: DocumentState> DocumentImpl<S> {
+    /// Returns the detached node holding the contents of a `template` element.
+    #[inline]
+    #[must_use]
+    pub(crate) fn template_contents(&self, id: NodeId) -> Option<NodeId> {
+        self.template_contents.get(&id).copied()
+    }
+
     // ==================== Navigation APIs ====================
 
     /// Returns the parent of a node.

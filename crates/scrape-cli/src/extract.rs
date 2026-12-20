@@ -55,7 +55,9 @@ impl Query {
     ///
     /// Returns an error if the selector is invalid.
     pub fn single(selector: &str) -> Result<Self> {
-        CompiledSelector::compile(selector).map(Self::Single).context("Invalid CSS selector")
+        CompiledSelector::compile(selector)
+            .map(Self::Single)
+            .with_context(|| format!("Invalid CSS selector '{selector}'"))
     }
 
     /// Compiles the `(name, selector)` pairs.
@@ -68,7 +70,7 @@ impl Query {
             .iter()
             .map(|(name, selector)| {
                 let compiled = CompiledSelector::compile(selector)
-                    .with_context(|| format!("Invalid CSS selector for '{name}'"))?;
+                    .with_context(|| format!("Invalid CSS selector '{selector}' for '{name}'"))?;
                 Ok((name.clone(), compiled))
             })
             .collect::<Result<_>>()

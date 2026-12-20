@@ -25,7 +25,6 @@
     "build:dev": "wasm-pack build --target web --dev",
     "build:bundler": "wasm-pack build --target bundler --release",
     "build:nodejs": "wasm-pack build --target nodejs --release",
-    "build:simd": "RUSTFLAGS='-C target-feature=+simd128' wasm-pack build --target web --release",
     "test": "wasm-pack test --headless --firefox",
     "test:chrome": "wasm-pack test --headless --chrome",
     "test:safari": "wasm-pack test --headless --safari",

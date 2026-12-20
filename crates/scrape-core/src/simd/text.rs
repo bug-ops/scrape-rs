@@ -1,7 +1,6 @@
-//! SIMD-accelerated substring search for HTML content.
+//! Substring search over raw bytes.
 //!
-//! This module provides fast substring search using the `memchr::memmem`
-//! module, which automatically uses SIMD instructions when available.
+//! Thin wrappers over `memchr::memmem`; any vectorization is done by that crate.
 
 use memchr::memmem;
 
