@@ -79,6 +79,25 @@
           ]
         },
         {
+          "id": "class_non_breaking_space_is_part_of_the_token",
+          "description": "Class tokens split on ASCII whitespace only (NBSP does not split)",
+          "input": "<p class=\"a\u00a0b\">x</p>",
+          "assertions": [
+            {"method": "find_all", "selector": ".a", "expected": {"count": 0}},
+            {"method": "find_all", "selector": "p.a", "expected": {"count": 0}},
+            {"method": "find", "selector": "p", "expected": {"not_has_class": ["a", "b"]}}
+          ]
+        },
+        {
+          "id": "class_form_feed_separates_tokens",
+          "description": "Form feed is HTML whitespace and separates class tokens",
+          "input": "<p class=\"long-class-name-one\fb\">x</p>",
+          "assertions": [
+            {"method": "find_all", "selector": ".b", "expected": {"count": 1}},
+            {"method": "find", "selector": "p", "expected": {"has_class": ["long-class-name-one", "b"]}}
+          ]
+        },
+        {
           "id": "select_by_id",
           "description": "Select by ID",
           "input": "<div id=\"main\">Content</div><div id=\"footer\">Footer</div>",
