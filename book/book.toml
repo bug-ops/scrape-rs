@@ -1,21 +1,23 @@
 [book]
-title = "scrape-rs Documentation"
+title = "scrape-rs"
 authors = ["scrape-rs contributors"]
-description = "High-performance cross-platform HTML parsing library"
+description = "User guide for scrape-rs: fast HTML parsing and CSS selector queries for Rust, Python, Node.js and WebAssembly"
 language = "en"
 src = "src"
 
 [build]
-build-dir = "book"
+build-dir = "build"
 create-missing = false
 
-[preprocessor.index]
+[rust]
+edition = "2024"
 
 [output.html]
 default-theme = "light"
 preferred-dark-theme = "navy"
 git-repository-url = "https://github.com/bug-ops/scrape-rs"
-edit-url-template = "https://github.com/bug-ops/scrape-rs/edit/main/docs/{path}"
+git-repository-icon = "fab-github"
+edit-url-template = "https://github.com/bug-ops/scrape-rs/edit/main/book/{path}"
 site-url = "/scrape-rs/"
 
 [output.html.fold]
@@ -28,8 +30,6 @@ limit-results = 30
 use-boolean-and = true
 
 [output.html.playground]
-editable = true
+runnable = false
 copyable = true
-copy-js = true
-line-numbers = true
-runnable = true
+line-numbers = false

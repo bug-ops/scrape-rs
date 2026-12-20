@@ -13,13 +13,14 @@ env:
   MISE_TASK_RUN_AUTO_INSTALL: "false"
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     name: Build Documentation
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,7 +56,7 @@ jobs:
       - name: Set up mise
         uses: ./.github/actions/setup-mise
         with:
-          install_args: '"github:rust-lang/mdBook"'
+          install_args: '"github:rust-lang/mdBook" python'
 
       - name: Build rustdoc
         run: mise run docs:api
@@ -66,12 +67,18 @@ jobs:
       - name: Build mdBook
         run: mise run docs
 
+      - name: Check book links
+        run: mise run docs:links
+
+      - name: Test book Rust samples
+        run: mise run docs:samples
+
       - name: Combine documentation
         run: |
           mkdir -p public
-          cp -r docs/book/* public/
+          cp -a book/build/. public/
           mkdir -p public/api
-          cp -r target/doc/* public/api/
+          cp -a target/doc/. public/api/
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
@@ -83,6 +90,10 @@ jobs:
     if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       pages: write
       id-token: write

@@ -100,5 +100,5 @@ fuzz/corpus/
 CLAUDE.md
 
 # mise tasks output
-/docs/book/
+/book/build/
 /lcov.info

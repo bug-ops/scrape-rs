@@ -158,7 +158,16 @@ run = "wasm-pack test --headless --{{ env.BROWSER | default(value='firefox') }} 
 
 [tasks.docs]
 description = "Documentation workflow: mdBook"
-run = "mdbook build docs"
+run = "mdbook build book"
+
+[tasks."docs:links"]
+description = "Documentation workflow: internal links and anchors of the built book"
+depends = ["docs"]
+run = "python3 book/scripts/check-links.py book/build"
+
+[tasks."docs:samples"]
+description = "Documentation workflow: compile and run the Rust samples of the book"
+run = "bash book/scripts/test-rust-samples.sh"
 
 [tasks."docs:api"]
 description = "CI job: Clippy (all features), rustdoc"
@@ -201,5 +210,7 @@ run = [
     { task = "docs:api" },
     { task = "test:doc" },
     { task = "docs" },
+    { task = "docs:links" },
+    { task = "docs:samples" },
     { task = "coverage" },
 ]

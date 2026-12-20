@@ -1,0 +1,213 @@
+# Command-Line Tool
+
+The `scrape` command runs a CSS selector against HTML and prints the result, so shell scripts and one-off investigations need no code. This chapter starts with the one-liner and builds up to multi-file extraction, JSON for other tools, fetching URLs, and the interactive explorer.
+
+## Prerequisites
+
+- `scrape` [installed](../getting-started/installation.md#command-line-tool).
+
+## The sample file
+
+Every example on this page uses `page.html`:
+
+```html
+<!DOCTYPE html>
+<html><head><title>Shop</title></head><body>
+<h1>Welcome to the Shop</h1>
+<ul class="products">
+  <li class="product"><a href="/widget">Widget</a> <span class="price">$19.99</span></li>
+  <li class="product"><a href="/gadget">Gadget</a> <span class="price">$24.50</span></li>
+</ul>
+<a class="nav" href="/about">About</a>
+</body></html>
+```
+
+## Step 1: one selector, text out
+
+```bash
+scrape h1 page.html
+# Welcome to the Shop
+
+scrape '.price' page.html
+# $19.99
+# $24.50
+```
+
+The first argument is the selector; every following argument is a file. Quote selectors so the shell leaves `>`, `[`, and `*` alone. With no file, `scrape` reads standard input, so it fits in a pipeline:
+
+```bash
+curl -s https://example.com | scrape title
+```
+
+By default the output is the **text** of each match, one per line.
+
+## Step 2: attributes and the first match
+
+```bash
+scrape -a href a page.html
+# /widget
+# /gadget
+# /about
+
+scrape -1 '.price' page.html     # -1 / --first: stop after the first match
+# $19.99
+```
+
+## Step 3: choose an output format
+
+`-o` selects the format:
+
+| Format | Output |
+|--------|--------|
+| `text` (default) | One value per line |
+| `json` | Machine-readable objects |
+| `html` | The matched elements as HTML, one per line |
+| `csv` | Table with one column per named selector |
+
+```bash
+scrape -o json -1 '.price' page.html
+# [{"attrs":{"class":"price"},"html":"<span class=\"price\">$19.99</span>","text":"$19.99"}]
+
+scrape -o json -p -1 '.price' page.html     # -p / --pretty: indented
+```
+
+Every JSON match is an object with three keys:
+
+| Key | Value |
+|-----|-------|
+| `text` | Text content (or the attribute value when you pass `-a`) |
+| `attrs` | The element's attributes |
+| `html` | The element's outer HTML |
+
+Attribute order inside `html` is not guaranteed, and whitespace-only text is dropped, just as in the library (`Widget</a><span` has lost its space).
+
+## Step 4: extract several fields at once
+
+Name each selector with `-s NAME=SELECTOR` (repeatable). With `-s`, every positional argument is an input file:
+
+```bash
+scrape -s name='li.product a' -s price='.price' page.html
+# name: Widget
+# name: Gadget
+# price: $19.99
+# price: $24.50
+
+scrape -o csv -s name='li.product a' -s price='.price' page.html
+# name,price
+# Widget,$19.99
+# Gadget,$24.50
+
+scrape -o json -s name='li.product a' -s price='.price' page.html
+# {"name":[{...}],"price":[{...}]}
+```
+
+Named text output is grouped by name in alphabetical order. CSV pairs the *n*th match of each selector into row *n* and leaves a cell empty when a selector has fewer matches. That works when every record has every field; when a field can be missing, the later values shift up a row, so extract as JSON and join the fields in your own code.
+
+## Step 5: many files at once
+
+Pass several files and `scrape` parses them in parallel, one document per task:
+
+```bash
+scrape h1 page.html page2.html
+# page.html: Welcome to the Shop
+# page2.html: Welcome to the Shop
+```
+
+| Option | Effect |
+|--------|--------|
+| `-H`, `--with-filename` | Always prefix results with the file name |
+| `--no-filename` | Never prefix |
+| `-j N`, `--parallel N` | Use `N` threads (default: all cores) |
+
+With `-o json`, every file prints one JSON document per line, in input order:
+
+```bash
+scrape -o json h1 page.html page2.html
+# [{"attrs":{},"html":"<h1>...</h1>","text":"Welcome to the Shop"}]
+# [{"attrs":{},"html":"<h1>...</h1>","text":"Welcome to the Shop"}]
+```
+
+An unreadable file does not stop the others: its error is printed to standard error, the remaining files are processed, and the exit code is `2`.
+
+## Step 6: fetch from a URL
+
+```bash
+scrape -u https://example.com title
+scrape -u https://example.com --timeout 10 'h1'
+```
+
+`--url` replaces file input, so combining it with files is an error. The fetch fails (exit code `2`) when the server answers with status 400 or above, the timeout expires, or the body is larger than 10 MiB. `--timeout` is in seconds (default 30, at most 86400). A redirect from `https` to plain `http` is refused. URL support is the `url` feature of `scrape-cli`, enabled by default.
+
+## Step 7: use it in pipelines
+
+```bash
+# NUL-delimited output for xargs -0, safe for values with spaces
+scrape -0 -a href a page.html | xargs -0 -n1 echo
+
+# Quiet mode hides error messages; rely on the exit code
+scrape -q h1 maybe-missing.html || echo "no heading"
+
+# Hand JSON to another tool
+scrape -o json -a href a page.html | jq -r '.[].text'
+```
+
+A closed pipe, as in `scrape a page.html | head -1`, is not an error.
+
+## Debug a selector
+
+`--explain` prints specificity and notes without reading any input:
+
+```bash
+scrape --explain 'li.product > a'
+# Selector: li.product > a
+# Specificity: (0, 1, 2)
+# Description: Elements matching a child selector
+```
+
+Set `RUST_LOG=debug` to see log lines on standard error. A URL fetch logs the host only, never the full URL.
+
+## The interactive explorer
+
+`scrape -i` opens a prompt for trying selectors against a document without re-reading the file each time:
+
+```bash
+scrape -i
+```
+
+```text
+> :load page.html
+Loaded 352 bytes of HTML
+> li.product a
+[1] <a> Widget
+[2] <a> Gadget
+> :count li.product
+2 matches
+> :tree
+```
+
+| Command | Action |
+|---------|--------|
+| `:load <file>` | Parse a file |
+| `:url <url>` | Fetch and parse a URL |
+| `:count <selector>` | Print the number of matches |
+| `:tree` | Print the elements as an indented outline (first 100) |
+| `:explain <selector>` | Explain a selector |
+| `:history` | List earlier input |
+| `:help`, `:quit` | Help and exit (also `:h`, `:q`) |
+
+Anything else is treated as a selector and run against the loaded document.
+
+## Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | Success, matches found |
+| `1` | No matches |
+| `2` | Runtime error: invalid selector, unreadable file or URL, document nested too deeply, conflicting options |
+| `4` | Argument validation error, such as no selector given |
+
+The full option list is in [CLI Options and Exit Codes](../reference/cli-options.md).
+
+## What's Next
+
+Scripts that handle many documents often need the library API. [Batch and Parallel Parsing](batch.md) shows how to parse many documents on all cores from Rust, Python, or Node.js.
