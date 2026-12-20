@@ -1,0 +1,572 @@
+---
+tags: [sdd, spec, cli]
+created: 2026-12-20
+status: reverse-engineered
+related: ["[[plan]]", "[[tasks]]", "[[../product/SRS]]", "[[../soup-api/spec]]", "[[../query/spec]]"]
+---
+
+# CLI specification (scrape-cli)
+
+Reverse-engineered from `crates/scrape-cli` at workspace version 0.2.14 (CHANGELOG `[Unreleased]`, PRs #321, #333, #336). Binary name: `scrape`.
+
+## 1 Overview
+
+### Problem
+
+Shell users and pipelines need to pull text, attributes, or markup out of HTML with CSS selectors without writing a program in Rust, Python or Node.js. The tool must be scriptable: stable exit codes, machine-readable output, safe behaviour in pipes, and bounded network fetching.
+
+### Goal
+
+A single binary `scrape` that wraps `scrape-core` (`Soup`, `CompiledSelector`, `explain`) and provides:
+
+- extraction from stdin, one or many files (parallel), or one URL (`--url`, feature `url`, default on);
+- single-selector and named-selector (`--select NAME=SEL`) queries;
+- output as text, JSON, HTML fragments, or CSV;
+- an interactive REPL (`-i`) and selector explanation (`--explain`);
+- documented exit codes 0/1/2/4.
+
+### Out of Scope
+
+- Streaming and batch-specific flags: the CLI has no `--streaming` or `--batch` flag (see Open Questions); `scrape-core` streaming is not exposed.
+- Memory-mapped input (feature `mmap` was removed from core, #321).
+- Writing or mutating HTML, XPath, configuration files, shell completions, authentication or custom headers for `--url`, POST requests, cookies.
+- Parser and selector semantics: see [[../soup-api/spec]] and [[../query/spec]].
+
+## 2 User Stories
+
+### US-CLI-001: Extract text from a file or stdin
+AS A shell user I WANT to run `scrape 'h1' page.html` or `curl ... | scrape 'h1'` SO THAT I get the text of every match.
+- GIVEN an HTML document with one `h1` WHEN I run `scrape h1` on it THEN stdout is the text plus newline and exit code is 0.
+- GIVEN no match WHEN I run it THEN stdout is empty and exit code is 1.
+
+### US-CLI-002: Extract attributes and first match
+AS A scripter I WANT `-a ATTR` and `-1` SO THAT I get link targets or a single value.
+- GIVEN `<a href="/p">` WHEN `scrape -a href a` THEN stdout is `/p`.
+- GIVEN three `p` WHEN `scrape -1 p` THEN only the first is printed.
+
+### US-CLI-003: Several named fields at once
+AS A data engineer I WANT `-s name=selector` repeated SO THAT one pass yields a record of fields (JSON object, CSV columns).
+- GIVEN `-s title=h1 -s link=a` WHEN output is JSON THEN the result is an object with keys `title` and `link`, each an array.
+
+### US-CLI-004: Batch files in parallel
+AS A user with many files I WANT `scrape SELECTOR a.html b.html ...` SO THAT results arrive in input order with filename prefixes and a failing file does not hide the others.
+- GIVEN one readable and one missing file WHEN I run it THEN the good file's matches are printed, the failure is named on stderr, and the exit code is 2.
+
+### US-CLI-005: Fetch a URL safely
+AS A user I WANT `-u URL [--timeout N]` SO THAT I extract from a remote page with bounded time and size, and no secrets leaking into logs.
+- GIVEN an HTTP 404 WHEN I fetch THEN exit code is 2 and stderr names the status but not the URL.
+
+### US-CLI-006: Machine-readable output
+AS A pipeline author I WANT JSON/CSV/HTML/NUL-delimited output SO THAT downstream tools parse it reliably.
+- GIVEN `-0 -a href a` WHEN piped to `xargs -0` THEN each value is terminated by NUL.
+
+### US-CLI-007: Quiet pipelines
+AS A user piping to `head` I WANT a closed stdout to be a normal end SO THAT no error text appears and the exit status reflects the extraction.
+- GIVEN stdout closed WHEN extraction runs THEN stderr is empty and exit code is 0.
+
+### US-CLI-008: Explore a document interactively
+AS A user I WANT `scrape -i` with `:load`, `:url`, `:tree`, `:count`, `:explain` and bare selectors SO THAT I can experiment before scripting.
+- GIVEN a loaded document WHEN I type a selector THEN up to ten matches are listed as `[n] <tag> text`.
+
+### US-CLI-009: Understand a selector
+AS A user I WANT `--explain SELECTOR` SO THAT I see specificity and optimization hints without a document.
+- GIVEN `div.container` WHEN `scrape --explain div.container` THEN stdout starts with `Selector: div.container` and includes `Specificity:`.
+
+## 3 Functional Requirements
+
+### Argument parsing and validation
+
+### FR-CLI-001: Positional selector and files
+WHEN the user passes positional arguments THE SYSTEM SHALL treat the first as the CSS selector and the rest as input file paths; with no files it reads stdin.
+**Priority**: must
+**Source**: `crates/scrape-cli/src/args.rs` (`Args::selector`, `Args::files`)
+**Verified by**: `crates/scrape-cli/tests/cli_test.rs` `test_basic_extraction`, `test_stdin_input`, `test_multiple_files`
+
+### FR-CLI-002: Named selectors shift positionals into files
+WHEN `--select NAME=SELECTOR` (`-s`, repeatable) is given THE SYSTEM SHALL treat every positional argument, including the first, as an input file and SHALL ignore any positional selector role.
+**Priority**: must
+**Source**: `args.rs` `Args::parse_and_validate` (`args.selector.take()` then `files.insert(0, ..)`)
+**Verified by**: `cli_test.rs` `test_select_reads_every_positional_as_a_file`, `test_multi_file_errors_name_the_file_unless_quiet`
+
+### FR-CLI-003: Named selector syntax
+WHEN a `--select` value contains no `=` THE SYSTEM SHALL print `Error: Invalid --select format: <value>. Use NAME=SELECTOR` and exit with code 4. The value is split at the first `=` so selectors may contain `=` (for example `a[href="x"]`).
+**Priority**: must
+**Source**: `args.rs` `parse_and_validate`, `Args::parse_selects`
+**Verified by**: `args.rs` `test_parse_selects` (split only); the exit-4 path has none found
+
+### FR-CLI-004: Selector required
+WHEN neither a positional selector nor `--select` is given (and neither `-i` nor `--explain` is set) THE SYSTEM SHALL print `Error: Either <SELECTOR> or --select must be provided` and exit with code 4.
+**Priority**: must
+**Source**: `args.rs` `parse_and_validate`; `main.rs` `main`
+**Verified by**: `cli_test.rs` `test_missing_selector`
+
+### FR-CLI-005: CSV requires named selectors
+WHEN `-o csv` is used without `--select` THE SYSTEM SHALL print `Error: CSV output requires --select for column names` and exit with code 4.
+**Priority**: must
+**Source**: `args.rs` `parse_and_validate`
+**Verified by**: `cli_test.rs` `test_csv_requires_named_selectors`
+
+### FR-CLI-006: Interactive and explain modes skip selector validation
+WHEN `-i` or `--explain` is set THE SYSTEM SHALL return from validation before the "selector required", CSV and `--select` format checks.
+**Priority**: must
+**Source**: `args.rs` `parse_and_validate`
+**Verified by**: `cli_test.rs` `test_explain_simple_selector`, `test_repl_tree_prints_indented_preorder` (indirect)
+
+### FR-CLI-007: `--url` excludes files
+WHEN `--url` is combined with input files THE SYSTEM SHALL reject the invocation with a message containing "cannot be used with" and no stdout. Clap rejects the combination when files were parsed as FILES; a second check in `parse_and_validate` covers an input that was parsed as the selector.
+**Priority**: must
+**Source**: `args.rs` (`url` `conflicts_with = "files"`; `parse_and_validate`)
+**Verified by**: `crates/scrape-cli/tests/acceptance_272.rs` `test_url_conflicts_with_files`
+
+### FR-CLI-008: Timeout bounds
+WHEN `--timeout SECONDS` is given THE SYSTEM SHALL accept `u64` values from 0 to 86400 (default 30) and SHALL reject larger or non-numeric values through clap (exit code 2, message mentions `--timeout`).
+**Priority**: must
+**Source**: `args.rs` `MAX_TIMEOUT_SECS`, `Args::timeout`
+**Verified by**: `cli_test.rs` `test_oversized_timeout_is_rejected`
+
+### FR-CLI-009: Filename prefix rule
+WHEN `--with-filename` is set THE SYSTEM SHALL show filenames; ELSE WHEN `--no-filename` is set it SHALL hide them; ELSE it SHALL show them only when more than one file is given. `--with-filename` wins over `--no-filename`.
+**Priority**: must
+**Source**: `args.rs` `Args::show_filename`
+**Verified by**: `args.rs` `test_show_filename_explicit`, `test_show_filename_auto`; `cli_test.rs` `test_no_filename_flag`, `test_with_filename_flag`
+
+### FR-CLI-010: Clap-generated surface
+WHEN `--help` or `--version` is requested, or clap detects a usage error THE SYSTEM SHALL rely on clap output; usage errors exit with clap's code 2, help and version with 0. `--help` ends with an EXAMPLES block.
+**Priority**: should
+**Source**: `args.rs` (`#[command(after_help = ...)]`), `Args::parse_and_validate` (`Self::parse()`)
+**Verified by**: `cli_test.rs` `test_oversized_timeout_is_rejected` (usage error exit 2); help text none found
+
+### Extraction
+
+### FR-CLI-011: Selector compiled once before any input
+WHEN a run starts THE SYSTEM SHALL compile the positional selector (or each named selector) once, before reading any input, and SHALL fail with `Invalid CSS selector '<sel>': <cause>` (named: `... for '<name>': <cause>`), exit code 2, reporting the error exactly once even with many files.
+**Priority**: must
+**Source**: `extract.rs` `Query::single`, `Query::named`; `main.rs` `run`
+**Verified by**: `cli_test.rs` `test_invalid_selector`, `test_invalid_selector_with_files_exits_2_and_is_reported_once`, `test_invalid_selector_error_names_selector_and_cause`, `test_invalid_named_selector_error_names_selector_and_cause`; `extract.rs` `test_extract_invalid_selector`
+
+### FR-CLI-012: Text or attribute value
+WHEN `-a ATTR` is not set THE SYSTEM SHALL use `Tag::text()` of each match; WHEN set it SHALL use the attribute value, and an empty string if the element lacks it.
+**Priority**: must
+**Source**: `extract.rs` `to_extraction`
+**Verified by**: `extract.rs` `test_extract_text`, `test_extract_attribute`; `cli_test.rs` `test_attribute_extraction`
+
+### FR-CLI-013: First match only
+WHEN `-1` is set THE SYSTEM SHALL return at most one match per selector (`Soup::find_compiled`), for named selectors one per name.
+**Priority**: must
+**Source**: `extract.rs` `Extractor::extract_one`
+**Verified by**: `extract.rs` `test_extract_first_only`; `cli_test.rs` `test_first_only`
+
+### FR-CLI-014: Capture level follows the output format
+WHEN the output format is JSON or HTML THE SYSTEM SHALL capture attributes and outer HTML for each match; for text and CSV it SHALL capture text only. This holds for stdin, files, URL, single and named queries.
+**Priority**: must
+**Source**: `extract.rs` `Capture`, `From<OutputFormat> for Capture`; `main.rs` `run`
+**Verified by**: `extract.rs` `test_extract_with_html`; `acceptance_272.rs` `test_markup_output_named_selectors_includes_outer_html`, `test_html_output_stdin_prints_outer_html`
+
+### FR-CLI-015: Parser limits surface as run errors
+WHEN a document exceeds the parser's maximum nesting depth (512) THE SYSTEM SHALL report `maximum nesting depth of 512 exceeded` for that input and exit with code 2 (stdin), or name the file on stderr and continue with other files.
+**Priority**: must
+**Source**: `extract.rs` `Extractor::extract` (`Soup::parse_with_config(.., SoupConfig::default())`); `main.rs` `run_single`, `run_files`
+**Verified by**: `extract.rs` `test_extract_reports_exceeded_depth`; `cli_test.rs` `test_exceeding_max_depth_is_reported_for_stdin`, `test_exceeding_max_depth_is_reported_per_file`
+
+### FR-CLI-016: Emptiness of results
+WHEN all selectors of a query yield no matches THE SYSTEM SHALL treat the result as empty (`Matches::is_empty`); for named queries all lists must be empty.
+**Priority**: must
+**Source**: `extract.rs` `Matches::is_empty`
+**Verified by**: `extract.rs` `test_matches_are_empty_only_without_any_match`
+
+### Input handling
+
+### FR-CLI-017: Stdin input
+WHEN no files and no `--url` are given THE SYSTEM SHALL read all of stdin as UTF-8 and process it as one document; non-UTF-8 input is an error (exit 2).
+**Priority**: must
+**Source**: `main.rs` `read_input`, `run_single`
+**Verified by**: `cli_test.rs` `test_stdin_input`, `test_selector_with_unicode_content`; non-UTF-8 extraction input: none found (REPL variant covered by `test_repl_input_that_is_not_utf8_exits_2`)
+
+### FR-CLI-018: Parallel file processing with stable order
+WHEN files are given THE SYSTEM SHALL read and extract them in parallel with rayon (`par_iter`) and SHALL return results in input order.
+**Priority**: must
+**Source**: `batch.rs` `process_files`
+**Verified by**: `batch.rs` `test_process_files`; ordering assertion: none found
+
+### FR-CLI-019: Thread count
+WHEN `-j N` is set THE SYSTEM SHALL run the batch on a rayon pool of N threads scoped to the call; otherwise on the global pool. A pool that cannot be built is a run error.
+**Priority**: should
+**Source**: `batch.rs` `process_files` (`ThreadPoolBuilder`)
+**Verified by**: `batch.rs` `test_process_files_with_threads`
+
+### FR-CLI-020: Per-file failure isolation
+WHEN a file cannot be read or queried THE SYSTEM SHALL print `<filename>: <error>` to stderr (unless `-q`), keep processing and printing the other files, and finish with exit code 2 even if others matched.
+**Priority**: must
+**Source**: `main.rs` `run_files`; `batch.rs` `FileResult`
+**Verified by**: `cli_test.rs` `test_multi_file_errors_name_the_file_unless_quiet`, `test_nonexistent_file`; `batch.rs` `test_process_files_with_error`
+
+### FR-CLI-021: Empty results in file mode
+WHEN a file yields no matches for a single selector THE SYSTEM SHALL print nothing for that file; for named selectors it SHALL still call the formatter so each file keeps its columns/keys.
+**Priority**: should
+**Source**: `main.rs` `run_files`
+**Verified by**: none found (behaviour read from code)
+
+### Output formats
+
+### FR-CLI-022: Text output
+WHEN the format is `text` (default) THE SYSTEM SHALL print each match's text followed by the delimiter; with a filename it prefixes `<name>: `.
+**Priority**: must
+**Source**: `output/text.rs` `TextOutput::format_single`
+**Verified by**: `output/text.rs` `test_format_single`, `test_format_single_with_filename`
+
+### FR-CLI-023: Text output for named selectors
+WHEN named selectors are used with text output THE SYSTEM SHALL print `name: text` lines in alphabetical order of names, one per match, each ending with a newline (the NUL delimiter is not applied; see Open Questions).
+**Priority**: must
+**Source**: `output/text.rs` `TextOutput::format_named`
+**Verified by**: `output/text.rs` `test_format_named`
+
+### FR-CLI-024: Colour
+WHEN `--color always` is set, or `auto` with a terminal stdout, THE SYSTEM SHALL wrap filename prefixes in magenta (`\x1b[35m`) and named-selector names in cyan (`\x1b[36m`) in text output. Other formats are never coloured.
+**Priority**: should
+**Source**: `main.rs` `make_output`; `output/text.rs`
+**Verified by**: none found
+
+### FR-CLI-025: NUL delimiter
+WHEN `-0` is set THE SYSTEM SHALL use NUL instead of newline as the terminator for text (single) and HTML output.
+**Priority**: must
+**Source**: `main.rs` `make_output`; `output/text.rs`, `output/html.rs`
+**Verified by**: `cli_test.rs` `test_null_delimiter`; `output/text.rs` `test_format_single_null_delimiter`
+
+### FR-CLI-026: JSON output
+WHEN the format is `json` THE SYSTEM SHALL print one JSON document per run (per file in batch) followed by a newline: an array for a single selector, an object of arrays for named selectors. Each entry is an object `{text, attrs, html}` whenever markup was captured, otherwise a plain string. Filenames are not included.
+**Priority**: must
+**Source**: `output/json.rs` `JsonOutput`, `to_array`
+**Verified by**: `output/json.rs` `test_format_single_simple`, `test_format_single_with_attrs`, `test_either_kind_of_markup_yields_an_object`, `test_format_named`; `cli_test.rs` `test_json_output`, `test_named_selectors`
+
+### FR-CLI-027: Pretty JSON
+WHEN `-p` is set with JSON output THE SYSTEM SHALL pretty-print the document; the flag has no effect on other formats.
+**Priority**: should
+**Source**: `output/json.rs` `JsonOutput::write_value`
+**Verified by**: `output/json.rs` `test_format_single_pretty`; `cli_test.rs` `test_pretty_json`
+
+### FR-CLI-028: HTML output
+WHEN the format is `html` THE SYSTEM SHALL print the outer HTML of each match followed by the delimiter. With a filename, each match is preceded by `<!-- file -->` and, for named selectors, each group by `<!-- name -->`; `--` inside names is rewritten to `- -` so a comment cannot be closed early.
+**Priority**: must
+**Source**: `output/html.rs` `HtmlOutput`
+**Verified by**: `output/html.rs` `test_format_single_with_html`, `test_format_single_with_filename`, `test_format_named`; `acceptance_272.rs` `test_html_output_stdin_prints_outer_html`, `test_html_output_files_prints_outer_html`
+
+### FR-CLI-029: CSV output (single)
+WHEN CSV is produced for a single result list (formatter level) THE SYSTEM SHALL write a `value` header (or `file,value` with a filename) and one record per match.
+**Priority**: could
+**Source**: `output/csv.rs` `CsvOutput::format_single`
+**Verified by**: `output/csv.rs` `test_format_single`, `test_format_single_with_filename`. Not reachable from the CLI because FR-CLI-005 forbids CSV without `--select`.
+
+### FR-CLI-030: CSV output (named)
+WHEN CSV is requested with named selectors THE SYSTEM SHALL write a header of the names sorted alphabetically and one row per index up to the longest column, padding shorter columns with empty fields. Filenames are not included.
+**Priority**: must
+**Source**: `output/csv.rs` `CsvOutput::format_named`
+**Verified by**: `output/csv.rs` `test_format_named`, `test_format_named_uneven_columns`; `cli_test.rs` `test_csv_named_selectors`
+
+### FR-CLI-031: Closed stdout is a normal end
+WHEN the reader of stdout closes the pipe THE SYSTEM SHALL discard further output without error, print nothing to stderr, and still finish with the run's own status. Other write errors are propagated.
+**Priority**: must
+**Source**: `output/pipe.rs` `PipeWriter`; `main.rs` `run`, `run_repl`
+**Verified by**: `output/pipe.rs` `test_nothing_reaches_a_closed_pipe_again`, `test_a_pipe_closed_at_flush_is_not_an_error`, `test_other_errors_are_passed_on`; `cli_test.rs` `test_closed_stdout_is_a_quiet_normal_end`
+
+### Exit codes and diagnostics
+
+### FR-CLI-032: Exit codes
+THE SYSTEM SHALL exit 0 when something matched and all inputs were queried, 1 when everything was queried with no match, 2 when an input could not be read, parsed, fetched or queried (or the selector is invalid, or clap rejects usage), and 4 for validation errors from `parse_and_validate`. When a failure and a match coexist the code is 2.
+**Priority**: must
+**Source**: `main.rs` `Status`, `main`; `args.rs`
+**Verified by**: `cli_test.rs` `test_no_matches` (1), `test_nonexistent_file` (2), `test_missing_selector` (4), `test_csv_requires_named_selectors` (4)
+
+### FR-CLI-033: Quiet mode
+WHEN `-q` is set THE SYSTEM SHALL suppress runtime error messages on stderr (main error and per-file errors) but SHALL NOT change exit codes; validation errors (exit 4) are still printed.
+**Priority**: must
+**Source**: `main.rs` `main`, `run_files`
+**Verified by**: `cli_test.rs` `test_quiet_mode`, `test_quiet_invalid_selector_with_files_exits_2`, `test_multi_file_errors_name_the_file_unless_quiet`
+
+### FR-CLI-034: Explain mode
+WHEN `--explain SELECTOR` is given THE SYSTEM SHALL print `scrape_core::query::explain(selector).format()` and exit 0 without reading any input; an invalid selector yields `Invalid selector: <cause>` and exit 2; a missing selector yields `--explain requires a selector` and exit 2.
+**Priority**: must
+**Source**: `main.rs` `run_explain`
+**Verified by**: `cli_test.rs` `test_explain_simple_selector`, `test_explain_complex_selector`, `test_explain_invalid_selector`, `test_explain_requires_selector`, `test_explain_with_attribute_selector`, `test_explain_with_pseudo_class`, `test_explain_universal_selector`, `test_explain_descendant_combinator`, `test_explain_child_combinator`, `test_explain_adjacent_sibling`, `test_explain_multiple_classes`
+
+### FR-CLI-035: Diagnostics through RUST_LOG
+THE SYSTEM SHALL log nothing unless `RUST_LOG` enables it; logs go to stderr via `tracing`, ANSI only when stderr is a terminal; `log` records (for example from `ureq`) are not forwarded.
+**Priority**: should
+**Source**: `main.rs` `init_tracing`; `batch.rs` (`process_files` span)
+**Verified by**: `acceptance_272.rs` `test_url_debug_log_names_host_but_not_path_or_query`
+
+### URL fetching (feature `url`)
+
+### FR-CLI-036: URL validation
+WHEN `--url` (or `:url`) is not an absolute `http://` or `https://` URL with a host THE SYSTEM SHALL fail with `invalid URL: expected an http:// or https:// address` without echoing the input.
+**Priority**: must
+**Source**: `fetch.rs` `fetch_url`, `FetchError::InvalidUrl`
+**Verified by**: `fetch.rs` `test_invalid_urls_are_rejected_without_echoing_them`
+
+### FR-CLI-037: Plain GET with user agent
+WHEN a URL is fetched THE SYSTEM SHALL issue a GET with header `User-Agent: scrape-cli/<crate version>` and use the body as the document.
+**Priority**: must
+**Source**: `fetch.rs` `FetchConfig::default`, `fetch_url`
+**Verified by**: `fetch.rs` `test_fetch_config_default`; `acceptance_272.rs` `test_url_fetches_and_extracts`
+
+### FR-CLI-038: HTTP status
+WHEN the response status is 400 or above THE SYSTEM SHALL fail with `HTTP status <code>` and exit 2.
+**Priority**: must
+**Source**: `fetch.rs` `FetchError::Status`, `From<ureq::Error>`
+**Verified by**: `acceptance_272.rs` `test_url_http_error_status_exits_2`; `fetch.rs` `test_fetch_error_display`
+
+### FR-CLI-039: Global deadline
+WHEN the request, body included, exceeds `--timeout` seconds THE SYSTEM SHALL fail with `request timed out` and exit 2. The same limit applies to `:url` in the REPL.
+**Priority**: must
+**Source**: `fetch.rs` `agent_config` (`timeout_global`); `main.rs` `fetch_config`, `run_repl`
+**Verified by**: `acceptance_272.rs` `test_url_timeout_flag_bounds_a_slow_server`; `cli_test.rs` `test_repl_url_honors_the_timeout_flag`
+
+### FR-CLI-040: Response size cap
+WHEN the decompressed body exceeds 10 MiB (10485760 bytes) THE SYSTEM SHALL fail with `response body exceeds 10485760 bytes`; non-UTF-8 bytes are replaced lossily.
+**Priority**: must
+**Source**: `fetch.rs` `FetchConfig::max_size`, `fetch_url` (`limit`, `lossy_utf8`)
+**Verified by**: `acceptance_272.rs` `test_url_body_over_limit_exits_2`
+
+### FR-CLI-041: HTTPS stays on HTTPS
+WHEN the requested URL is `https` THE SYSTEM SHALL refuse every redirect hop to a non-https address (`refused a redirect from https to a non-https address`, exit 2); an `http` URL is not restricted.
+**Priority**: must
+**Source**: `fetch.rs` `agent_config` (`https_only`), `FetchError::InsecureRedirect`
+**Verified by**: `fetch.rs` `test_https_fetch_refuses_a_plaintext_hop`, `test_https_urls_are_requested`
+
+### FR-CLI-042: No URL material in messages or logs
+THE SYSTEM SHALL NOT include the URL, userinfo, path, query or `Location` header in error text, and SHALL log only the host. Transport errors other than I/O, TLS, host-not-found, connection-failed and too-many-redirects are shown as `transport error`; the wrapped error is not exposed as `source`.
+**Priority**: must
+**Source**: `fetch.rs` `FetchError`, `describe`; `fetch_url` (`debug_span!("fetch_url", host)`)
+**Verified by**: `fetch.rs` `test_unlisted_errors_hide_their_message`, `test_listed_transport_errors_are_spelled_out`, `test_tls_errors_are_spelled_out`; `acceptance_272.rs` `test_url_debug_log_names_host_but_not_path_or_query`, `test_url_malformed_redirect_does_not_leak_location_into_stderr`
+
+### Interactive REPL
+
+### FR-CLI-043: Session loop
+WHEN `-i` is given THE SYSTEM SHALL print a banner (`scrape-rs interactive mode`, a command summary, a blank line), then repeatedly print the prompt `> `, read a line from stdin, trim it, skip blank lines, record non-blank lines in the history, and stop on `:quit`/`:q` or end of input. Lines starting with `:` are commands; others are selectors. `-i` takes precedence over `--explain` and all extraction flags.
+**Priority**: must
+**Source**: `repl.rs` `Repl::run` (lines 70-101); `main.rs` `run`, `run_repl`
+**Verified by**: `repl.rs` `test_run_reads_until_quit`, `test_run_stops_at_end_of_input`, `test_history_numbers_the_entered_lines`
+
+### FR-CLI-044: REPL exit status
+WHEN the REPL session ends normally THE SYSTEM SHALL exit 0 regardless of command outcomes; an I/O error on stdin (for example non-UTF-8 input) exits 2; a broken stdout pipe ends the session with 0.
+**Priority**: must
+**Source**: `main.rs` `run_repl`
+**Verified by**: `cli_test.rs` `test_repl_input_that_is_not_utf8_exits_2`, `test_closed_stdout_is_a_quiet_normal_end`
+
+### FR-CLI-045: `:load`
+WHEN `:load <file>` is entered THE SYSTEM SHALL read the file as UTF-8, parse it, replace the current document, and print `Loaded <n> bytes of HTML`; a read error prints `Error loading file: <cause>`; no argument prints `Usage: :load <file>`.
+**Priority**: must
+**Source**: `repl.rs` `cmd_load`, `Repl::load`
+**Verified by**: `repl.rs` `test_commands_without_argument_print_usage`, `test_count_explain_and_their_errors`, `test_reload_replaces_the_document`
+
+### FR-CLI-046: Failed parse keeps the document
+WHEN a loaded document exceeds the parser limits THE SYSTEM SHALL print `Error parsing HTML: <cause>` and keep the previously loaded document.
+**Priority**: must
+**Source**: `repl.rs` `Repl::load`
+**Verified by**: `repl.rs` `test_load_over_max_depth_keeps_the_previous_document`; `cli_test.rs` `test_repl_load_reports_exceeded_max_depth`
+
+### FR-CLI-047: `:url`
+WHEN `:url <url>` is entered THE SYSTEM SHALL fetch under the same limits as `--url` (including `--timeout`) and load the body; failure prints `Error fetching URL: <cause>`; no argument prints `Usage: :url <url>`. Without feature `url` it prints `URL support not available. Compile with --features url`.
+**Priority**: must
+**Source**: `repl.rs` `cmd_url` (both cfg variants), `Repl::with_fetch_config`
+**Verified by**: `repl.rs` `test_url_reports_a_failed_fetch`, `test_url_says_that_support_is_not_built_in` (cfg `not(url)`); `cli_test.rs` `test_repl_url_honors_the_timeout_flag`
+
+### FR-CLI-048: Selector query in the REPL
+WHEN a non-command line is entered with a loaded document THE SYSTEM SHALL list at most the first 10 matches as `[i] <name> <text>` with the text truncated to 60 bytes on a char boundary and suffixed `...`, then `... and N more` for the rest; no match prints `No matches found.`; an invalid selector prints `Error: <cause>`; without a document it prints `No HTML loaded. Use :load or :url first.`
+**Priority**: must
+**Source**: `repl.rs` `execute_selector`, `loaded`, `truncate`
+**Verified by**: `repl.rs` `test_selector_lists_at_most_ten_matches`, `test_truncate`, `test_truncate_edge_cases`, `test_truncate_with_unicode`, `test_run_reads_until_quit`
+
+### FR-CLI-049: `:count`, `:explain`, `:history`
+THE SYSTEM SHALL answer `:count <sel>` with `N matches` (requires a document; `Usage: :count <selector>` without argument), `:explain <sel>` with the explanation (no document needed; `Usage: :explain <selector>`), and `:history` with entries numbered from 1 in the form `{:4}: line` including the `:history` line itself.
+**Priority**: should
+**Source**: `repl.rs` `cmd_count`, `cmd_explain`, `print_history`
+**Verified by**: `repl.rs` `test_count_explain_and_their_errors`, `test_commands_without_argument_print_usage`, `test_history_numbers_the_entered_lines`
+
+### FR-CLI-050: `:tree`
+WHEN `:tree` is entered with a loaded document THE SYSTEM SHALL print elements in pre-order, indented two spaces per depth as `name#id.class1.class2`, at most 100 element lines, then `... N more elements`; traversal uses an explicit stack so depth cannot overflow the call stack.
+**Priority**: should
+**Source**: `repl.rs` `cmd_tree`, `label`, `TREE_LINES`
+**Verified by**: `repl.rs` `test_tree_counts_only_the_elements_past_the_cap`; `acceptance_272.rs` `test_repl_tree_prints_indented_preorder`, `test_repl_tree_is_capped_at_100_lines`
+
+### FR-CLI-051: `:help` and unknown commands
+THE SYSTEM SHALL print the command table for `:help`/`:h`, end the session for `:quit`/`:q`, and answer any other `:`-prefixed word with `Unknown command: <word>. Type :help for available commands.`; the command word is split at the first space.
+**Priority**: must
+**Source**: `repl.rs` `handle_command`, `print_help`
+**Verified by**: `repl.rs` `test_help_lists_the_commands`, `test_run_stops_at_end_of_input`, `test_run_reads_until_quit`
+
+### Build configuration
+
+### FR-CLI-052: Feature `url`
+THE SYSTEM SHALL gate `--url`, `--timeout`, `fetch.rs`, and REPL fetching behind Cargo feature `url` (default on, `ureq` with `rustls`); without it the flags do not exist. The CLI always enables `scrape-core` feature `full`.
+**Priority**: must
+**Source**: `crates/scrape-cli/Cargo.toml`; `main.rs`, `args.rs`, `repl.rs` (`cfg(feature = "url")`)
+**Verified by**: `repl.rs` `test_url_says_that_support_is_not_built_in` (only when built without `url`); default-features builds run everything else
+
+## 4 Non-Functional Requirements
+
+### NFR-PERF-CLI-001: Parallel batch
+Multiple files SHALL be processed with rayon in parallel; thread count controlled by `-j`. Source `batch.rs`. No benchmark in `crates/scrape-cli`; `cli_test.rs` `test_large_document_performance` and `test_very_large_document` are smoke tests only.
+
+### NFR-PERF-CLI-002: Selectors compiled once
+Selector compilation SHALL happen once per run, not per file (`Query` shared by reference across threads). Source `extract.rs`, `main.rs` `run`.
+
+### NFR-SEC-CLI-001: No secret leakage from URLs
+Errors and logs SHALL never contain the URL, query, userinfo or redirect `Location`. Verified by the tests in FR-CLI-042.
+
+### NFR-SEC-CLI-002: No HTTPS downgrade
+An `https` request SHALL NOT follow redirects to plaintext (FR-CLI-041).
+
+### NFR-SEC-CLI-003: Bounded network consumption
+Response size is capped at 10 MiB and wall time at `--timeout` (max 86400 s). Redirect count is the `ureq` default (not set in code).
+
+### NFR-SEC-CLI-004: Comment injection in HTML output
+Filenames and selector names written into `<!-- -->` comments SHALL have `--` neutralized (CHANGELOG 0.1.x "HTML comment escaping"). Verified by code only; no test asserts the rewrite.
+
+### NFR-SEC-CLI-005: PQC status of TLS
+TLS comes from `ureq` with `rustls`. Whether the provider is `aws-lc-rs` with hybrid ML-KEM key exchange is determined by the workspace `ureq`/`rustls` feature set, not asserted in this crate (see Open Questions).
+
+### NFR-USE-CLI-001: Pipe-friendly
+Closed stdout SHALL be a quiet normal end (FR-CLI-031); NUL delimiting is available for `xargs -0`; stdout carries only results, diagnostics go to stderr.
+
+### NFR-USE-CLI-002: Stable exit-code contract
+Exit codes 0/1/2/4 (FR-CLI-032) are part of the public interface and documented in `crates/scrape-cli/README.md`.
+
+### NFR-REL-CLI-001: Partial failure is visible
+A failed input SHALL always raise the exit code to 2 even when other inputs matched (CHANGELOG #333).
+
+### NFR-COM-CLI-001: Output shape consistency
+JSON and HTML capture the same fields for stdin, files, URL, single and named queries (CHANGELOG #321; FR-CLI-014).
+
+### NFR-MNT-CLI-001: Lint policy
+`[lints] workspace = true`: `unsafe_code = deny`, `missing_docs = warn`, clippy pedantic and nursery, `unwrap_used`/`expect_used` warned (tests use `unwrap`). Suppressions use `#[expect(..., reason)]` (`args.rs`, `main.rs`, `repl.rs`).
+
+### NFR-POR-CLI-001: Platforms
+Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use `std::io::pipe`; MSRV is 1.100 (workspace `rust-version`).
+
+## 5 Data Model
+
+| Type | File | Description |
+|------|------|-------------|
+| `Args` | `args.rs` | Parsed flags: `selector: Option<String>`, `files: Vec<PathBuf>`, `selects: Vec<String>`, `output`, `attribute`, `first`, `color`, `pretty`, `null`, `quiet`, `parallel: Option<usize>`, `with_filename`, `no_filename`, `url: Option<String>` and `timeout: u64` (feature `url`), `interactive`, `explain` |
+| `OutputFormat` | `args.rs` | `Text` (default), `Json`, `Html`, `Csv` |
+| `ColorMode` | `args.rs` | `Auto` (default), `Always`, `Never` |
+| `Status` | `main.rs` | `Matched` (0), `NoMatch` (1), `Failed` (2) |
+| `Query` | `extract.rs` | `Single(CompiledSelector)` or `Named(Vec<(String, CompiledSelector)>)` |
+| `Capture` | `extract.rs` | `Text` or `Markup` |
+| `Extractor<'a>` | `extract.rs` | `query`, `attribute: Option<&str>`, `first_only`, `capture` |
+| `Extraction` | `extract.rs` | `text: String`, `attrs: Option<HashMap<String,String>>`, `html: Option<String>`; serialized with `attrs`/`html` skipped when `None` |
+| `Matches` | `extract.rs` | `Single(Vec<Extraction>)` or `Named(HashMap<String, Vec<Extraction>>)` |
+| `FileResult` | `batch.rs` | `filename: String`, `result: anyhow::Result<Matches>` |
+| `Output` (trait) | `output/mod.rs` | `format_single`, `format_named`, default `format` dispatching on `Matches` |
+| `TextOutput`, `JsonOutput`, `HtmlOutput`, `CsvOutput` | `output/*.rs` | Formatters; `PipeWriter<W>` wraps stdout |
+| `FetchConfig` | `fetch.rs` | `timeout` (30 s), `user_agent`, `max_size` (10 MiB) |
+| `FetchError` | `fetch.rs` | `Status(u16)`, `Timeout`, `InvalidUrl`, `InsecureRedirect`, `TooLarge{max}`, `Transport(ureq::Error)` |
+| `Repl` | `repl.rs` | `soup: Option<Soup>`, `history: Vec<String>`, `fetch: FetchConfig` (feature `url`) |
+| `Flow` | `repl.rs` | `Continue`, `Quit` |
+
+## 6 Edge Cases and Error Handling
+
+| Case | Behaviour | Exit | Test |
+|------|-----------|------|------|
+| No selector, no `--select` | `Error: Either <SELECTOR> or --select must be provided` | 4 | `test_missing_selector` |
+| `-o csv` without `-s` | validation error | 4 | `test_csv_requires_named_selectors` |
+| `-s foo` (no `=`) | `Invalid --select format` | 4 | none |
+| `--url` with files | rejected, no stdout | 2 (clap) or 4 (manual check) | `test_url_conflicts_with_files` |
+| `--timeout 86401` / overflow | clap range error | 2 | `test_oversized_timeout_is_rejected` |
+| Invalid selector | `Invalid CSS selector '...'` once | 2 | `test_invalid_selector_with_files_exits_2_and_is_reported_once` |
+| Missing file | `<file>: <io error>` | 2 | `test_nonexistent_file` |
+| Good plus missing file | good output printed, error on stderr | 2 | `test_multi_file_errors_name_the_file_unless_quiet` |
+| Document deeper than 512 | `maximum nesting depth of 512 exceeded` | 2 | `test_exceeding_max_depth_is_reported_for_stdin` |
+| No matches (stdin, text) | empty stdout | 1 | `test_no_matches` |
+| No matches (stdin, JSON) | prints `[]` (formatter always runs on stdin path) | 1 | none |
+| No matches (files, single) | nothing printed for that file | 1 | none |
+| Attribute absent with `-a` | empty string result (counted as a match) | 0 | none |
+| Closed stdout | silent | status of the run | `test_closed_stdout_is_a_quiet_normal_end` |
+| HTTP 4xx/5xx | `HTTP status N` | 2 | `test_url_http_error_status_exits_2` |
+| Body over 10 MiB | `response body exceeds ...` | 2 | `test_url_body_over_limit_exits_2` |
+| Slow server | `request timed out` | 2 | `test_url_timeout_flag_bounds_a_slow_server` |
+| https redirects to http | refused | 2 | `test_https_fetch_refuses_a_plaintext_hop` |
+| Non-UTF-8 REPL stdin | I/O error `stream did not contain valid UTF-8` | 2 | `test_repl_input_that_is_not_utf8_exits_2` |
+| REPL command before load | `No HTML loaded. Use :load or :url first.` | 0 | `test_run_reads_until_quit` |
+| REPL load over depth | error printed, old document kept | 0 | `test_load_over_max_depth_keeps_the_previous_document` |
+| Unicode text | handled as UTF-8 | 0 | `test_selector_with_unicode_content` |
+
+## 7 Success Criteria
+
+- SC-CLI-001: Every documented exit code (0/1/2/4) is reproduced by at least one integration test (met: `test_basic_extraction`, `test_no_matches`, `test_nonexistent_file`, `test_missing_selector`).
+- SC-CLI-002: For `-o json` and `-o html` all input paths (stdin, files, URL) yield the same per-match fields (met by FR-CLI-014 tests).
+- SC-CLI-003: No integration test observes a URL, token or `Location` value in stderr (met, FR-CLI-042).
+- SC-CLI-004: A closed stdout produces empty stderr for text, JSON, HTML, CSV, explain and REPL (met, `test_closed_stdout_is_a_quiet_normal_end`).
+- SC-CLI-005: Every README claim maps to code or is recorded in section 9 (this document).
+
+## 8 Agent Boundaries
+
+**Always**
+- Keep exit codes 0/1/2/4 and the stderr/stdout split.
+- Keep URL material out of error text and logs.
+- Document breaking CLI changes in `CHANGELOG.md`; the CLI is pre-1.0 (0.2.14).
+- Run `mise run fmt:check && mise run lint:clippy && mise run test:rust` before a PR; the `url` feature is default, test both.
+
+**Ask first**
+- Adding or renaming flags, changing default output shape, changing which exit code a condition maps to.
+- Changing the fetch limits (10 MiB, redirect policy) or adding fetch features (headers, proxies).
+- Editing `crates/scrape-cli/README.md` (owned by the tech-writer agent).
+
+**Never**
+- Print URLs, credentials or `Location` values.
+- Follow https to http redirects.
+- Add `unwrap`/`expect`/`unsafe` to non-test code; use `#[allow]` instead of `#[expect(.., reason)]`.
+- Make the CLI depend on a binding crate.
+
+## 9 Open Questions
+
+> [!question] OQ-CLI-001 Text output ignores `-0` for named selectors
+> `output/text.rs` `format_named` uses `writeln!`, so `-0 -s a=p` still ends lines with `\n`, while the flag help says "Use NUL as line delimiter". Severity: low-medium. [NEEDS CLARIFICATION: intended delimiter for named text output.]
+
+> [!question] OQ-CLI-002 Empty single results differ between stdin and files
+> `main.rs` `run_single` always formats (JSON prints `[]`), `run_files` skips empty single results (nothing printed for a file). Batch JSON therefore has fewer lines than files, and one cannot map lines to files because JSON has no filename (FR-CLI-026). Severity: medium for scripting.
+
+> [!question] OQ-CLI-003 Filename is ignored by JSON and by named CSV
+> With several files, `-o json` prints one anonymous document per file; CSV single (unreachable) repeats its header per file. README says "one JSON document per file, one per line" but offers no way to correlate. Severity: medium.
+
+> [!question] OQ-CLI-004 Two exit codes for one condition
+> `--url` plus files: clap's `conflicts_with` exits 2, the manual check in `parse_and_validate` returns an error that `main` maps to 4. README lists "conflicting options" under code 2 only. `test_url_conflicts_with_files` asserts only `.failure()`. Severity: low.
+
+> [!question] OQ-CLI-005 README CSV example shows quoted values
+> README shows `"Product A","$10.00"`; the `csv` crate writes unquoted fields unless needed. Severity: low (docs).
+
+> [!question] OQ-CLI-006 Project rules mention nonexistent flags
+> `.claude/rules/continuous-improvement.md` suggests `--streaming` and `--batch`; neither exists in `args.rs`. `scrape-core` streaming is not reachable from the CLI although `full` enables it. Severity: low (docs).
+
+> [!question] OQ-CLI-007 Duplicate and empty named selectors
+> `--select a=x --select a=y` silently keeps only the last result for `a` (`Matches::Named` is a `HashMap` built by `collect`); `=sel` (empty name) is accepted. Severity: low.
+
+> [!question] OQ-CLI-008 Non-UTF-8 inputs
+> Files and stdin use `read_to_string` and fail on invalid UTF-8, whereas fetched bodies are decoded lossily. Severity: low-medium; no test for file/stdin.
+
+> [!question] OQ-CLI-009 `--timeout 0`
+> The range allows 0; resulting `Duration::ZERO` global deadline behaviour is not tested or documented. [NEEDS CLARIFICATION]
+
+> [!question] OQ-CLI-010 Stdin with no input blocks
+> With no files and no `--url`, the tool reads stdin even from a terminal, without hint. Severity: low.
+
+> [!question] OQ-CLI-011 Validation bypass with `-i` / `--explain`
+> `--explain` with `--select` moves the positional selector into `files` (the shift runs before the early return) so `--explain` then reports "requires a selector". REPL silently ignores any extraction flags and files. Severity: low.
+
+> [!question] OQ-CLI-012 REPL banner is stale
+> The banner lists `:load, :url, :explain, :history, :help, :quit` but omits `:count` and `:tree`, which `:help` and README document partly (README mentions `:tree` only). `repl.rs` line 74.
+
+> [!question] OQ-CLI-013 README performance claims
+> "10-50x faster" and "50-70% memory reduction" in the CLI README have no benchmark in this crate. Severity: low (docs).
+
+> [!question] OQ-CLI-014 Redirect limit and proxy behaviour are implicit
+> `fetch.rs` leaves redirect count and environment proxy detection to `ureq` defaults; not documented or tested (tests strip proxy variables). Related: PQC provider of `rustls` (NFR-SEC-CLI-005) per project policy should be confirmed in the workspace dependency tree.
+
+> [!question] OQ-CLI-015 `-j 0`
+> `-j 0` is passed to rayon (`num_threads(0)` selects the default); not validated or tested.
+
+## 10 See Also
+
+- [[plan]] and [[tasks]]
+- [[../soup-api/spec]] (`Soup`, `SoupConfig`, parser limits), [[../query/spec]] (`CompiledSelector`, `explain`)
+- `crates/scrape-cli/README.md`, `CHANGELOG.md` `[Unreleased]`, `.claude/rules/continuous-improvement.md`

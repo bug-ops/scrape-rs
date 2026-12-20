@@ -1,0 +1,144 @@
+---
+tags: [sdd, plan, cli]
+created: 2026-12-20
+status: reverse-engineered
+related: ["[[spec]]", "[[tasks]]", "[[../product/SRS]]", "[[../soup-api/spec]]", "[[../query/spec]]"]
+---
+
+# CLI implementation plan (scrape-cli)
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A[main.rs main / run] --> B[args.rs Args::parse_and_validate]
+    A --> C{mode}
+    C -->|--interactive| R[repl.rs Repl::run]
+    C -->|--explain| X[run_explain -> scrape_core::query::explain]
+    C -->|extract| E[extract.rs Query + Extractor]
+    E -->|no files| S[run_single: read_input stdin or fetch.rs]
+    E -->|files| F[run_files -> batch.rs process_files rayon]
+    S --> M[Matches]
+    F --> M
+    M --> O[output Output trait: Text Json Html Csv]
+    O --> P[PipeWriter stdout]
+    R --> FE[fetch.rs fetch_url]
+    S --> FE
+    E --> CORE[scrape-core Soup CompiledSelector]
+    R --> CORE
+```
+
+The crate is a thin shell over `scrape-core` (feature `full`); it never depends on a binding crate.
+
+## Key design decisions
+
+| Decision | What the code does | Why (as evidenced) | Where |
+|----------|--------------------|--------------------|-------|
+| Selector compiled before input | `Query::single/named` run before reading stdin or files | an invalid selector fails fast and is reported once, not per file | `main.rs` `run`, `extract.rs` |
+| `Capture` selected by format | `Markup` only for JSON/HTML | avoid computing outer HTML for text/CSV | `extract.rs` |
+| `Status` enum for exit codes | `Matched`/`NoMatch`/`Failed` mapped to 0/1/2 | partial failure must dominate (#333) | `main.rs` |
+| Validation exit code 4 | `parse_and_validate` returns `Err(String)` | distinguish argument errors from runtime errors | `args.rs`, `main.rs` |
+| Positional selector re-interpreted | with `--select`, first positional becomes a file | clap cannot know the role of the first positional | `args.rs` |
+| `Output` trait via `&mut dyn Write` | formatters separate single vs named | one dispatch (`format`) from `Matches` shape | `output/mod.rs` |
+| `PipeWriter` | swallows `BrokenPipe` and drops later writes | `... | head` is not an error | `output/pipe.rs` |
+| Batch via rayon | `par_iter` map to `FileResult`, optional scoped pool | speed, ordered results | `batch.rs` |
+| Fetch hardening | global timeout, 10 MiB cap, https-only redirects, error texts never include URL | prevent token leaks and downgrade | `fetch.rs` |
+| Logging via tracing without `log` bridge | `set_global_default`, no `init()` | `ureq` log records can carry the URL | `main.rs` `init_tracing` |
+| REPL generic over `BufRead`/`Write` | `Repl::run(input, out)` | testable in-process | `repl.rs` |
+| Explicit-stack `:tree` | iterative pre-order with cap | deep documents cannot overflow the stack | `repl.rs` `cmd_tree` |
+
+## Project structure
+
+```
+crates/scrape-cli/
+  Cargo.toml                 bin "scrape"; feature url (default) -> ureq/rustls
+  README.md                  user-facing docs (tech-writer owned)
+  src/main.rs                entry, Status, modes, run_single/run_files, init_tracing
+  src/args.rs                Args, OutputFormat, ColorMode, validation
+  src/extract.rs             Query, Extractor, Extraction, Matches, Capture
+  src/batch.rs               process_files, FileResult
+  src/fetch.rs               FetchConfig, FetchError, fetch_url (feature url)
+  src/repl.rs                Repl, :commands
+  src/output/{mod,text,json,html,csv,pipe}.rs
+  tests/cli_test.rs          end-to-end via assert_cmd
+  tests/acceptance_272.rs    --url, --timeout, -o html, :tree, fetch log hygiene
+```
+
+## API design
+
+CLI surface (see [[spec]] section 3):
+
+```
+scrape [OPTIONS] [SELECTOR] [FILES]...
+  -s NAME=SELECTOR   -o text|json|html|csv   -a ATTR   -1   -c auto|always|never
+  -p   -0   -q   -j N   -H   --no-filename   -u URL   --timeout S   -i   --explain
+```
+
+Exit codes: 0 matched, 1 no match, 2 runtime error (and clap usage errors), 4 validation error.
+Rust-level API is crate-private (binary crate), documented with `//!` and `///`.
+
+## Testing strategy
+
+| Layer | Files | Coverage |
+|-------|-------|----------|
+| Unit | `args.rs` (3), `extract.rs` (9), `batch.rs` (4), `output/*.rs`, `fetch.rs` (8), `repl.rs` (~20) | parsing helpers, formatters, fetch error mapping, REPL commands in-process |
+| Integration | `tests/cli_test.rs` (51 tests) | flags, exit codes, explain, files/stdin, closed stdout, REPL |
+| Acceptance | `tests/acceptance_272.rs` (12 tests) | local TCP server: status, size, timeout, redirect secrecy, `:tree` |
+
+Gaps: `--select` without `=` (exit 4), `-c always`, `-0` with named text, HTML comment `--` rewrite, ordering of batch results, `-j` through the binary, `--timeout 0`, non-UTF-8 files, JSON/empty result behaviour on stdin vs files, `--help` text, `url`-less build in CI.
+
+## Performance
+
+- Parallelism only across files (rayon); one document is parsed single-threaded.
+- Outer HTML and attribute maps are materialized only for JSON/HTML.
+- Output goes through `PipeWriter` over a locked stdout (`io::stdout().lock()`), unbuffered beyond std line buffering; large outputs issue many small writes (not measured).
+- Memory: whole file or body read into a `String`; no streaming path.
+
+## Security
+
+- URL hygiene: no URL in errors (`FetchError`, `describe` allow-list), host-only logging, `source` not exposed.
+- HTTPS downgrade refusal; response cap 10 MiB; global timeout up to 86400 s.
+- HTML comment sanitization for filenames and selector names.
+- Inputs are untrusted HTML: nesting limit via `SoupConfig::default()` (512).
+- Cryptography: TLS through `ureq` + `rustls`; PQC provider status is not asserted by this crate (see [[spec]] OQ-CLI-014); per project policy flag and track.
+- No `unsafe` (workspace `deny`).
+
+## Constitution compliance
+
+| Rule | Status |
+|------|--------|
+| `unsafe_code = deny` | compliant, no unsafe in the crate |
+| No `unwrap`/`expect` in non-test code | compliant (`?`, `Context`, `map_or_default`); tests use `unwrap` |
+| `missing_docs = warn` | module and public item docs present; binary-internal items documented |
+| clippy pedantic + nursery | `#[expect(..., reason)]` used for `struct_excessive_bools`, `unused_variables` (no `url`), `unused_self`/`needless_pass_by_ref_mut` |
+| No `#[allow]` | compliant |
+| CHANGELOG updated for breaking changes | CLI breaking changes listed under `[Unreleased]` (#321, #333) |
+| PQC | not asserted here; see open question |
+
+## Risks
+
+| Risk | Impact | Mitigation / status |
+|------|--------|---------------------|
+| Output inconsistencies (OQ-CLI-001..003) break scripts | medium | specify and test, or fix |
+| Exit code 2 vs 4 inconsistency for `--url` conflicts | low | align or document |
+| Docs claim non-existent flags/perf | low | tech-writer pass |
+| Fetch behaviour depends on `ureq` defaults (redirects, proxy) | low-medium | pin in `FetchConfig` or document |
+| TLS PQC support unknown | policy | verify `cargo tree` provider |
+| CI covers only default features of the CLI crate for `url`-less path | low | add `--no-default-features` job |
+
+## Contracts
+
+| Item | Preconditions | Postconditions | Undefined / unspecified |
+|------|---------------|----------------|-------------------------|
+| `Args::parse_and_validate() -> Result<Args, String>` | process arguments available | on `Ok`, either `interactive`/`explain`, or a selector or `selects` present; every `selects` entry contains `=`; CSV implies non-empty `selects`; `url` and `files` not both set; with `selects`, `selector` is `None` | clap exits the process itself on usage errors; validation is skipped in `-i`/`--explain` |
+| `Args::parse_selects` | entries contain `=` (validated, except in `-i`/`--explain`) | `(name, selector)` split at first `=`; entries without `=` are dropped silently | duplicate names |
+| `Args::show_filename` | none | see FR-CLI-009 | none |
+| `Query::single/named` | selector strings | compiled selectors or error naming selector (and name) | empty name |
+| `Extractor::extract(html)` | `html` is `&str` | `Matches` shape equals query shape; order is document order; `first_only` yields at most 1 per selector | exceeding parser limits returns `ParseError`; no partial result |
+| `Matches::is_empty` | none | true iff no `Extraction` anywhere | none |
+| `batch::process_files(files, extractor, threads)` | extractor shared across threads (`Sync`) | one `FileResult` per input in input order; per-file errors captured, not propagated; `Err` only when the pool cannot be built | `threads = Some(0)` (rayon default) |
+| `Output::format*` | writer open | writes complete records for the given matches; no trailing newline guarantees for HTML named groups beyond delimiter | colour never applied outside text; `-0` only honoured by text single and HTML |
+| `PipeWriter::write/flush` | inner writer | after the first `BrokenPipe` all writes return `Ok(len)` and are discarded; other errors pass through | partial writes before the break |
+| `fetch_url(url, &FetchConfig)` | none | `Ok(body)` for 2xx/3xx final response within limits, body at most `max_size` bytes, lossy UTF-8; otherwise `FetchError` variant whose `Display` excludes the URL | redirect count and proxy use are `ureq` defaults; behaviour for `timeout = 0` |
+| `Repl::new/with_fetch_config/load/run` | `run` gets a `BufRead` and `Write` | `run` returns after `:quit` or input end, flushing output; `load` keeps the old document on parse error and always returns `Ok` unless writing fails | invalid UTF-8 input is an `io::Error` returned to the caller |
+| `main` | none | exit code per [[spec]] FR-CLI-032 | exit codes of signals (SIGPIPE disposition left to Rust runtime default) |
