@@ -99,7 +99,10 @@ fn compile_selector(selector: &str) -> PyResult<PyCompiledSelector> {
 }
 
 /// Python module definition.
-#[pymodule]
+///
+/// `gil_used = false` holds because every exposed class is `Send + Sync`, holds no unsynchronized
+/// shared state, and mutation (`SoupConfig` setters) goes through PyO3's atomic borrow checking.
+#[pymodule(gil_used = false)]
 #[pyo3(name = "_core")]
 fn core_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PySoupConfig>()?;

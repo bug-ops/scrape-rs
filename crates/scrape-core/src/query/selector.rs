@@ -417,7 +417,7 @@ impl Element for ElementWrapper<'_> {
                 match &node.kind {
                     crate::dom::NodeKind::Element { .. } => return false,
                     crate::dom::NodeKind::Text { content } => {
-                        if !content.trim().is_empty() {
+                        if !crate::parser::is_html_whitespace(content) {
                             return false;
                         }
                     }

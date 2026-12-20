@@ -250,7 +250,6 @@ A URL fetch logs the host only, never the full URL.
 
 Performance improvements:
 
-- **SIMD-accelerated parsing** — 2-10x faster class selector matching on large documents
 - **Batch parallelization** — Scales near-linearly with thread count when processing multiple files
 - **Zero-copy serialization** — 50-70% memory reduction in output generation
 
@@ -260,8 +259,13 @@ Performance improvements:
 |------|---------|
 | 0 | Success, matches found |
 | 1 | No matches found |
-| 2 | Runtime error (invalid selector, I/O or fetch error), or conflicting options |
+| 2 | Runtime error: an invalid selector, an input that cannot be read or fetched, or a document nested deeper than 512 elements. Also conflicting options |
 | 4 | Argument validation error |
+
+With several files, one that cannot be read or exceeds the nesting limit makes the exit code 2, even if other files
+matched. The matches from those other files are still printed.
+
+A closed stdout, as in `scrape 'a' page.html | head`, is not an error: it does not change the exit code.
 
 ## Built on Servo and Cloudflare
 

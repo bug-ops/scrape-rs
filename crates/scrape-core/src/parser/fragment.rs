@@ -1,6 +1,6 @@
 //! HTML fragment parsing without wrapping in html/body.
 
-use super::{ParseConfig, ParseError, ParseResult};
+use super::{ParseConfig, ParseError, ParseResult, is_html_whitespace};
 use crate::dom::Document;
 
 /// Parses an HTML fragment as if it appeared inside a `context` element.
@@ -14,7 +14,7 @@ pub fn parse_fragment_impl(
     context: &str,
     config: &ParseConfig,
 ) -> ParseResult<Document> {
-    if html.trim().is_empty() {
+    if is_html_whitespace(html) {
         return Err(ParseError::EmptyInput);
     }
 

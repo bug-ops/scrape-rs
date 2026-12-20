@@ -32,7 +32,7 @@ scrape-core requires Rust 1.100 or later.
 |---------|-------------|---------|
 | `streaming` | Enable the streaming parser, which processes HTML in chunks | No |
 | `parallel` | Enable parallel batch processing with Rayon | No |
-| `simd` | Enable SIMD-accelerated text processing | No |
+| `simd` | Enable the byte-scanning helpers in `scrape_core::simd`; does not speed up parsing or queries | No |
 | `full` | Enable all of the above | No |
 
 ## Python
@@ -51,7 +51,7 @@ uv pip install fast-scrape
 
 ### Requirements
 
-- Python 3.11 or later, including 3.15
+- Python 3.11 or later, including 3.15 and free-threaded 3.15 (`3.15t`)
 - Supported platforms: Linux (x86_64, aarch64), macOS (x86_64, aarch64), Windows (x86_64)
 
 ### Virtual Environment

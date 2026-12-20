@@ -8,7 +8,7 @@ scrape-rs is designed to be **10-50x faster** than popular HTML parsing librarie
 
 ### Key Features
 
-- **Blazing Fast**: Built on html5ever with SIMD-accelerated text processing
+- **Blazing Fast**: Built on html5ever, a spec-compliant parser written in Rust
 - **Cross-Platform**: Identical API for Rust, Python, Node.js, and WASM
 - **Memory Efficient**: Arena-based DOM allocation with minimal overhead
 - **Spec-Compliant**: Full HTML5 parsing with comprehensive CSS selector support

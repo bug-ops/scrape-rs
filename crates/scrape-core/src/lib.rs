@@ -99,10 +99,7 @@ pub use dom::{
 };
 pub use error::{Error, Result, SourcePosition, SourceSpan, SpanContext};
 // Parser types
-pub use parser::{
-    Html5everParser, ParseConfig, ParseError, ParseResult, ParseResultWithWarnings, ParseWarning,
-    Parser, WarningSeverity,
-};
+pub use parser::{Html5everParser, ParseConfig, ParseError, ParseResult, Parser};
 // Query types
 pub use query::{
     CompiledSelector, Filter, OptimizationHint, QueryError, QueryResult, SelectorExplanation,

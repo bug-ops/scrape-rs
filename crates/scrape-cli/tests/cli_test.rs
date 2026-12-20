@@ -1,6 +1,12 @@
 //! CLI integration tests.
 
-use std::{fs, path::PathBuf, time::Duration};
+use std::{
+    fs,
+    io::Write as _,
+    path::PathBuf,
+    process::{self, Output, Stdio},
+    time::Duration,
+};
 
 use assert_cmd::Command;
 use predicates::prelude::*;
@@ -234,7 +240,7 @@ fn test_nonexistent_file() {
         .arg("h1")
         .arg("/nonexistent/file.html")
         .assert()
-        .code(1)
+        .code(2)
         .stderr(predicate::str::contains("nonexistent"));
 }
 
@@ -416,7 +422,7 @@ fn test_multi_file_errors_name_the_file_unless_quiet() {
             .args(&select)
             .args(&files)
             .assert()
-            .success()
+            .code(2)
             .stdout(predicate::str::contains("Good"))
             .stderr(predicate::str::contains("missing.html"));
         scrape()
@@ -424,7 +430,7 @@ fn test_multi_file_errors_name_the_file_unless_quiet() {
             .args(&select)
             .args(&files)
             .assert()
-            .success()
+            .code(2)
             .stdout(predicate::str::contains("Good"))
             .stderr("");
     }
@@ -461,4 +467,122 @@ fn test_oversized_timeout_is_rejected() {
             .code(2)
             .stderr(predicate::str::contains("--timeout"));
     }
+}
+
+// Exit codes, parse limits and closed pipes (#307, #308, #309)
+
+fn write_file(dir: &TempDir, name: &str, html: &str) -> PathBuf {
+    let path = dir.path().join(name);
+    let Ok(()) = fs::write(&path, html) else { panic!("write failed") };
+    path
+}
+
+#[test]
+fn test_invalid_selector_with_files_exits_2_and_is_reported_once() {
+    let dir = TempDir::new().unwrap();
+    let files = [write_file(&dir, "a.html", "<p>a</p>"), write_file(&dir, "b.html", "<p>b</p>")];
+
+    for args in [&["div["][..], &["-s", "x=div["]] {
+        let output = scrape().args(args).args(&files).assert().code(2).stdout("");
+        let stderr = String::from_utf8_lossy(&output.get_output().stderr).into_owned();
+        assert_eq!(stderr.matches("Invalid CSS selector").count(), 1, "{stderr}");
+    }
+}
+
+#[test]
+fn test_quiet_invalid_selector_with_files_exits_2() {
+    let dir = TempDir::new().unwrap();
+    let file = write_file(&dir, "a.html", "<p>a</p>");
+
+    scrape().args(["-q", "div["]).arg(file).assert().code(2).stdout("").stderr("");
+}
+
+#[test]
+fn test_exceeding_max_depth_is_reported_for_stdin() {
+    for args in [&["div"][..], &["-s", "x=div"]] {
+        scrape()
+            .args(args)
+            .write_stdin("<div>".repeat(600))
+            .assert()
+            .code(2)
+            .stdout("")
+            .stderr(predicate::str::contains("maximum nesting depth of 512 exceeded"));
+    }
+}
+
+#[test]
+fn test_exceeding_max_depth_is_reported_per_file() {
+    let dir = TempDir::new().unwrap();
+    let deep = write_file(&dir, "deep.html", &"<div>".repeat(600));
+    let flat = write_file(&dir, "flat.html", "<div>ok</div>");
+
+    scrape()
+        .arg("div")
+        .args([deep, flat])
+        .assert()
+        .code(2)
+        .stdout(predicate::str::contains("ok"))
+        .stderr(predicate::str::contains("deep.html: maximum nesting depth"));
+}
+
+#[test]
+fn test_repl_load_reports_exceeded_max_depth() {
+    let dir = TempDir::new().unwrap();
+    let deep = write_file(&dir, "deep.html", &"<div>".repeat(600));
+
+    scrape()
+        .arg("-i")
+        .write_stdin(format!(":load {}\n:quit\n", deep.display()))
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("maximum nesting depth of 512 exceeded"))
+        .stdout(predicate::str::contains("Loaded").not());
+}
+
+/// Runs `scrape` with a stdout whose reader is already gone.
+fn run_with_closed_stdout(args: &[&str], stdin: &str) -> Output {
+    let Ok((reader, writer)) = std::io::pipe() else { panic!("no pipe") };
+    drop(reader);
+    let child = process::Command::new(env!("CARGO_BIN_EXE_scrape"))
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(writer)
+        .stderr(Stdio::piped())
+        .spawn();
+    let Ok(mut child) = child else { panic!("spawn failed") };
+    if let Some(mut pipe) = child.stdin.take() {
+        // The child may exit without reading all of it.
+        let _ = pipe.write_all(stdin.as_bytes());
+    }
+    let Ok(output) = child.wait_with_output() else { panic!("wait failed") };
+    output
+}
+
+#[test]
+fn test_closed_stdout_is_a_quiet_normal_end() {
+    let html = "<p>text</p>".repeat(10_000);
+    let runs: [(&[&str], &str); 6] = [
+        (&["p"], &html),
+        (&["-o", "json", "p"], &html),
+        (&["-o", "html", "p"], &html),
+        (&["-o", "csv", "-s", "x=p"], &html),
+        (&["--explain", "p"], ""),
+        (&["-i"], ":help\n:quit\n"),
+    ];
+
+    for (args, stdin) in runs {
+        let output = run_with_closed_stdout(args, stdin);
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), "", "{args:?}");
+    }
+}
+
+#[test]
+fn test_repl_input_that_is_not_utf8_exits_2() {
+    scrape()
+        .arg("-i")
+        .write_stdin(&b"\xff\n"[..])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("UTF-8"));
 }

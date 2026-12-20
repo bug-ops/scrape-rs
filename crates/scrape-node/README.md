@@ -148,7 +148,6 @@ Compared to Cheerio (the popular Node.js choice):
 | Memory (100MB) | 165 MB | 1,800 MB | **11x** |
 
 **Highlights:**
-- **SIMD-accelerated class matching** — 2-10x faster on documents with many class selectors
 - **Zero-copy serialization** — 50-70% memory reduction in HTML output
 - **Batch processing** — `parseBatch()` parallelizes across all CPU cores
 - **Query speed dominance** — CSS selectors run in nanoseconds vs microseconds

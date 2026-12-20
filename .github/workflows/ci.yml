@@ -31,6 +31,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
+      core: ${{ steps.filter.outputs.core }}
       python: ${{ steps.filter.outputs.python }}
       node: ${{ steps.filter.outputs.node }}
       wasm: ${{ steps.filter.outputs.wasm }}
@@ -43,7 +44,7 @@ jobs:
         id: filter
         with:
           filters: |
-            rust:
+            core: &core
               - 'crates/scrape-core/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
@@ -51,6 +52,12 @@ jobs:
               - '.cargo/**'
               - 'clippy.toml'
               - 'deny.toml'
+            rust:
+              - *core
+              - 'crates/scrape-cli/**'
+              - 'tests/**'
+              - 'benches/**'
+              - 'fuzz/**'
             python:
               - 'crates/scrape-py/**'
             node:
@@ -71,7 +78,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     needs: [changes]
-    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.ci == 'true'
+    # The binding jobs require this job, so changes to a binding must run it too.
+    if: |
+      needs.changes.outputs.rust == 'true' || needs.changes.outputs.ci == 'true' ||
+      needs.changes.outputs.python == 'true' || needs.changes.outputs.node == 'true' ||
+      needs.changes.outputs.wasm == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,7 +99,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [changes]
-    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.ci == 'true'
+    # The binding jobs require this job, so changes to a binding must run it too.
+    if: |
+      needs.changes.outputs.rust == 'true' || needs.changes.outputs.ci == 'true' ||
+      needs.changes.outputs.python == 'true' || needs.changes.outputs.node == 'true' ||
+      needs.changes.outputs.wasm == 'true'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -242,7 +257,7 @@ jobs:
       always() &&
       needs.fmt.result == 'success' &&
       needs.clippy.result == 'success' &&
-      (needs.changes.outputs.python == 'true' || needs.changes.outputs.rust == 'true' || needs.changes.outputs.ci == 'true')
+      (needs.changes.outputs.python == 'true' || needs.changes.outputs.core == 'true' || needs.changes.outputs.ci == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -253,6 +268,7 @@ jobs:
           - { os: ubuntu-latest, python-version: "3.13", mise-env: py313 }
           - { os: ubuntu-latest, python-version: "3.14", mise-env: py314 }
           - { os: ubuntu-latest, python-version: "3.15", mise-env: py315 }
+          - { os: ubuntu-latest, python-version: "3.15t", mise-env: py315t }
           - { os: macos-latest, python-version: "3.12", mise-env: "" }
           - { os: windows-latest, python-version: "3.12", mise-env: "" }
     env:
@@ -267,9 +283,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: python-${{ matrix.os }}-${{ matrix.python-version }}
+      # mise does not provide the free-threaded build; uv picks it up from PATH.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: matrix.python-version == '3.15t'
+        with:
+          python-version: '3.15t'
       - uses: ./.github/actions/setup-mise
         with:
-          install_args: python uv
+          install_args: ${{ matrix.python-version == '3.15t' && 'uv' || 'python uv' }}
       - name: Lint
         run: mise run py:lint
       - name: Build and test
@@ -284,7 +305,7 @@ jobs:
       always() &&
       needs.fmt.result == 'success' &&
       needs.clippy.result == 'success' &&
-      (needs.changes.outputs.node == 'true' || needs.changes.outputs.rust == 'true' || needs.changes.outputs.ci == 'true')
+      (needs.changes.outputs.node == 'true' || needs.changes.outputs.core == 'true' || needs.changes.outputs.ci == 'true')
     strategy:
       fail-fast: false
       matrix:
@@ -327,7 +348,7 @@ jobs:
       always() &&
       needs.fmt.result == 'success' &&
       needs.clippy.result == 'success' &&
-      (needs.changes.outputs.wasm == 'true' || needs.changes.outputs.rust == 'true' || needs.changes.outputs.ci == 'true')
+      (needs.changes.outputs.wasm == 'true' || needs.changes.outputs.core == 'true' || needs.changes.outputs.ci == 'true')
     strategy:
       fail-fast: false
       matrix:

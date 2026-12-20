@@ -17,11 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Class attributes are split on ASCII whitespace only (#321)
 - Python, Node.js and WASM constructors and batch parsing raise on parse errors; Node.js and WASM `textNodes` returns descendants and `childrenByName` ignores ASCII case (#321)
 - CLI `-o json` emits objects with `text`, `attrs` and `html` instead of strings for named selectors and for file inputs; `--url` cannot be combined with input files, and with `--select` every positional argument is a file (#321)
+- `ParseWarning`, `ParseResultWithWarnings` and `WarningSeverity` are removed (#333)
+- `Error::InvalidSelector` and `Error::invalid_selector` are replaced by `Error::Query`, converted from `QueryError` (#333)
+- CLI exits with 2 when any input file cannot be read or queried, even if other files matched (#333)
 
 ### Added
 
 - Python `abi3` wheels and Python 3.15 support (#321)
 - Non-blocking semver check on pull requests (#321)
+- Free-threaded Python 3.15t (`abi3t`) wheels (#333)
 
 ### Fixed
 
@@ -35,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A comment before `<html>` with `include_comments` no longer becomes the document root (#321)
 - Type stubs, package names and documentation match the published packages (#321)
 - The never-published `linux-arm64-musl` Node.js package is no longer listed (#321)
+- Parser keeps non-breaking spaces, spaces next to character references and line breaks inside text (#333)
+- Fragment roots have no hidden parent; trailing comments are kept with `include_comments` (#333)
+- CLI reports `max_depth` overflow and no longer fails on a closed stdout pipe (#333)
+- Release stops when an npm platform package is missing or fails to publish (#333)
+- CI runs checks for CLI, test, bench, fuzz and binding-only changes (#333)
+- READMEs no longer claim SIMD speedups; `SECURITY.md` lists the supported version (#333)
 
 ### Changed
 

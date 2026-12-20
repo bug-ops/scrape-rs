@@ -137,7 +137,7 @@ function extractLinks(soup: Soup): string[] {
 
 ## Performance
 
-Native-speed parsing in browsers with SIMD acceleration:
+Native-speed parsing in browsers:
 
 <details open>
 <summary><strong>Browser performance vs native DOMParser</strong></summary>
@@ -152,7 +152,6 @@ Native-speed parsing in browsers with SIMD acceleration:
 **Key advantages:**
 - Compiled Rust guarantees memory safety
 - CSS selectors run in nanoseconds
-- Automatic SIMD acceleration on modern browsers
 - 50-70% memory reduction via zero-copy serialization
 
 </details>
@@ -167,16 +166,16 @@ Optimized package under 500 KB:
 | Minified | ~400 KB |
 
 > [!TIP]
-> SIMD enabled automatically on Chrome 91+, Firefox 89+, Safari 16.4+. Zero-copy serialization provides 50-70% memory savings in HTML extraction.
+> The published package is built without WASM SIMD, so `hasSimdSupport()` returns `false`. Zero-copy serialization provides 50-70% memory savings in HTML extraction.
 
 ## Browser support
 
-| Browser | Version | SIMD |
-|---------|---------|------|
-| Chrome | 80+ | 91+ |
-| Firefox | 75+ | 89+ |
-| Safari | 13+ | 16.4+ |
-| Edge | 80+ | 91+ |
+| Browser | Version |
+|---------|---------|
+| Chrome | 80+ |
+| Firefox | 75+ |
+| Safari | 13+ |
+| Edge | 80+ |
 
 ## Built on Servo and Cloudflare
 

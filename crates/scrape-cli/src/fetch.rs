@@ -166,4 +166,56 @@ mod tests {
         let error = FetchError::from(ureq::Error::ConnectProxyFailed("u:secret@h".into()));
         assert_eq!(error.to_string(), "request failed: transport error");
     }
+
+    #[test]
+    fn test_listed_transport_errors_are_spelled_out() {
+        for (error, detail) in [
+            (ureq::Error::Io(std::io::Error::other("reset by peer")), "reset by peer"),
+            (ureq::Error::ConnectionFailed, "connection failed"),
+            (ureq::Error::TooManyRedirects, "too many redirects"),
+        ] {
+            assert_eq!(FetchError::from(error).to_string(), format!("request failed: {detail}"));
+        }
+    }
+
+    #[test]
+    fn test_tls_errors_are_spelled_out() {
+        use std::{
+            io::{self, Read, Write},
+            net::{Shutdown, TcpListener},
+        };
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("https://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut hello = [0_u8; 4096];
+            let _ = stream.read(&mut hello).unwrap();
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").unwrap();
+            // Closing with unread bytes would reset the connection before the client reads.
+            stream.shutdown(Shutdown::Write).unwrap();
+            let _ = io::copy(&mut stream, &mut io::sink());
+        });
+
+        // No proxy: one taken from the environment would leave the server waiting in `accept`.
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .timeout_global(Some(Duration::from_secs(10)))
+            .build()
+            .into();
+        let error = FetchError::from(agent.get(&url).call().unwrap_err()).to_string();
+        drop(agent);
+        server.join().unwrap();
+
+        assert!(error.contains("corrupt message"), "{error}");
+    }
+
+    #[test]
+    fn test_https_urls_are_requested() {
+        let config = FetchConfig { timeout: Duration::from_secs(1), ..FetchConfig::default() };
+
+        let error = fetch_url("https://127.0.0.1:9", &config).unwrap_err();
+
+        assert!(!matches!(error, FetchError::InvalidUrl), "{error:?}");
+    }
 }
