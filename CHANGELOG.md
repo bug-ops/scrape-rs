@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- User documentation moved from `docs/` to `book/` and rewritten as a progressive mdBook; the docs workflow validates links and Rust samples and publishes `book/build` (#343)
+
 ### Fixed
 
 - Release workflow no longer fails the `linux-aarch64` Python wheel build on a cross-linker warning (#340)

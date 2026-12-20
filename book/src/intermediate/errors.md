@@ -1,0 +1,148 @@
+# Error Handling
+
+scrape-rs reports problems in a few well-defined ways. After this chapter you can tell which failures to expect, how each language surfaces them, and how to write code that recovers where recovery makes sense.
+
+## Prerequisites
+
+- [Core Concepts](../getting-started/concepts.md), in particular "nothing found is not an error".
+
+## What can go wrong
+
+Only four things fail:
+
+| Failure | When |
+|---------|------|
+| Invalid selector | The selector text is not valid or uses an unsupported feature |
+| Parse error | The document exceeds `max_depth`, or is malformed under `strict_mode` |
+| I/O error | A file cannot be read (`from_file` / `fromFile`) |
+| Batch element error | One document of a batch fails to parse |
+
+Everything else, including an empty document, a missing element, and a missing attribute, returns a normal "nothing" value.
+
+## How each language reports them
+
+| Failure | Rust | Python | Node.js | WebAssembly |
+|---------|------|--------|---------|-------------|
+| Invalid selector | `Err(QueryError::InvalidSelector)` | `ValueError` | `Error`, code `InvalidArg` | `Error` |
+| Parse error | `Err(ParseError)` | `ValueError` | `Error`, code `InvalidArg` | `Error` |
+| I/O error | `Err(Error::Io)` | `ValueError` | `Error`, code `GenericFailure` | not applicable |
+| Batch element error | `Err` in that element's slot | `ValueError` naming the index | `Error` naming the index | `Error` naming the index |
+| Missing attribute via `tag["x"]` | not applicable | `KeyError` | not applicable | not applicable |
+
+Rust has three error types, each specific to the call that returns it:
+
+| Type | Returned by |
+|------|-------------|
+| `QueryError` | `find`, `find_all`, `select`, `select_text`, `select_attr`, `closest`, `CompiledSelector::compile` |
+| `ParseError` | `Soup::parse_with_config`, `Soup::parse_fragment_with_config` |
+| `Error` | `Soup::from_file` and streaming; wraps `ParseError`, `QueryError`, and `std::io::Error` |
+
+`QueryError` and `ParseError` convert into `Error` with `?`, so a function that returns `Result<_, scrape_core::Error>` (or `Box<dyn std::error::Error>`) can use `?` on all of them. All three enums are `#[non_exhaustive]`: add a wildcard arm when you `match` on them.
+
+## Invalid selectors
+
+An invalid selector is almost always a programming mistake, so the usual response is to fix it, not to recover:
+
+**Rust**
+
+```rust
+use scrape_core::{QueryError, Soup};
+
+let soup = Soup::parse("<div>x</div>");
+
+match soup.find("div[") {
+    Err(QueryError::InvalidSelector { message, .. }) => println!("bad selector: {message}"),
+    Err(other) => println!("other query error: {other}"),
+    Ok(found) => println!("found: {}", found.is_some()),
+}
+```
+
+**Python**
+
+```python
+try:
+    soup.find("div[")
+except ValueError as error:
+    print(error)  # Invalid CSS selector: invalid selector at line 0, column 5
+```
+
+**Node.js**
+
+```javascript
+try {
+  soup.find('div[');
+} catch (error) {
+  console.log(error.code, error.message); // InvalidArg Invalid CSS selector: ...
+}
+```
+
+Treat the message text as a hint for people, not as data. The wording differs between languages (Rust and WebAssembly say `invalid selector: ...`, Python and Node.js prefix `Invalid CSS selector: ...`), and the "line 0, column N" position inside it is only approximate: `line()`, `column()`, and `span()` on `QueryError` return `None` for errors from the parser.
+
+When the selector comes from a user or a config file, validate it once at the boundary by compiling it. See [Compiled Selectors](compiled-selectors.md):
+
+```rust
+use scrape_core::CompiledSelector;
+
+fn parse_user_selector(text: &str) -> Result<CompiledSelector, String> {
+    CompiledSelector::compile(text).map_err(|e| format!("rejected selector {text:?}: {e}"))
+}
+
+assert!(parse_user_selector("a[href]").is_ok());
+assert!(parse_user_selector("a:has(img)").is_err());
+```
+
+## Parse errors
+
+Parse errors only occur when you opt into limits or strict mode, or when nesting exceeds the default depth of 512. In Rust, `Soup::parse` hides them (it returns an empty document), so use `parse_with_config` whenever you need to know:
+
+```rust
+use scrape_core::{ParseError, Soup, SoupConfig};
+
+fn load(html: &str) -> Result<Soup, ParseError> {
+    Soup::parse_with_config(html, SoupConfig::default())
+}
+
+match load(&"<div>".repeat(600)) {
+    Ok(_) => unreachable!("600 levels exceed the default limit of 512"),
+    Err(ParseError::MaxDepthExceeded { max_depth, .. }) => assert_eq!(max_depth, 512),
+    Err(other) => panic!("unexpected: {other}"),
+}
+```
+
+In Python, Node.js, and WebAssembly the constructor always uses the checking path, so a document nested deeper than the limit raises even without a custom configuration.
+
+## Files
+
+`Soup::from_file` returns `Error::Io` when the file is missing, unreadable, or not valid UTF-8:
+
+```rust
+use scrape_core::{Error, Soup};
+
+let result = Soup::from_file(std::path::Path::new("/definitely/not/here.html"));
+assert!(matches!(result, Err(Error::Io(_))));
+```
+
+In Python the same failure is a `ValueError` with the text `Failed to read file: ...` (not `OSError`), and `from_file` accepts only `str` paths.
+
+## Batches
+
+Batch parsing reports the position of the first failing document, so you can find it in your input list:
+
+```python
+from scrape_rs import parse_batch
+
+try:
+    parse_batch(["<p>ok</p>", "<div>" * 600])
+except ValueError as error:
+    print(error)  # document 1: maximum nesting depth of 512 exceeded
+```
+
+Rust's `parse_batch_with_config` instead returns one `Result` per document, so one bad page does not hide the others. See [Batch and Parallel Parsing](../advanced/batch.md).
+
+## Command-line exit codes
+
+The `scrape` tool maps these failures to exit codes: `0` matches found, `1` no matches, `2` runtime error (invalid selector, unreadable file or URL, document nested too deeply), `4` invalid arguments. See [CLI Options and Exit Codes](../reference/cli-options.md).
+
+## What's Next
+
+One more input type remains: markup that is only a piece of a page. [HTML Fragments](fragments.md) shows how to parse snippets without the `<html><body>` wrapper.

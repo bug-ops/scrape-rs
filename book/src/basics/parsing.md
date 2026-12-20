@@ -1,0 +1,148 @@
+# Parsing HTML
+
+Every workflow starts by turning HTML text into a `Soup`. This chapter shows each way to do that, what the parser does with broken or empty input, and how to look at the result.
+
+## Prerequisites
+
+- scrape-rs [installed](../getting-started/installation.md).
+- The vocabulary from [Core Concepts](../getting-started/concepts.md).
+
+## Parse a string
+
+**Rust**
+
+```rust
+use scrape_core::Soup;
+
+let soup = Soup::parse("<html><body><h1>Hello</h1></body></html>");
+assert_eq!(soup.find("h1")?.expect("an h1").text(), "Hello");
+# Ok::<(), scrape_core::Error>(())
+```
+
+**Python**
+
+```python
+from scrape_rs import Soup
+
+soup = Soup("<html><body><h1>Hello</h1></body></html>")
+print(soup.find("h1").text)  # Hello
+```
+
+**Node.js**
+
+```javascript
+import { Soup } from '@fast-scrape/node';
+
+const soup = new Soup('<html><body><h1>Hello</h1></body></html>');
+console.log(soup.find('h1').text); // Hello
+```
+
+**WebAssembly**
+
+```javascript
+import init, { Soup } from '@fast-scrape/wasm';
+
+await init();
+const soup = new Soup('<html><body><h1>Hello</h1></body></html>');
+console.log(soup.find('h1').text); // Hello
+```
+
+The input is a string (`&str` in Rust), so it must already be valid UTF-8. If you download bytes, decode them before parsing.
+
+## Parse a file
+
+Rust, Python, and Node.js can read a file for you. WebAssembly has no file system; fetch the text yourself and pass it to `new Soup(...)`.
+
+**Rust**
+
+```rust
+use scrape_core::Soup;
+
+let path = std::env::temp_dir().join("scrape-rs-book-page.html");
+std::fs::write(&path, "<title>Saved</title><p>Body</p>")?;
+
+let soup = Soup::from_file(&path)?;
+assert_eq!(soup.title().as_deref(), Some("Saved"));
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+**Python**
+
+```python
+soup = Soup.from_file("page.html")  # a str path; pathlib.Path is not accepted
+```
+
+**Node.js**
+
+```javascript
+const soup = Soup.fromFile('page.html');
+```
+
+A missing or unreadable file is an error: `scrape_core::Error::Io` in Rust, `ValueError` in Python, and an `Error` with code `GenericFailure` in Node.js. A file that is not valid UTF-8 fails the same way.
+
+## The parser repairs broken HTML
+
+scrape-rs follows the HTML5 parsing algorithm, so input that a browser would accept is accepted here. Unclosed tags are closed, missing structure is added, and stray end tags are ignored:
+
+```rust
+use scrape_core::Soup;
+
+let soup = Soup::parse("<p>one<p>two<div>three");
+assert_eq!(
+    soup.to_html(),
+    "<html><head></head><body><p>one</p><p>two</p><div>three</div></body></html>"
+);
+# Ok::<(), scrape_core::Error>(())
+```
+
+`to_html()` (`toHtml()` in JavaScript) serializes the repaired tree. It is the quickest way to see what the parser understood when a selector does not match what you expect.
+
+> **Note.** Attribute order in serialized HTML is not specified: attributes are stored in a hash map. Do not compare serialized output byte for byte when an element has more than one attribute. Text inside `<script>` and `<style>` is HTML-escaped when serialized (for example `<` becomes `&lt;`), so `to_html()` output is not safe to run as a script.
+
+## Empty input
+
+Empty or whitespace-only input is not an error. It gives you an empty document with no root:
+
+```rust
+use scrape_core::Soup;
+
+let soup = Soup::parse("   \n");
+assert!(soup.root().is_none());
+assert!(soup.find("p")?.is_none());
+assert_eq!(soup.to_html(), "");
+# Ok::<(), scrape_core::Error>(())
+```
+
+Python does the same: `Soup("").root` is `None` and `find` returns `None`.
+
+## When parsing can fail
+
+By default parsing is forgiving and fails in exactly one situation: the document nests deeper than 512 levels. The behavior differs by language:
+
+| Language | Deeply nested input |
+|----------|---------------------|
+| Rust `Soup::parse` | Returns an **empty** document, silently |
+| Rust `Soup::parse_with_config` | Returns `Err(ParseError::MaxDepthExceeded { .. })` |
+| Python, Node.js, WebAssembly | Constructor throws (`ValueError` in Python, `Error` in JavaScript) |
+
+Rust's infallible `Soup::parse` hides this case, so use `parse_with_config` when you handle untrusted input and need to tell "empty page" from "rejected page". [Configuration](../intermediate/configuration.md) shows how, together with strict mode.
+
+## Check the result
+
+A few cheap calls tell you what you got:
+
+```rust
+use scrape_core::Soup;
+
+let soup = Soup::parse("<html><head><title>Docs</title></head><body><p>Hi</p></body></html>");
+
+assert_eq!(soup.title().as_deref(), Some("Docs"));
+assert_eq!(soup.root().and_then(|r| r.name().map(str::to_owned)).as_deref(), Some("html"));
+assert!(soup.text().contains("Hi"));
+```
+
+`title` is the text of the first `<title>` element, exactly as written (not trimmed). `root` is the top element, usually `html`. `text` is every text node concatenated.
+
+## What's Next
+
+You can parse input. [Selecting Elements](selecting.md) shows how to find the parts you care about.
