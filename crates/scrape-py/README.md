@@ -29,7 +29,8 @@ pipenv install fast-scrape
 </details>
 
 > [!IMPORTANT]
-> Requires Python 3.11 or later, including 3.15. Wheels use the stable ABI (`abi3`).
+> Requires Python 3.11 or later, including 3.15. Wheels use the stable ABI: `abi3` for the standard build, and
+> `abi3t` for free-threaded CPython 3.15 and later (`3.15t`). No wheels are published for `3.13t` or `3.14t`.
 
 ## Quick start
 
@@ -176,7 +177,6 @@ Massive performance improvements across all operations:
 </details>
 
 **Architecture optimizations:**
-- **SIMD-accelerated class matching** — 2-10x faster selector execution
 - **Zero-copy serialization** — 50-70% memory reduction in HTML output
 - **Batch processing** — Parallel parsing uses all CPU cores automatically
 

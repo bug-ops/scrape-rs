@@ -1,0 +1,3 @@
+# CI matrix leg: MISE_ENV=py315t. The interpreter comes from actions/setup-python or uv.
+[env]
+UV_PYTHON = "3.15t"

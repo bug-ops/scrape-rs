@@ -76,13 +76,13 @@ scrape-core = { version = "0.2", features = ["simd", "parallel"] }
 
 | Feature | Description | Default |
 |---------|-------------|---------|
-| `simd` | SIMD-accelerated byte scanning (SSE4.2, AVX2, NEON, WASM SIMD128) | No |
+| `simd` | Byte-scanning helpers in `scrape_core::simd`, built on `memchr`; does not speed up parsing or queries | No |
 | `parallel` | Parallel batch processing via Rayon | No |
 | `streaming` | Streaming parser via lol_html, processes HTML in chunks without building a DOM | No |
 | `full` | Enable all features | No |
 
 > [!TIP]
-> Start with default features for fastest compile times. Add `simd` for production workloads.
+> Start with default features for fastest compile times. Add `parallel` or `streaming` when you need them.
 
 ## Performance
 
@@ -97,7 +97,6 @@ Performance improvements across all metrics:
 | **Memory (100MB doc)** | 145 MB | 14-22x smaller |
 
 **Architecture optimizations:**
-- **SIMD-accelerated class selector matching** — 2-10x faster on large documents
 - **Selector fast-paths** — Direct optimization for tag-only, class-only, ID-only patterns
 - **Arena-based DOM allocation** — Cache-friendly, zero per-node heap allocations
 - **50-70% memory reduction** — Zero-copy serialization via Cow<str>
@@ -123,7 +122,7 @@ scrape-core/
 ├── dom/       # Arena-based DOM representation
 ├── parser/    # html5ever integration
 ├── query/     # CSS selector engine
-├── simd/      # Platform-specific SIMD acceleration
+├── simd/      # Byte-scanning and class-matching helpers
 └── parallel/  # Rayon-based parallelization
 ```
 

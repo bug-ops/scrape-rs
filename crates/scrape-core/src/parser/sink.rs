@@ -16,7 +16,7 @@ use html5ever::{
     tendril::StrTendril,
 };
 
-use super::{ParseConfig, ParseError, ParseResult};
+use super::{ParseConfig, ParseError, ParseResult, is_html_whitespace};
 use crate::dom::{Building, DocumentImpl, NodeId, NodeKind};
 
 // ── Handle ───────────────────────────────────────────────────────────────────
@@ -55,6 +55,13 @@ impl SinkHandle {
     }
 }
 
+/// Place in the tree where a run of character data lands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TextSlot {
+    LastChildOf(NodeId),
+    Before(NodeId),
+}
+
 // ── Inner mutable state ───────────────────────────────────────────────────────
 
 struct SinkInner {
@@ -62,6 +69,12 @@ struct SinkInner {
     config: ParseConfig,
     /// Depth of each `NodeId`, used for max-depth enforcement.
     depth_map: HashMap<NodeId, usize>,
+    /// Whitespace held back until more text shows whether it belongs to a longer run; html5ever
+    /// splits one run into chunks at line breaks and character references.
+    pending_blank: Option<(TextSlot, StrTendril)>,
+    /// Held runs that a table took the place of: foster-parented text lands before the table and
+    /// continues them.
+    blank_before_table: HashMap<NodeId, StrTendril>,
     /// Comments seen before the root element, which adopts them.
     leading_comments: Vec<NodeId>,
     /// Set to `true` when max depth was exceeded during parsing.
@@ -78,6 +91,8 @@ impl SinkInner {
             document: DocumentImpl::<Building>::with_capacity(capacity),
             config,
             depth_map: HashMap::new(),
+            pending_blank: None,
+            blank_before_table: HashMap::new(),
             leading_comments: Vec::new(),
             depth_exceeded: false,
             first_error: None,
@@ -107,8 +122,96 @@ impl SinkInner {
         }
     }
 
+    /// Adds character data to `slot`, merging it into a text node already there.
+    ///
+    /// Only `text` is scanned, so a run of many chunks stays linear: a held run is blank already.
+    fn add_text(&mut self, slot: TextSlot, text: &StrTendril) {
+        let held = self
+            .pending_blank
+            .take_if(|(pending, _)| *pending == slot)
+            .map(|(_, blank)| blank)
+            .or_else(|| match slot {
+                TextSlot::Before(sibling) => self.blank_before_table.remove(&sibling),
+                TextSlot::LastChildOf(_) => None,
+            });
+        if !self.config.preserve_whitespace && is_html_whitespace(text) {
+            if held.is_some() || !self.merge_text(slot, text) {
+                let mut run = held.unwrap_or_default();
+                run.push_tendril(text);
+                self.pending_blank = Some((slot, run));
+            }
+            return;
+        }
+
+        let content = held.map_or_else(
+            || text.clone(),
+            |mut run| {
+                run.push_tendril(text);
+                run
+            },
+        );
+        if self.merge_text(slot, &content) {
+            return;
+        }
+        let node_id = self.document.create_text(&*content);
+        match slot {
+            TextSlot::LastChildOf(parent) => {
+                self.attach(&SinkHandle::Node(parent), &SinkHandle::Node(node_id));
+            }
+            TextSlot::Before(sibling) => self.insert_before(sibling, node_id),
+        }
+    }
+
+    /// Appends `text` to the text node already at `slot`, if there is one.
+    fn merge_text(&mut self, slot: TextSlot, text: &str) -> bool {
+        match slot {
+            TextSlot::LastChildOf(parent) => {
+                self.document.try_append_text_to_last_child(parent, text)
+            }
+            TextSlot::Before(sibling) => self
+                .document
+                .get(sibling)
+                .and_then(|n| n.prev_sibling)
+                .is_some_and(|prev| self.document.try_append_text_to_node(prev, text)),
+        }
+    }
+
+    /// Ends the run at a comment left out of the tree, so that text parses the same as when the
+    /// comment is kept: blank text after it is not merged into the text before it.
+    fn skip_comment(&mut self, slot: TextSlot) {
+        self.pending_blank = Some((slot, StrTendril::new()));
+    }
+
+    /// Drops held whitespace once a node takes its place, which ends the text run.
+    fn end_text_run(&mut self, slot: TextSlot) {
+        if self.pending_blank.as_ref().is_some_and(|(pending, _)| *pending == slot) {
+            self.pending_blank = None;
+        }
+        if let TextSlot::Before(sibling) = slot
+            && !self.blank_before_table.is_empty()
+        {
+            self.blank_before_table.remove(&sibling);
+        }
+    }
+
+    /// Ends the run of `parent` at its new `child`, setting a run aside when the child is a table.
+    fn end_text_run_at_child(&mut self, parent: NodeId, child: NodeId) {
+        let slot = TextSlot::LastChildOf(parent);
+        if self.pending_blank.as_ref().is_none_or(|(pending, _)| *pending != slot) {
+            return;
+        }
+        let is_table =
+            self.document.get(child).is_some_and(|node| node.kind.tag_name() == Some("table"));
+        if let Some((_, run)) = self.pending_blank.take()
+            && is_table
+        {
+            self.blank_before_table.insert(child, run);
+        }
+    }
+
     /// Inserts `node` before `sibling`, applying the depth limit to the inserted subtree.
     fn insert_before(&mut self, sibling: NodeId, node: NodeId) {
+        self.end_text_run(TextSlot::Before(sibling));
         self.document.insert_before(sibling, node);
         let parent_depth = self
             .document
@@ -120,7 +223,12 @@ impl SinkInner {
 
     /// Appends a child to `parent`, unless that would exceed the maximum depth.
     fn attach(&mut self, parent: &SinkHandle, child: &SinkHandle) {
-        let Some(child_id) = child.node_id() else { return };
+        let Some(child_id) = child.node_id() else {
+            if let SinkHandle::Node(id) | SinkHandle::Template(_, id) = parent {
+                self.skip_comment(TextSlot::LastChildOf(*id));
+            }
+            return;
+        };
         let parent_depth = match parent {
             SinkHandle::Document => 0,
             SinkHandle::Node(id) | SinkHandle::Template(_, id) => {
@@ -128,6 +236,10 @@ impl SinkInner {
             }
             SinkHandle::Phantom => return,
         };
+
+        if let SinkHandle::Node(id) | SinkHandle::Template(_, id) = parent {
+            self.end_text_run_at_child(*id, child_id);
+        }
 
         let child_depth = parent_depth + 1;
         if child_depth > self.config.max_depth {
@@ -145,12 +257,10 @@ impl SinkInner {
         }
 
         match parent {
-            SinkHandle::Document => {
-                // TODO(#316): comments after the root element are dropped.
-                if self.document.root().is_none() {
-                    self.adopt_document_child(child_id);
-                }
-            }
+            SinkHandle::Document => match self.document.root() {
+                None => self.adopt_document_child(child_id),
+                Some(root) => self.document.append_child(root, child_id),
+            },
             SinkHandle::Node(parent_id) => {
                 self.document.append_child(*parent_id, child_id);
             }
@@ -334,15 +444,8 @@ impl TreeSink for DocBuilderSink {
         let mut inner = self.inner.borrow_mut();
         match child {
             NodeOrText::AppendText(text) => {
-                if !inner.config.preserve_whitespace && text.trim().is_empty() {
-                    return;
-                }
-                let merged = parent
-                    .node_id()
-                    .is_some_and(|id| inner.document.try_append_text_to_last_child(id, &text));
-                if !merged {
-                    let node_id = inner.document.create_text(text.to_string());
-                    inner.attach(parent, &SinkHandle::Node(node_id));
+                if let Some(id) = parent.template_contents_id().or_else(|| parent.node_id()) {
+                    inner.add_text(TextSlot::LastChildOf(id), &text);
                 }
             }
             NodeOrText::AppendNode(handle) => {
@@ -356,21 +459,12 @@ impl TreeSink for DocBuilderSink {
         let Some(sibling_id) = sibling.node_id() else { return };
 
         match new_node {
-            NodeOrText::AppendText(text) => {
-                if !inner.config.preserve_whitespace && text.trim().is_empty() {
-                    return;
-                }
-                // Coalesce with prev_sibling if it is itself a text node (not its last child).
-                let prev = inner.document.get(sibling_id).and_then(|n| n.prev_sibling);
-                let merged = prev
-                    .is_some_and(|prev_id| inner.document.try_append_text_to_node(prev_id, &text));
-                if !merged {
-                    let node_id = inner.document.create_text(text.to_string());
-                    inner.insert_before(sibling_id, node_id);
-                }
-            }
+            NodeOrText::AppendText(text) => inner.add_text(TextSlot::Before(sibling_id), &text),
             NodeOrText::AppendNode(handle) => {
-                let Some(node_id) = handle.node_id() else { return };
+                let Some(node_id) = handle.node_id() else {
+                    inner.skip_comment(TextSlot::Before(sibling_id));
+                    return;
+                };
                 if inner.document.get(node_id).and_then(|n| n.parent).is_some() {
                     inner.document.remove_from_parent(node_id);
                 }
@@ -528,18 +622,20 @@ fn finish_fragment(sink: DocBuilderSink) -> ParseResult<crate::dom::Document> {
             doc.get(id).is_some_and(|node| match &node.kind {
                 NodeKind::Comment { .. } => config.include_comments,
                 NodeKind::Text { content } => {
-                    config.preserve_whitespace || !content.trim().is_empty()
+                    config.preserve_whitespace || !is_html_whitespace(content)
                 }
                 NodeKind::Element { .. } => true,
             })
         })
         .collect();
 
-    match real_children.as_slice() {
+    let new_root = match real_children.as_slice() {
         [] => return Ok(crate::dom::Document::default()),
-        [only] => doc.set_root(*only),
-        _ => doc.set_root(fragment_root),
-    }
+        [only] => *only,
+        _ => fragment_root,
+    };
+    doc.remove_from_parent(new_root);
+    doc.set_root(new_root);
 
     Ok(doc.build())
 }

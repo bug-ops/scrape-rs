@@ -230,7 +230,14 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Build wheels
+      - name: Install free-threaded Python
+        id: free-threaded
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15t'
+          update-environment: false
+
+      - name: Build abi3 wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
           target: ${{ matrix.platform.target }}
@@ -238,14 +245,24 @@ jobs:
           args: --release --out dist -m crates/scrape-py/Cargo.toml --interpreter ${{ matrix.platform.interpreter }}
           sccache: false
 
-      - name: Assert a single stable-ABI wheel
+      # Linux builds run in the manylinux container, which cannot see the host interpreter.
+      - name: Build abi3t wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          target: ${{ matrix.platform.target }}
+          manylinux: ${{ matrix.platform.manylinux }}
+          args: --release --out dist -m crates/scrape-py/Cargo.toml --interpreter ${{ runner.os == 'Linux' && 'python3.15t' || steps.free-threaded.outputs.python-path }}
+          sccache: false
+
+      - name: Assert one wheel per stable ABI
         shell: bash
         run: |
           shopt -s nullglob
           wheels=(dist/*.whl)
           abi3=(dist/*-cp311-abi3-*.whl)
-          if [[ ${#wheels[@]} -ne 1 || ${#abi3[@]} -ne 1 ]]; then
-            echo "::error::expected exactly one cp311-abi3 wheel, got: ${wheels[*]:-none}"
+          abi3t=(dist/*-cp315-abi3.abi3t-*.whl)
+          if [[ ${#wheels[@]} -ne 2 || ${#abi3[@]} -ne 1 || ${#abi3t[@]} -ne 1 ]]; then
+            echo "::error::expected one cp311-abi3 and one cp315-abi3t wheel, got: ${wheels[*]:-none}"
             exit 1
           fi
 
@@ -425,36 +442,57 @@ jobs:
           pattern: node-*
 
       - name: Prepare platform packages
+        id: platforms
+        working-directory: crates/scrape-node
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
-          cd crates/scrape-node
-          for platform in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-gnu linux-x64-musl win32-x64-msvc; do
-            if [[ -d "../../artifacts/node-$platform" ]]; then
-              cp ../../artifacts/node-$platform/*.node npm/$platform/ 2>/dev/null || true
-              echo "Copied binaries to npm/$platform/"
-              ls -la npm/$platform/
-            fi
+          platforms=$(node -e '
+            const assert = require("node:assert");
+            const main = require("./package.json");
+            const version = process.env.VERSION;
+            assert.strictEqual(main.version, version, "main package version");
+            const platforms = Object.entries(main.optionalDependencies).map(([name, pinned]) => {
+              const platform = name.replace("@fast-scrape/node-", "");
+              const manifest = require(`./npm/${platform}/package.json`);
+              assert.deepStrictEqual([manifest.name, manifest.version, pinned], [name, version, version]);
+              return platform;
+            });
+            console.log(platforms.join(" "));
+          ')
+          echo "list=$platforms" >> "$GITHUB_OUTPUT"
+          for platform in $platforms; do
+            cp "../../artifacts/node-$platform/scrape-rs.$platform.node" "npm/$platform/"
           done
 
       - name: Pack and verify the packages
         working-directory: crates/scrape-node
         run: scripts/verify-package.sh linux-x64-gnu "$RUNNER_TEMP/tarballs"
 
-      - name: Publish platform packages
+      # A version that is already on the registry is skipped, so that a failed release can be re-run.
+      # Every other failure stops the job before the main package is published.
+      - name: Publish packages
         working-directory: crates/scrape-node
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          PLATFORMS: ${{ steps.platforms.outputs.list }}
         run: |
-          npm publish "$RUNNER_TEMP"/tarballs/fast-scrape-node-linux-x64-gnu-*.tgz --access public --provenance || true
-          for platform in darwin-arm64 darwin-x64 linux-arm64-gnu linux-x64-musl win32-x64-msvc; do
-            if [[ -f "npm/$platform/package.json" ]] && ls npm/$platform/*.node 1>/dev/null 2>&1; then
-              echo "Publishing @fast-scrape/node-$platform"
-              cd npm/$platform
-              npm publish --access public --provenance || true
-              cd ../..
+          publish_once() {
+            local name="$1" package="$2"
+            if [[ "$(npm view "$name@$VERSION" version)" == "$VERSION" ]]; then
+              echo "$name@$VERSION is already published"
+              return
+            fi
+            npm publish "$package" --access public --provenance
+          }
+
+          publish_once @fast-scrape/node-linux-x64-gnu "$RUNNER_TEMP/tarballs/fast-scrape-node-linux-x64-gnu-$VERSION.tgz"
+          for platform in ${PLATFORMS:?no validated platform list}; do
+            if [[ "$platform" != linux-x64-gnu ]]; then
+              publish_once "@fast-scrape/node-$platform" "./npm/$platform"
             fi
           done
-
-      - name: Publish main package
-        run: |
-          npm publish "$RUNNER_TEMP/tarballs/fast-scrape-node-${{ needs.validate.outputs.version }}.tgz" --access public --provenance
+          publish_once @fast-scrape/node "$RUNNER_TEMP/tarballs/fast-scrape-node-$VERSION.tgz"
 
   # ==========================================================================
   # Build and publish WASM

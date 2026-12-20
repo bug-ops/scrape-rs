@@ -9,10 +9,12 @@
 //!
 //! Run with: `cargo bench --bench navigation`
 
+#![expect(clippy::unwrap_used, reason = "a benchmark aborts on a broken fixture")]
+
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
-use scrape_core::Soup;
+use scrape_core::{Soup, SoupConfig};
 
 mod fixtures {
     use std::fmt::Write;
@@ -40,22 +42,12 @@ mod fixtures {
         html.push_str("</ul></body></html>");
         html
     }
+}
 
-    /// Generate HTML with mixed structure (depth + width)
-    pub fn mixed(depth: usize, width: usize) -> String {
-        let mut html = String::from("<html><body>");
-        for d in 0..depth {
-            let _ = write!(html, r#"<div class="depth-{d}">"#);
-            for w in 0..width {
-                let _ = write!(html, r#"<span class="width-{w}">Content</span>"#);
-            }
-        }
-        for _ in 0..depth {
-            html.push_str("</div>");
-        }
-        html.push_str("</body></html>");
-        html
-    }
+/// Parses a nested fixture past the default depth limit.
+fn deep_soup(depth: usize) -> Soup {
+    let config = SoupConfig::builder().max_depth(depth + 8).build();
+    Soup::parse_with_config(&fixtures::deep_nesting(depth), config).unwrap()
 }
 
 // ==================== Baseline: children() iterator ====================
@@ -69,15 +61,11 @@ fn bench_baseline_children(c: &mut Criterion) {
         let ul = soup.find("ul").unwrap().unwrap();
 
         group.throughput(Throughput::Elements(width as u64));
-        group.bench_with_input(
-            BenchmarkId::new("iterate_all", width),
-            &ul,
-            |b, ul| {
-                b.iter(|| {
-                    let _: Vec<_> = ul.children().collect();
-                });
-            },
-        );
+        group.bench_with_input(BenchmarkId::new("iterate_all", width), &ul, |b, ul| {
+            b.iter(|| {
+                let _: Vec<_> = ul.children().collect();
+            });
+        });
     }
 
     group.finish();
@@ -89,20 +77,15 @@ fn bench_parents(c: &mut Criterion) {
     let mut group = c.benchmark_group("navigation/parents");
 
     for depth in [10, 100, 1000] {
-        let html = fixtures::deep_nesting(depth);
-        let soup = Soup::parse(&html);
+        let soup = deep_soup(depth);
         let target = soup.find("#target").unwrap().unwrap();
 
         group.throughput(Throughput::Elements(depth as u64));
-        group.bench_with_input(
-            BenchmarkId::new("iterate_all", depth),
-            &target,
-            |b, target| {
-                b.iter(|| {
-                    let _: Vec<_> = target.parents().collect();
-                });
-            },
-        );
+        group.bench_with_input(BenchmarkId::new("iterate_all", depth), &target, |b, target| {
+            b.iter(|| {
+                let _: Vec<_> = target.parents().collect();
+            });
+        });
     }
 
     group.finish();
@@ -112,20 +95,15 @@ fn bench_ancestors(c: &mut Criterion) {
     let mut group = c.benchmark_group("navigation/ancestors");
 
     for depth in [10, 100, 1000] {
-        let html = fixtures::deep_nesting(depth);
-        let soup = Soup::parse(&html);
+        let soup = deep_soup(depth);
         let target = soup.find("#target").unwrap().unwrap();
 
         group.throughput(Throughput::Elements(depth as u64));
-        group.bench_with_input(
-            BenchmarkId::new("iterate_all", depth),
-            &target,
-            |b, target| {
-                b.iter(|| {
-                    let _: Vec<_> = target.ancestors().collect();
-                });
-            },
-        );
+        group.bench_with_input(BenchmarkId::new("iterate_all", depth), &target, |b, target| {
+            b.iter(|| {
+                let _: Vec<_> = target.ancestors().collect();
+            });
+        });
     }
 
     group.finish();
@@ -138,43 +116,32 @@ fn bench_closest(c: &mut Criterion) {
 
     // Test at different depths - selector matches near vs far
     for (depth, target_level) in [(10, 5), (100, 50), (1000, 500)] {
-        let html = fixtures::deep_nesting(depth);
-        let soup = Soup::parse(&html);
+        let soup = deep_soup(depth);
         let target = soup.find("#target").unwrap().unwrap();
 
         let selector = format!(".level-{target_level}");
-        group.bench_with_input(
-            BenchmarkId::new("find_midpoint", depth),
-            &target,
-            |b, target| {
-                b.iter(|| {
-                    let _ = target.closest(black_box(&selector));
-                });
-            },
-        );
+        group.bench_with_input(BenchmarkId::new("find_midpoint", depth), &target, |b, target| {
+            b.iter(|| {
+                let _ = target.closest(black_box(&selector));
+            });
+        });
     }
 
     // Test selector that doesn't match (worst case - full ancestor traversal)
     for depth in [10, 100, 1000] {
-        let html = fixtures::deep_nesting(depth);
-        let soup = Soup::parse(&html);
+        let soup = deep_soup(depth);
         let target = soup.find("#target").unwrap().unwrap();
 
-        group.bench_with_input(
-            BenchmarkId::new("no_match", depth),
-            &target,
-            |b, target| {
-                b.iter(|| {
-                    let _ = target.closest(black_box(".nonexistent"));
-                });
-            },
-        );
+        group.bench_with_input(BenchmarkId::new("no_match", depth), &target, |b, target| {
+            b.iter(|| {
+                let _ = target.closest(black_box(".nonexistent"));
+            });
+        });
     }
 
     // Test with complex selector
     for depth in [10, 100] {
-        let html = fixtures::deep_nesting(depth);
-        let soup = Soup::parse(&html);
+        let soup = deep_soup(depth);
         let target = soup.find("#target").unwrap().unwrap();
 
         group.bench_with_input(
@@ -202,15 +169,11 @@ fn bench_next_siblings(c: &mut Criterion) {
         let first = soup.find("li").unwrap().unwrap();
 
         group.throughput(Throughput::Elements((width - 1) as u64));
-        group.bench_with_input(
-            BenchmarkId::new("iterate_all", width),
-            &first,
-            |b, first| {
-                b.iter(|| {
-                    let _: Vec<_> = first.next_siblings().collect();
-                });
-            },
-        );
+        group.bench_with_input(BenchmarkId::new("iterate_all", width), &first, |b, first| {
+            b.iter(|| {
+                let _: Vec<_> = first.next_siblings().collect();
+            });
+        });
     }
 
     group.finish();
@@ -228,15 +191,11 @@ fn bench_prev_siblings(c: &mut Criterion) {
         let last = soup.find(&last_id).unwrap().unwrap();
 
         group.throughput(Throughput::Elements((width - 1) as u64));
-        group.bench_with_input(
-            BenchmarkId::new("iterate_all", width),
-            &last,
-            |b, last| {
-                b.iter(|| {
-                    let _: Vec<_> = last.prev_siblings().collect();
-                });
-            },
-        );
+        group.bench_with_input(BenchmarkId::new("iterate_all", width), &last, |b, last| {
+            b.iter(|| {
+                let _: Vec<_> = last.prev_siblings().collect();
+            });
+        });
     }
 
     group.finish();
@@ -254,15 +213,11 @@ fn bench_siblings(c: &mut Criterion) {
         let middle = soup.find(&middle_id).unwrap().unwrap();
 
         group.throughput(Throughput::Elements((width - 1) as u64));
-        group.bench_with_input(
-            BenchmarkId::new("iterate_all", width),
-            &middle,
-            |b, middle| {
-                b.iter(|| {
-                    let _: Vec<_> = middle.siblings().collect();
-                });
-            },
-        );
+        group.bench_with_input(BenchmarkId::new("iterate_all", width), &middle, |b, middle| {
+            b.iter(|| {
+                let _: Vec<_> = middle.siblings().collect();
+            });
+        });
     }
 
     group.finish();
@@ -294,8 +249,7 @@ fn bench_comparison(c: &mut Criterion) {
     });
 
     let depth = 100;
-    let html = fixtures::deep_nesting(depth);
-    let soup = Soup::parse(&html);
+    let soup = deep_soup(depth);
     let target = soup.find("#target").unwrap().unwrap();
 
     // New: parents()
@@ -330,8 +284,7 @@ fn bench_edge_cases(c: &mut Criterion) {
     });
 
     // Very deep nesting (stress test)
-    let html = fixtures::deep_nesting(10_000);
-    let soup = Soup::parse(&html);
+    let soup = deep_soup(10_000);
     let target = soup.find("#target").unwrap().unwrap();
 
     group.bench_function("parents_very_deep_10k", |b| {
@@ -381,11 +334,7 @@ fn bench_memory_patterns(c: &mut Criterion) {
     // Test iterator chaining (should be zero-cost)
     group.bench_function("chained_iteration", |b| {
         b.iter(|| {
-            let count = first
-                .next_siblings()
-                .filter(|t| t.name() == Some("li"))
-                .take(50)
-                .count();
+            let count = first.next_siblings().filter(|t| t.name() == Some("li")).take(50).count();
             black_box(count);
         });
     });
@@ -399,7 +348,7 @@ fn bench_real_world(c: &mut Criterion) {
     let mut group = c.benchmark_group("real_world");
 
     // Scenario: Find all section headers
-    let html = r#"
+    let html = r"
     <html><body>
         <article>
             <h1>Title</h1>
@@ -408,7 +357,7 @@ fn bench_real_world(c: &mut Criterion) {
             <section><h2>Section 3</h2><p>Content 3</p></section>
         </article>
     </body></html>
-    "#;
+    ";
     let soup = Soup::parse(html);
 
     group.bench_function("find_section_headers", |b| {

@@ -95,6 +95,8 @@ MISE_ENV=py311 mise install
 MISE_ENV=py311 mise run py:test
 ```
 
+The same commands with `MISE_ENV=py315t` reproduce the free-threaded Python 3.15t job. That config sets only `UV_PYTHON=3.15t`: mise does not install the interpreter, uv provides it. It pins no tools, so it has no lock file.
+
 ### Updating Tool Versions
 
 Dependabot does not update the tools that mise manages. To update them:

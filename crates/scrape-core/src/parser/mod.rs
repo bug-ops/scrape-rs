@@ -25,13 +25,16 @@ mod html5;
 pub mod sink;
 #[cfg(test)]
 mod tests;
-pub mod warnings;
 
 pub use error::{ParseError, ParseResult};
 pub use html5::Html5everParser;
-pub use warnings::{ParseResultWithWarnings, ParseWarning, WarningSeverity};
 
 use crate::dom::Document;
+
+/// Tells whether `text` holds only HTML (ASCII) whitespace; U+00A0 and U+3000 are content.
+pub fn is_html_whitespace(text: &str) -> bool {
+    text.trim_ascii().is_empty()
+}
 
 /// Sealed trait module to prevent external implementations.
 mod private {

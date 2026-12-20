@@ -1,6 +1,6 @@
 //! html5ever-based HTML parser implementation.
 
-use super::{ParseConfig, ParseError, ParseResult, Parser, private::Sealed};
+use super::{ParseConfig, ParseError, ParseResult, Parser, is_html_whitespace, private::Sealed};
 use crate::dom::Document;
 
 /// HTML5 spec-compliant parser using html5ever.
@@ -41,7 +41,7 @@ impl Html5everParser {
         config: &ParseConfig,
         capacity: usize,
     ) -> ParseResult<Document> {
-        if html.trim().is_empty() {
+        if is_html_whitespace(html) {
             return Err(ParseError::EmptyInput);
         }
 

@@ -5,7 +5,7 @@
 use crate::{
     Result, Tag,
     dom::Document,
-    parser::{Html5everParser, ParseConfig, ParseResult},
+    parser::{Html5everParser, ParseConfig, ParseResult, is_html_whitespace},
     query::{
         CompiledSelector, QueryResult, find, find_all, find_all_compiled, find_compiled,
         select_attr, select_text,
@@ -198,7 +198,7 @@ impl Soup {
         reason = "owned configuration is the public signature"
     )]
     pub fn parse_with_config(html: &str, config: SoupConfig) -> ParseResult<Self> {
-        if html.trim().is_empty() {
+        if is_html_whitespace(html) {
             return Ok(Self::empty());
         }
         let estimated_nodes = estimate_node_count(html.len());
@@ -307,7 +307,7 @@ impl Soup {
         context: &str,
         config: SoupConfig,
     ) -> ParseResult<Self> {
-        if html.trim().is_empty() {
+        if is_html_whitespace(html) {
             return Ok(Self::empty());
         }
         let document =

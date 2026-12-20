@@ -2,7 +2,7 @@
 
 use thiserror::Error;
 
-use crate::parser::ParseError;
+use crate::{parser::ParseError, query::QueryError};
 
 /// Result type alias using [`enum@Error`].
 pub type Result<T> = std::result::Result<T, Error>;
@@ -15,12 +15,9 @@ pub enum Error {
     #[error("failed to parse HTML")]
     Parse(#[from] ParseError),
 
-    /// Invalid CSS selector syntax.
-    #[error("invalid CSS selector: {selector}")]
-    InvalidSelector {
-        /// The selector string that failed to parse.
-        selector: String,
-    },
+    /// A CSS selector query failed, for example because the selector is invalid.
+    #[error("failed to query the document")]
+    Query(#[from] QueryError),
 
     /// Element not found.
     #[error("element not found: {query}")]
@@ -66,12 +63,6 @@ pub enum Error {
 }
 
 impl Error {
-    /// Creates a new invalid selector error.
-    #[must_use]
-    pub fn invalid_selector(selector: impl Into<String>) -> Self {
-        Self::InvalidSelector { selector: selector.into() }
-    }
-
     /// Creates a new not found error.
     #[must_use]
     pub fn not_found(query: impl Into<String>) -> Self {
@@ -217,8 +208,8 @@ mod tests {
         let err = Error::from(ParseError::EmptyInput);
         assert_eq!(err.to_string(), "failed to parse HTML");
 
-        let err = Error::invalid_selector("div[");
-        assert_eq!(err.to_string(), "invalid CSS selector: div[");
+        let err = Error::from(QueryError::invalid_selector("div["));
+        assert_eq!(err.to_string(), "failed to query the document");
 
         let err = Error::not_found("div.missing");
         assert_eq!(err.to_string(), "element not found: div.missing");

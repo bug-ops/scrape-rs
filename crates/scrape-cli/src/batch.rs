@@ -1,61 +1,32 @@
 //! Parallel batch file processing.
 
-use std::{collections::HashMap, fs, path::PathBuf};
+use std::{fs, path::PathBuf};
 
 use anyhow::Result;
 use rayon::{ThreadPoolBuildError, ThreadPoolBuilder, prelude::*};
 
-use crate::extract::{Capture, Extraction, extract, extract_named};
+use crate::extract::{Extractor, Matches};
 
 /// Result of processing a single file.
-pub struct FileResult<T> {
+pub struct FileResult {
     /// The filename that was processed.
     pub filename: String,
     /// What was extracted, or why the file could not be processed.
-    pub result: Result<T>,
+    pub result: Result<Matches>,
 }
 
-/// One result per input file, or why the thread pool could not be built.
-pub type FileResults<T> = Result<Vec<FileResult<T>>, ThreadPoolBuildError>;
-
-/// Process multiple files in parallel with a single selector.
+/// Extracts from every file, on a pool scoped to this call if `threads` is set.
+///
+/// The results keep the order of `files`.
 ///
 /// # Errors
 ///
 /// Returns an error if a pool of `threads` threads cannot be built.
 pub fn process_files(
     files: &[PathBuf],
-    selector: &str,
-    attribute: Option<&str>,
-    first_only: bool,
-    capture: Capture,
+    extractor: &Extractor<'_>,
     threads: Option<usize>,
-) -> FileResults<Vec<Extraction>> {
-    process(files, threads, |html| extract(html, selector, attribute, first_only, capture))
-}
-
-/// Process multiple files in parallel with named selectors.
-///
-/// # Errors
-///
-/// Returns an error if a pool of `threads` threads cannot be built.
-pub fn process_files_named(
-    files: &[PathBuf],
-    selectors: &[(String, String)],
-    attribute: Option<&str>,
-    first_only: bool,
-    capture: Capture,
-    threads: Option<usize>,
-) -> FileResults<HashMap<String, Vec<Extraction>>> {
-    process(files, threads, |html| extract_named(html, selectors, attribute, first_only, capture))
-}
-
-/// Runs `job` over the content of every file, on a pool scoped to this call if `threads` is set.
-fn process<T: Send>(
-    files: &[PathBuf],
-    threads: Option<usize>,
-    job: impl Fn(&str) -> Result<T> + Sync,
-) -> FileResults<T> {
+) -> Result<Vec<FileResult>, ThreadPoolBuildError> {
     let _span = tracing::debug_span!("process_files", files = files.len(), ?threads).entered();
     let run = || {
         files
@@ -64,7 +35,7 @@ fn process<T: Send>(
                 let filename = path.display().to_string();
                 let result = fs::read_to_string(path)
                     .map_err(anyhow::Error::from)
-                    .and_then(|html| job(&html));
+                    .and_then(|html| Ok(extractor.extract(&html)?));
                 FileResult { filename, result }
             })
             .collect()
@@ -83,6 +54,22 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::extract::{Capture, Extraction, Query};
+
+    fn extractor(query: Query) -> Extractor<'static> {
+        Extractor { query, attribute: None, first_only: false, capture: Capture::Text }
+    }
+
+    fn h1() -> Extractor<'static> {
+        extractor(Query::single("h1").unwrap())
+    }
+
+    fn single(result: &Result<Matches>) -> &[Extraction] {
+        match result {
+            Ok(Matches::Single(extractions)) => extractions,
+            other => panic!("expected single matches, got {other:?}"),
+        }
+    }
 
     #[test]
     fn test_process_files() {
@@ -97,12 +84,12 @@ mod tests {
         writeln!(f2, "<h1>File B</h1>").unwrap();
 
         let files = vec![path_a, path_b];
-        let results = process_files(&files, "h1", None, false, Capture::Text, None).unwrap();
+        let results = process_files(&files, &h1(), None).unwrap();
 
         assert_eq!(results.len(), 2);
 
         for result in results {
-            let extractions = result.result.unwrap();
+            let extractions = single(&result.result);
             assert_eq!(extractions.len(), 1);
             assert!(
                 extractions[0].text == "File A" || extractions[0].text == "File B",
@@ -115,7 +102,7 @@ mod tests {
     #[test]
     fn test_process_files_with_error() {
         let files = vec![PathBuf::from("/nonexistent/file.html")];
-        let results = process_files(&files, "h1", None, false, Capture::Text, None).unwrap();
+        let results = process_files(&files, &h1(), None).unwrap();
 
         assert_eq!(results.len(), 1);
         assert!(results[0].result.is_err());
@@ -130,13 +117,15 @@ mod tests {
         writeln!(f, "<h1>Title</h1><a href=\"/\">Link</a>").unwrap();
 
         let files = vec![file];
-        let selectors = vec![("title".into(), "h1".into()), ("link".into(), "a".into())];
-        let results =
-            process_files_named(&files, &selectors, None, false, Capture::Text, None).unwrap();
+        let selectors = [("title".into(), "h1".into()), ("link".into(), "a".into())];
+        let named = extractor(Query::named(&selectors).unwrap());
+        let results = process_files(&files, &named, None).unwrap();
 
         assert_eq!(results.len(), 1);
 
-        let extractions = results[0].result.as_ref().unwrap();
+        let Ok(Matches::Named(extractions)) = &results[0].result else {
+            panic!("expected named matches")
+        };
         assert_eq!(extractions["title"][0].text, "Title");
         assert_eq!(extractions["link"][0].text, "Link");
     }
@@ -150,7 +139,7 @@ mod tests {
         writeln!(f, "<h1>Test</h1>").unwrap();
 
         let files = vec![file];
-        let results = process_files(&files, "h1", None, false, Capture::Text, Some(2)).unwrap();
+        let results = process_files(&files, &h1(), Some(2)).unwrap();
 
         assert_eq!(results.len(), 1);
         assert!(results[0].result.is_ok());

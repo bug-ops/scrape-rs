@@ -1,6 +1,9 @@
 //! Python wrapper for Tag element.
 
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
 use pyo3::{exceptions::PyKeyError, prelude::*, types::PyDict};
 use scrape_core::{Document, NodeId, Soup, Tag as CoreTag};
@@ -360,7 +363,7 @@ impl PyTag {
 
     /// Iterate over child elements.
     fn __iter__(&self) -> PyTagIterator {
-        PyTagIterator { children: self.children(), index: 0 }
+        PyTagIterator { children: self.children(), index: AtomicUsize::new(0) }
     }
 
     /// Compare two tags for equality (same document, same node).
@@ -384,10 +387,13 @@ impl Clone for PyTag {
 }
 
 /// Iterator over child elements.
-#[pyclass]
+///
+/// Frozen with an atomic cursor, so that threads sharing one iterator on free-threaded CPython
+/// each receive distinct elements instead of a borrow error.
+#[pyclass(frozen)]
 pub struct PyTagIterator {
     children: Vec<PyTag>,
-    index: usize,
+    index: AtomicUsize,
 }
 
 #[pymethods]
@@ -396,13 +402,14 @@ impl PyTagIterator {
         slf
     }
 
-    fn __next__(&mut self) -> Option<PyTag> {
-        if self.index < self.children.len() {
-            let tag = self.children[self.index].clone();
-            self.index += 1;
-            Some(tag)
-        } else {
-            None
-        }
+    fn __next__(&self) -> Option<PyTag> {
+        // The cursor publishes no other memory, so relaxed ordering is enough.
+        let index = self
+            .index
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |i| {
+                (i < self.children.len()).then(|| i + 1)
+            })
+            .ok()?;
+        Some(self.children[index].clone())
     }
 }

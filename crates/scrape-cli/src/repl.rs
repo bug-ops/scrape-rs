@@ -2,7 +2,7 @@
 
 use std::io::{self, BufRead, Write};
 
-use scrape_core::{Soup, Tag, query::explain};
+use scrape_core::{Soup, SoupConfig, Tag, query::explain};
 
 #[cfg(feature = "url")]
 use crate::fetch::{FetchConfig, fetch_url};
@@ -47,12 +47,19 @@ impl Repl {
 
     /// Loads HTML into the REPL.
     ///
+    /// HTML that exceeds the parser limits is reported on `out` and the document is kept.
+    ///
     /// # Errors
     ///
     /// Returns an I/O error if writing the confirmation fails.
     pub fn load(&mut self, html: &str, out: &mut impl Write) -> io::Result<()> {
-        self.soup = Some(Soup::parse(html));
-        writeln!(out, "Loaded {} bytes of HTML", html.len())
+        match Soup::parse_with_config(html, SoupConfig::default()) {
+            Ok(soup) => {
+                self.soup = Some(soup);
+                writeln!(out, "Loaded {} bytes of HTML", html.len())
+            }
+            Err(e) => writeln!(out, "Error parsing HTML: {e}"),
+        }
     }
 
     /// Reads commands from `input` until `:quit` or end of input, answering on `out`.
@@ -395,6 +402,12 @@ mod tests {
         assert!(session(":load /nonexistent").contains("Error loading file: "));
     }
 
+    #[cfg(not(feature = "url"))]
+    #[test]
+    fn test_url_says_that_support_is_not_built_in() {
+        assert!(session(":url http://127.0.0.1").contains("URL support not available"));
+    }
+
     #[cfg(feature = "url")]
     #[test]
     fn test_url_reports_a_failed_fetch() {
@@ -429,6 +442,20 @@ mod tests {
         repl.execute_selector("div", &mut out).unwrap();
 
         assert_eq!(String::from_utf8(out).unwrap(), "No matches found.\n");
+    }
+
+    #[test]
+    fn test_load_over_max_depth_keeps_the_previous_document() {
+        let mut repl = Repl::new();
+        repl.load("<p>kept</p>", &mut io::sink()).unwrap();
+
+        let mut out = Vec::new();
+        repl.load(&"<div>".repeat(600), &mut out).unwrap();
+        repl.execute_selector("p", &mut out).unwrap();
+
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.starts_with("Error parsing HTML: maximum nesting depth"), "{out}");
+        assert!(out.ends_with("[1] <p> kept\n"), "{out}");
     }
 
     #[test]

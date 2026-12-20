@@ -188,7 +188,6 @@ Same API, consistent performance across all platforms.
 - **Cross-platform** — Rust, Python, Node.js, and browsers
 - **Consistent API** — Same interface everywhere with compile-time type safety
 - **Memory-safe** — Pure Rust core, zero unsafe code
-- **SIMD-accelerated** — Auto-detects SSE4.2, AVX2, NEON, WASM SIMD for byte scanning and selector matching
 - **Type-safe queries** — Compile-time lifecycle enforcement via typestate pattern (Building → Queryable → Sealed)
 - **Trait abstractions** — HtmlSerializer trait and ElementFilter iterators with zero-overhead abstraction
 
@@ -202,7 +201,7 @@ scrape-core = { version = "0.2", features = ["simd", "parallel"] }
 
 | Feature | Description | Default |
 |---------|-------------|---------|
-| `simd` | SIMD-accelerated parsing | No |
+| `simd` | `memchr`-based byte-scanning helpers in `scrape_core::simd`; does not speed up parsing or queries | No |
 | `parallel` | Parallel batch processing via Rayon | No |
 | `streaming` | Streaming parser that processes HTML in chunks without building a DOM | No |
 | `full` | Enable all features | No |
@@ -216,7 +215,7 @@ scrape-core = { version = "0.2", features = ["simd", "parallel"] }
 
 ```mermaid
 graph TD
-    Core[scrape-core<br><i>Pure Rust • SIMD • Parallel</i>]
+    Core[scrape-core<br><i>Pure Rust • Parallel</i>]
 
     Core --> CLI[scrape-cli<br><i>CLI tool</i>]
     Core --> Python[fast-scrape<br><i>PyO3</i>]

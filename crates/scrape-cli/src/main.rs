@@ -17,9 +17,9 @@ use std::{
 
 use anyhow::Context;
 use args::{Args, ColorMode, OutputFormat};
-use extract::Capture;
+use extract::{Capture, Extractor, Matches, Query};
 use is_terminal::IsTerminal;
-use output::{CsvOutput, HtmlOutput, JsonOutput, Output, TextOutput};
+use output::{CsvOutput, HtmlOutput, JsonOutput, Output, PipeWriter, TextOutput};
 use scrape_core::query::explain;
 use tracing_subscriber::{EnvFilter, filter::LevelFilter};
 
@@ -35,18 +35,39 @@ fn main() -> ExitCode {
     };
 
     match run(&args) {
-        Ok(found) => {
-            if found {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::from(1)
-            }
-        }
+        Ok(status) => status.into(),
         Err(e) => {
             if !args.quiet {
                 eprintln!("Error: {e}");
             }
-            ExitCode::from(2)
+            Status::Failed.into()
+        }
+    }
+}
+
+/// How a run ended, as reported by the exit code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Status {
+    /// Something matched and every input was queried.
+    Matched,
+    /// Every input was queried and nothing matched.
+    NoMatch,
+    /// An input could not be read, parsed or queried.
+    Failed,
+}
+
+impl Status {
+    const fn of_matches(found: bool) -> Self {
+        if found { Self::Matched } else { Self::NoMatch }
+    }
+}
+
+impl From<Status> for ExitCode {
+    fn from(status: Status) -> Self {
+        match status {
+            Status::Matched => Self::SUCCESS,
+            Status::NoMatch => Self::from(1),
+            Status::Failed => Self::from(2),
         }
     }
 }
@@ -66,40 +87,58 @@ fn init_tracing() {
     }
 }
 
-fn run(args: &Args) -> anyhow::Result<bool> {
+fn run(args: &Args) -> anyhow::Result<Status> {
     if args.interactive {
-        let repl = repl::Repl::new();
-        #[cfg(feature = "url")]
-        let repl = repl.with_fetch_config(fetch_config(args));
-        let mut repl = repl;
-        repl.run(io::stdin().lock(), &mut io::stdout())?;
-        return Ok(true);
+        return run_repl(args);
     }
 
-    if args.explain {
-        return run_explain(args.selector.as_deref());
-    }
+    let mut writer = PipeWriter::new(io::stdout().lock());
 
-    let output = make_output(args);
-    let mut writer = io::stdout().lock();
-
-    let found_any = if args.files.is_empty() {
-        run_single(args, output.as_ref(), &mut writer)?
-    } else if let Some(ref selector) = args.selector {
-        run_files(args, selector, output.as_ref(), &mut writer)?
+    let status = if args.explain {
+        run_explain(args.selector.as_deref(), &mut writer)?
     } else {
-        run_files_named(args, output.as_ref(), &mut writer)?
+        let query = match args.selector {
+            Some(ref selector) => Query::single(selector)?,
+            None => Query::named(&args.parse_selects())?,
+        };
+        let extractor = Extractor {
+            query,
+            attribute: args.attribute.as_deref(),
+            first_only: args.first,
+            capture: Capture::from(args.output),
+        };
+        let output = make_output(args);
+
+        if args.files.is_empty() {
+            run_single(args, &extractor, output.as_ref(), &mut writer)?
+        } else {
+            run_files(args, &extractor, output.as_ref(), &mut writer)?
+        }
     };
 
     writer.flush()?;
-    Ok(found_any)
+    Ok(status)
 }
 
-fn run_explain(selector: Option<&str>) -> anyhow::Result<bool> {
+#[cfg_attr(not(feature = "url"), expect(unused_variables, reason = "only `--url` needs the args"))]
+fn run_repl(args: &Args) -> anyhow::Result<Status> {
+    let repl = repl::Repl::new();
+    #[cfg(feature = "url")]
+    let repl = repl.with_fetch_config(fetch_config(args));
+    let mut repl = repl;
+
+    // The session ends with its reader, rather than going on to read commands nobody sees.
+    match repl.run(io::stdin().lock(), &mut io::stdout()) {
+        Err(e) if e.kind() != io::ErrorKind::BrokenPipe => Err(e.into()),
+        _ => Ok(Status::Matched),
+    }
+}
+
+fn run_explain(selector: Option<&str>, writer: &mut dyn Write) -> anyhow::Result<Status> {
     let selector = selector.context("--explain requires a selector")?;
     let explanation = explain(selector).map_err(|e| anyhow::anyhow!("Invalid selector: {e}"))?;
-    println!("{}", explanation.format());
-    Ok(true)
+    writeln!(writer, "{}", explanation.format())?;
+    Ok(Status::Matched)
 }
 
 fn make_output(args: &Args) -> Box<dyn Output> {
@@ -140,84 +179,44 @@ fn read_input(args: &Args) -> anyhow::Result<String> {
     Ok(html)
 }
 
-fn run_single(args: &Args, output: &dyn Output, writer: &mut dyn Write) -> anyhow::Result<bool> {
-    let html = read_input(args)?;
-    let attribute = args.attribute.as_deref();
-    let capture = Capture::from(args.output);
-
-    if let Some(ref selector) = args.selector {
-        let results = extract::extract(&html, selector, attribute, args.first, capture)?;
-        output.format_single(writer, &results, None)?;
-        Ok(!results.is_empty())
-    } else {
-        let selectors = args.parse_selects();
-        let results = extract::extract_named(&html, &selectors, attribute, args.first, capture)?;
-        output.format_named(writer, &results, None)?;
-        Ok(results.values().any(|v| !v.is_empty()))
-    }
+fn run_single(
+    args: &Args,
+    extractor: &Extractor<'_>,
+    output: &dyn Output,
+    writer: &mut dyn Write,
+) -> anyhow::Result<Status> {
+    let matches = extractor.extract(&read_input(args)?)?;
+    output.format(writer, &matches, None)?;
+    Ok(Status::of_matches(!matches.is_empty()))
 }
 
 fn run_files(
     args: &Args,
-    selector: &str,
+    extractor: &Extractor<'_>,
     output: &dyn Output,
     writer: &mut dyn Write,
-) -> anyhow::Result<bool> {
-    let results = batch::process_files(
-        &args.files,
-        selector,
-        args.attribute.as_deref(),
-        args.first,
-        Capture::from(args.output),
-        args.parallel,
-    )?;
-    let mut found_any = false;
+) -> anyhow::Result<Status> {
+    let mut found = false;
+    let mut failed = false;
 
-    for file_result in results {
+    for file_result in batch::process_files(&args.files, extractor, args.parallel)? {
         match file_result.result {
-            Ok(extractions) if !extractions.is_empty() => {
-                found_any = true;
-                let filename = args.show_filename().then_some(file_result.filename.as_str());
-                output.format_single(writer, &extractions, filename)?;
+            Ok(matches) => {
+                found |= !matches.is_empty();
+                // Named results are written even when empty, so every file keeps its columns.
+                if matches!(matches, Matches::Named(_)) || !matches.is_empty() {
+                    let filename = args.show_filename().then_some(file_result.filename.as_str());
+                    output.format(writer, &matches, filename)?;
+                }
             }
-            Err(e) if !args.quiet => {
-                eprintln!("{}: {e}", file_result.filename);
+            Err(e) => {
+                failed = true;
+                if !args.quiet {
+                    eprintln!("{}: {e}", file_result.filename);
+                }
             }
-            Ok(_) | Err(_) => {}
         }
     }
 
-    Ok(found_any)
-}
-
-fn run_files_named(
-    args: &Args,
-    output: &dyn Output,
-    writer: &mut dyn Write,
-) -> anyhow::Result<bool> {
-    let results = batch::process_files_named(
-        &args.files,
-        &args.parse_selects(),
-        args.attribute.as_deref(),
-        args.first,
-        Capture::from(args.output),
-        args.parallel,
-    )?;
-    let mut found_any = false;
-
-    for file_result in results {
-        match file_result.result {
-            Ok(extractions) => {
-                found_any |= extractions.values().any(|v| !v.is_empty());
-                let filename = args.show_filename().then_some(file_result.filename.as_str());
-                output.format_named(writer, &extractions, filename)?;
-            }
-            Err(e) if !args.quiet => {
-                eprintln!("{}: {e}", file_result.filename);
-            }
-            Err(_) => {}
-        }
-    }
-
-    Ok(found_any)
+    Ok(if failed { Status::Failed } else { Status::of_matches(found) })
 }

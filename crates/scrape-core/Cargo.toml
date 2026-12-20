@@ -86,3 +86,8 @@ path = "../../tests/integration/mod.rs"
 name = "comparison"
 harness = false
 path = "../../benches/comparison.rs"
+
+[[bench]]
+name = "navigation"
+harness = false
+path = "../../benches/navigation.rs"
