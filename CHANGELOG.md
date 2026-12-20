@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Python `abi3` wheels and Python 3.15 support (#321)
 - Non-blocking semver check on pull requests (#321)
 - Free-threaded Python 3.15t (`abi3t`) wheels (#333)
+- Reverse-engineered specification package under `specs/` (#337)
 
 ### Fixed
 
