@@ -288,26 +288,6 @@ mod tests {
             haystack.windows(needle.len()).position(|w| w == needle)
         }
 
-        fn scalar_count_text(haystack: &[u8], needle: &[u8]) -> usize {
-            if needle.is_empty() {
-                return haystack.len() + 1;
-            }
-            if needle.len() > haystack.len() {
-                return 0;
-            }
-            let mut count = 0;
-            let mut pos = 0;
-            while pos + needle.len() <= haystack.len() {
-                if &haystack[pos..pos + needle.len()] == needle {
-                    count += 1;
-                    pos += needle.len();
-                } else {
-                    pos += 1;
-                }
-            }
-            count
-        }
-
         const TEST_CASES: &[(&[u8], &[u8])] = &[
             (b"", b""),
             (b"", b"x"),

@@ -18,7 +18,7 @@
 		}
 	},
 	"files": {
-		"includes": ["tests/**/*.js"],
+		"includes": ["tests/**/*.js", "scripts/**/*.mjs"],
 		"ignoreUnknown": true
 	}
 }

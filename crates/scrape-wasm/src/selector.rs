@@ -9,7 +9,7 @@ use wasm_bindgen::prelude::*;
 ///
 /// @example
 /// ```javascript
-/// import init, { CompiledSelector, Soup } from '@scrape-rs/wasm';
+/// import init, { CompiledSelector, Soup } from '@fast-scrape/wasm';
 ///
 /// await init();
 ///
@@ -30,7 +30,11 @@ impl CompiledSelector {
     /// @param selector - The CSS selector to compile
     /// @returns A compiled selector
     /// @throws Error if the selector syntax is invalid
-    pub fn compile(selector: &str) -> Result<CompiledSelector, JsError> {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selector is invalid.
+    pub fn compile(selector: &str) -> Result<Self, JsError> {
         CoreCompiledSelector::compile(selector)
             .map(|inner| Self { inner })
             .map_err(|e| JsError::new(&e.to_string()))

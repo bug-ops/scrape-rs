@@ -7,7 +7,7 @@
 //! # Example
 //!
 //! ```javascript
-//! import init, { Soup, parseBatch, hasSimdSupport, version } from '@scrape-rs/wasm';
+//! import init, { Soup, parseBatch, hasSimdSupport, version } from '@fast-scrape/wasm';
 //!
 //! await init();
 //!
@@ -59,9 +59,21 @@ pub fn init() {
 /// const soups = parseBatch(['<div>A</div>', '<div>B</div>']);
 /// console.log(soups.length); // 2
 /// ```
+///
+/// # Errors
+///
+/// Returns an error naming the first document that fails to parse.
 #[wasm_bindgen(js_name = "parseBatch")]
-pub fn parse_batch(documents: Vec<String>) -> Vec<Soup> {
-    documents.into_iter().map(|html| Soup::new(&html, None)).collect()
+pub fn parse_batch(documents: Vec<String>) -> Result<Vec<Soup>, JsError> {
+    documents
+        .into_iter()
+        .enumerate()
+        .map(|(index, html)| {
+            let soup = scrape_core::Soup::parse_with_config(&html, SoupConfig::default().to_core())
+                .map_err(|e| JsError::new(&format!("document {index}: {e}")))?;
+            Ok(Soup::from_core(soup))
+        })
+        .collect()
 }
 
 /// Check if WASM SIMD is supported in the current environment.

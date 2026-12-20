@@ -3,8 +3,10 @@
 use std::collections::HashMap;
 
 use anyhow::{Context, Result};
-use scrape_core::Soup;
+use scrape_core::{Soup, Tag, query::QueryResult};
 use serde::Serialize;
+
+use crate::args::OutputFormat;
 
 /// Result of extracting data from HTML.
 #[derive(Debug, Clone, Serialize)]
@@ -19,6 +21,24 @@ pub struct Extraction {
     pub html: Option<String>,
 }
 
+/// How much of a matched element an [`Extraction`] carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Capture {
+    /// Only the text or attribute value.
+    Text,
+    /// Also the attributes and outer HTML.
+    Markup,
+}
+
+impl From<OutputFormat> for Capture {
+    fn from(format: OutputFormat) -> Self {
+        match format {
+            OutputFormat::Json | OutputFormat::Html => Self::Markup,
+            OutputFormat::Text | OutputFormat::Csv => Self::Text,
+        }
+    }
+}
+
 /// Extract data from HTML using a CSS selector.
 ///
 /// # Errors
@@ -29,30 +49,10 @@ pub fn extract(
     selector: &str,
     attribute: Option<&str>,
     first_only: bool,
-    include_html: bool,
+    capture: Capture,
 ) -> Result<Vec<Extraction>> {
-    let soup = Soup::parse(html);
-
-    let tags = if first_only {
-        soup.find(selector).context("Invalid CSS selector")?.into_iter().collect::<Vec<_>>()
-    } else {
-        soup.find_all(selector).context("Invalid CSS selector")?
-    };
-
-    let mut results = Vec::with_capacity(tags.len());
-
-    for tag in tags {
-        let text = attribute
-            .map_or_else(|| tag.text(), |attr| tag.get(attr).unwrap_or_default().to_string());
-
-        let attrs = if include_html { tag.attrs().cloned() } else { None };
-
-        let html = if include_html { Some(tag.outer_html()) } else { None };
-
-        results.push(Extraction { text, attrs, html });
-    }
-
-    Ok(results)
+    extract_from(&Soup::parse(html), selector, attribute, first_only, capture)
+        .context("Invalid CSS selector")
 }
 
 /// Extract multiple named selectors from HTML.
@@ -65,35 +65,45 @@ pub fn extract_named(
     selectors: &[(String, String)],
     attribute: Option<&str>,
     first_only: bool,
+    capture: Capture,
 ) -> Result<HashMap<String, Vec<Extraction>>> {
     let soup = Soup::parse(html);
-    let mut results = HashMap::new();
 
-    for (name, selector) in selectors {
-        let tags = if first_only {
-            soup.find(selector)
-                .context(format!("Invalid CSS selector for '{name}'"))?
-                .into_iter()
-                .collect::<Vec<_>>()
-        } else {
-            soup.find_all(selector).context(format!("Invalid CSS selector for '{name}'"))?
-        };
+    selectors
+        .iter()
+        .map(|(name, selector)| {
+            let extractions = extract_from(&soup, selector, attribute, first_only, capture)
+                .with_context(|| format!("Invalid CSS selector for '{name}'"))?;
+            Ok((name.clone(), extractions))
+        })
+        .collect()
+}
 
-        let extractions: Vec<Extraction> = tags
-            .into_iter()
-            .map(|tag| {
-                let text = attribute.map_or_else(
-                    || tag.text(),
-                    |attr| tag.get(attr).unwrap_or_default().to_string(),
-                );
-                Extraction { text, attrs: None, html: None }
-            })
-            .collect();
+fn extract_from(
+    soup: &Soup,
+    selector: &str,
+    attribute: Option<&str>,
+    first_only: bool,
+    capture: Capture,
+) -> QueryResult<Vec<Extraction>> {
+    let tags = if first_only {
+        soup.find(selector)?.into_iter().collect()
+    } else {
+        soup.find_all(selector)?
+    };
 
-        results.insert(name.clone(), extractions);
-    }
+    Ok(tags.into_iter().map(|tag| to_extraction(&tag, attribute, capture)).collect())
+}
 
-    Ok(results)
+fn to_extraction(tag: &Tag<'_>, attribute: Option<&str>, capture: Capture) -> Extraction {
+    let text =
+        attribute.map_or_else(|| tag.text(), |attr| tag.get(attr).map_or_default(str::to_string));
+    let (attrs, html) = match capture {
+        Capture::Text => (None, None),
+        Capture::Markup => (tag.attrs().cloned(), Some(tag.outer_html())),
+    };
+
+    Extraction { text, attrs, html }
 }
 
 #[cfg(test)]
@@ -103,7 +113,7 @@ mod tests {
     #[test]
     fn test_extract_text() {
         let html = "<html><body><h1>Hello World</h1></body></html>";
-        let results = extract(html, "h1", None, false, false).unwrap();
+        let results = extract(html, "h1", None, false, Capture::Text).unwrap();
 
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].text, "Hello World");
@@ -112,7 +122,7 @@ mod tests {
     #[test]
     fn test_extract_attribute() {
         let html = "<a href=\"/page\">Link</a>";
-        let results = extract(html, "a", Some("href"), false, false).unwrap();
+        let results = extract(html, "a", Some("href"), false, Capture::Text).unwrap();
 
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].text, "/page");
@@ -121,7 +131,7 @@ mod tests {
     #[test]
     fn test_extract_first_only() {
         let html = "<p>First</p><p>Second</p><p>Third</p>";
-        let results = extract(html, "p", None, true, false).unwrap();
+        let results = extract(html, "p", None, true, Capture::Text).unwrap();
 
         assert_eq!(results.len(), 1);
         assert_eq!(results[0].text, "First");
@@ -130,7 +140,7 @@ mod tests {
     #[test]
     fn test_extract_with_html() {
         let html = "<div class=\"item\">Content</div>";
-        let results = extract(html, "div", None, false, true).unwrap();
+        let results = extract(html, "div", None, false, Capture::Markup).unwrap();
 
         assert_eq!(results.len(), 1);
         assert!(results[0].html.is_some());
@@ -140,7 +150,7 @@ mod tests {
     #[test]
     fn test_extract_no_matches() {
         let html = "<div>Content</div>";
-        let results = extract(html, "span", None, false, false).unwrap();
+        let results = extract(html, "span", None, false, Capture::Text).unwrap();
 
         assert!(results.is_empty());
     }
@@ -149,7 +159,7 @@ mod tests {
     fn test_extract_named() {
         let html = "<h1>Title</h1><a href=\"/\">Link</a>";
         let selectors = vec![("title".into(), "h1".into()), ("link".into(), "a".into())];
-        let results = extract_named(html, &selectors, None, false).unwrap();
+        let results = extract_named(html, &selectors, None, false, Capture::Text).unwrap();
 
         assert_eq!(results.len(), 2);
         assert_eq!(results["title"][0].text, "Title");
@@ -159,7 +169,7 @@ mod tests {
     #[test]
     fn test_extract_invalid_selector() {
         let html = "<div>Content</div>";
-        let result = extract(html, "[[[", None, false, false);
+        let result = extract(html, "[[[", None, false, Capture::Text);
 
         assert!(result.is_err());
     }

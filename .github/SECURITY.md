@@ -62,8 +62,8 @@ We use `cargo-deny` to audit dependencies for:
 This security policy applies to:
 - `scrape-core` (Rust library)
 - `scrape-py` (Python bindings)
-- `scrape-rs` (Node.js bindings)
-- `@scrape-rs/wasm` (WebAssembly bindings)
+- `@fast-scrape/node` (Node.js bindings)
+- `@fast-scrape/wasm` (WebAssembly bindings)
 
 ## Out of Scope
 

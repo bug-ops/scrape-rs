@@ -1,10 +1,11 @@
 //! Selector explanation and performance analysis.
 
-use super::{CompiledSelector, QueryResult, specificity::Specificity};
+use super::{CompiledSelector, QueryResult, find::is_indexed, specificity::Specificity};
 use crate::dom::Document;
 
 /// Performance hint for selector optimization.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum OptimizationHint {
     /// Selector is already optimal.
     Optimal,
@@ -58,8 +59,9 @@ impl SelectorExplanation {
     #[must_use]
     pub fn analyze(selector: &CompiledSelector) -> Self {
         let specificity = calculate_specificity(selector);
-        let description = generate_description(selector);
-        let (performance_notes, hints) = analyze_performance(selector);
+        let structure = Structure::of(selector);
+        let description = generate_description(selector.source(), &structure);
+        let (performance_notes, hints) = analyze_performance(selector.source(), &structure);
 
         Self {
             source: selector.source().to_string(),
@@ -147,64 +149,110 @@ fn calculate_specificity(selector: &CompiledSelector) -> Specificity {
     Specificity::new(ids, classes, elements)
 }
 
-fn generate_description(selector: &CompiledSelector) -> String {
-    let source = selector.source();
+/// What the combinators and simple selectors of a parsed selector list look like.
+#[derive(Default)]
+struct Structure {
+    descendant: usize,
+    child: usize,
+    next_sibling: usize,
+    later_sibling: usize,
+    universal: bool,
+    /// Compound count of the longest complex selector.
+    depth: usize,
+    lone: Option<Lone>,
+}
 
-    // Simple heuristics for common patterns
-    if source.starts_with('#') && !source.contains(' ') && !source.contains('>') {
-        let id = source.get(1..).unwrap_or("");
-        format!("Element with ID '{id}'")
-    } else if source.starts_with('.') && !source.contains(' ') && !source.contains('>') {
-        let class = source.get(1..).unwrap_or("");
-        format!("Elements with class '{class}'")
-    } else if source.contains(' ') && !source.contains('>') {
-        "Elements matching a descendant selector".to_string()
-    } else if source.contains('>') {
-        "Elements matching a child selector".to_string()
-    } else if source.contains('+') {
-        "Elements matching an adjacent sibling selector".to_string()
-    } else if source.contains('~') {
-        "Elements matching a general sibling selector".to_string()
-    } else {
-        format!("Elements matching '{source}'")
+/// A list consisting of exactly one `#id` or `.class`.
+enum Lone {
+    Id(String),
+    Class(String),
+}
+
+impl Structure {
+    fn of(selector: &CompiledSelector) -> Self {
+        use selectors::parser::{Combinator, Component};
+
+        let mut structure = Self::default();
+        let list = selector.selector_list().slice();
+        for complex in list {
+            let mut depth = 1;
+            for component in complex.iter_raw_match_order() {
+                let Component::Combinator(combinator) = component else {
+                    structure.universal |= matches!(component, Component::ExplicitUniversalType);
+                    continue;
+                };
+                depth += 1;
+                match combinator {
+                    Combinator::Descendant => structure.descendant += 1,
+                    Combinator::Child => structure.child += 1,
+                    Combinator::NextSibling => structure.next_sibling += 1,
+                    Combinator::LaterSibling => structure.later_sibling += 1,
+                    _ => {}
+                }
+            }
+            structure.depth = structure.depth.max(depth);
+        }
+
+        if let [only] = list {
+            let mut components = only.iter_raw_match_order();
+            structure.lone = match (components.next(), components.next()) {
+                (Some(Component::ID(id)), None) => Some(Lone::Id(id.as_str().to_owned())),
+                (Some(Component::Class(class)), None) => {
+                    Some(Lone::Class(class.as_str().to_owned()))
+                }
+                _ => None,
+            };
+        }
+        structure
     }
 }
 
-fn analyze_performance(selector: &CompiledSelector) -> (Vec<String>, Vec<OptimizationHint>) {
+fn generate_description(source: &str, structure: &Structure) -> String {
+    match &structure.lone {
+        Some(Lone::Id(id)) => format!("Element with ID '{id}'"),
+        Some(Lone::Class(class)) => format!("Elements with class '{class}'"),
+        None if structure.child > 0 => "Elements matching a child selector".to_string(),
+        None if structure.descendant > 0 => "Elements matching a descendant selector".to_string(),
+        None if structure.next_sibling > 0 => {
+            "Elements matching an adjacent sibling selector".to_string()
+        }
+        None if structure.later_sibling > 0 => {
+            "Elements matching a general sibling selector".to_string()
+        }
+        None => format!("Elements matching '{source}'"),
+    }
+}
+
+fn analyze_performance(
+    source: &str,
+    structure: &Structure,
+) -> (Vec<String>, Vec<OptimizationHint>) {
     let mut notes = Vec::new();
     let mut hints = Vec::new();
-    let source = selector.source();
 
-    // Check for universal selector
-    if source.contains('*') && !source.contains("[*") {
+    if structure.universal {
         notes.push("Contains universal selector - may be slow on large documents".to_string());
         hints.push(OptimizationHint::AvoidUniversalSelector);
     }
 
-    // Check for deep descendant selectors
-    let descendant_count = source.split_whitespace().count();
-    if descendant_count > 3 {
-        notes.push(format!(
-            "Deep descendant chain ({descendant_count} levels) - consider simplifying"
-        ));
+    let depth = structure.depth;
+    if depth > 3 {
+        notes.push(format!("Deep descendant chain ({depth} levels) - consider simplifying"));
         hints.push(OptimizationHint::TooBroad {
             reason: "Deep nesting requires traversing many ancestors".to_string(),
         });
     }
 
-    // Check for ID selector (fast path)
-    if source.starts_with('#') && !source.contains(' ') && !source.contains('>') {
+    if matches!(structure.lone, Some(Lone::Id(_))) && is_indexed(source) {
         notes.push("ID selector - uses fast indexed lookup".to_string());
         hints.push(OptimizationHint::Optimal);
     }
 
-    // Suggest caching for complex selectors
-    if source.len() > 30 || descendant_count > 2 {
+    if source.len() > 30 || depth > 2 {
         hints.push(OptimizationHint::CacheSelector);
     }
 
-    // Check for descendant vs child combinator
-    if source.contains(' ') && !source.contains('>') {
+    if structure.descendant > 0 && structure.child == 0 {
         notes.push(
             "Uses descendant combinator - child combinator (>) may be faster for direct children"
                 .to_string(),
@@ -341,5 +389,33 @@ mod tests {
             "explain() should be <1ms per call, got {}μs average",
             elapsed.as_micros() / 1000
         );
+    }
+
+    #[test]
+    fn test_escaped_id_is_not_reported_as_indexed() {
+        let explanation = explain("#foo\\@bar").unwrap();
+        assert!(!explanation.hints.contains(&OptimizationHint::Optimal));
+    }
+
+    #[test]
+    fn test_sibling_combinators_are_described() {
+        let adjacent = explain("h1 + p").unwrap();
+        assert_eq!(adjacent.description, "Elements matching an adjacent sibling selector");
+
+        let general = explain("h1 ~ p").unwrap();
+        assert_eq!(general.description, "Elements matching a general sibling selector");
+    }
+
+    #[test]
+    fn test_sibling_chain_depth_drives_hints() {
+        for selector in ["a + b + c + d", "a ~ b ~ c ~ d"] {
+            let hints = explain(selector).unwrap().hints;
+            assert!(hints.contains(&OptimizationHint::CacheSelector), "{selector}");
+            assert!(
+                hints.iter().any(|h| matches!(h, OptimizationHint::TooBroad { .. })),
+                "{selector}"
+            );
+        }
+        assert_eq!(explain("a + b").unwrap().hints, []);
     }
 }

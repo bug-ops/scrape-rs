@@ -26,7 +26,6 @@ pub mod node_type;
 pub mod state;
 mod tag_id;
 
-#[allow(unused_imports)]
 pub use document::{
     AncestorsIter, ChildrenIter, DescendantsIter, Document, DocumentImpl, ElementAncestorsIter,
     ElementChildrenIter, ElementDescendantsIter, ElementNextSiblingsIter, ElementPrevSiblingsIter,

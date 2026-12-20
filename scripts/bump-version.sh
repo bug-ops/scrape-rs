@@ -154,6 +154,30 @@ update_package_json_optional_deps() {
     fi
 }
 
+# Update the version literals that napi writes into the committed Node.js loader
+update_node_loader() {
+    local file="$1"
+    local current="$2"
+    local version="$3"
+
+    if $DRY_RUN; then
+        echo "[dry-run] Would update $file"
+        return
+    fi
+
+    local tmp
+    tmp=$(mktemp)
+    sed "/bindingPackageVersion/s/${current//./\\.}/$version/g" "$file" >"$tmp"
+    if ! grep -qF "bindingPackageVersion) !== '$version'" "$tmp"; then
+        echo "Error: no version literal for $current replaced in $file"
+        rm -f "$tmp"
+        exit 1
+    fi
+    cat "$tmp" >"$file"
+    rm -f "$tmp"
+    echo "Updated: $file"
+}
+
 # Update scrape-core and scrape-cli versions in workspace dependencies
 update_workspace_deps() {
     local file="$1"
@@ -242,6 +266,8 @@ main() {
     # Update Node.js package.json
     update_package_json "$PROJECT_ROOT/crates/scrape-node/package.json" "$new_version"
     update_package_json_optional_deps "$PROJECT_ROOT/crates/scrape-node/package.json" "$new_version"
+
+    update_node_loader "$PROJECT_ROOT/crates/scrape-node/index.js" "$current_version" "$new_version"
 
     # Update WASM package.json
     update_package_json "$PROJECT_ROOT/crates/scrape-wasm/package.json" "$new_version"

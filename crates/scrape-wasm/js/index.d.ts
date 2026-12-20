@@ -1,8 +1,24 @@
 /**
  * scrape-rs - High-performance HTML parsing library for browsers (WASM)
  *
- * @module @scrape-rs/wasm
+ * @module @fast-scrape/wasm
  */
+
+/** A CSS selector compiled once for repeated matching. */
+export declare class CompiledSelector {
+	private constructor();
+
+	/**
+	 * Compile a CSS selector.
+	 * @param selector - CSS selector string
+	 * @returns The compiled selector
+	 * @throws Error if the selector syntax is invalid
+	 */
+	static compile(selector: string): CompiledSelector;
+
+	/** The selector string this was compiled from. */
+	readonly source: string;
+}
 
 /** Configuration options for HTML parsing. */
 export declare class SoupConfig {
@@ -108,6 +124,72 @@ export declare class Tag {
 	 */
 	select(selector: string): Tag[];
 
+	/** Get all ancestor elements, from the parent toward the root. */
+	readonly parents: Tag[];
+
+	/** Alias for `parents`. */
+	readonly ancestors: Tag[];
+
+	/**
+	 * Find the nearest ancestor matching a CSS selector.
+	 * @param selector - CSS selector string
+	 * @returns The nearest matching ancestor, or undefined if not found
+	 * @throws Error if the selector syntax is invalid
+	 */
+	closest(selector: string): Tag | undefined;
+
+	/** Get all following sibling elements. */
+	readonly nextSiblings: Tag[];
+
+	/** Get all preceding sibling elements, nearest first. */
+	readonly prevSiblings: Tag[];
+
+	/** Get all sibling elements, excluding this one. */
+	readonly siblings: Tag[];
+
+	/** Get the text of all descendant text nodes, in document order. */
+	readonly textNodes: string[];
+
+	/**
+	 * Get the direct children with a tag name, ignoring ASCII case.
+	 * @param name - The tag name
+	 */
+	childrenByName(name: string): Tag[];
+
+	/**
+	 * Get the direct children that have a class.
+	 * @param className - The class name
+	 */
+	childrenByClass(className: string): Tag[];
+
+	/**
+	 * Find the first descendant matching a compiled selector.
+	 * @param selector - Compiled selector
+	 */
+	findCompiled(selector: CompiledSelector): Tag | undefined;
+
+	/**
+	 * Find all descendants matching a compiled selector.
+	 * @param selector - Compiled selector
+	 */
+	selectCompiled(selector: CompiledSelector): Tag[];
+
+	/**
+	 * Get the text of every descendant matching a CSS selector.
+	 * @param selector - CSS selector string
+	 * @throws Error if the selector syntax is invalid
+	 */
+	selectText(selector: string): string[];
+
+	/**
+	 * Get an attribute of every descendant matching a CSS selector.
+	 * @param selector - CSS selector string
+	 * @param attr - Attribute name
+	 * @returns One entry per match, undefined where the attribute is absent
+	 * @throws Error if the selector syntax is invalid
+	 */
+	selectAttr(selector: string, attr: string): (string | undefined)[];
+
 	/** Get the number of direct child elements. */
 	readonly length: number;
 }
@@ -118,8 +200,50 @@ export declare class Soup {
 	 * Parses an HTML string into a Soup document.
 	 * @param html - The HTML string to parse
 	 * @param config - Optional configuration options
+	 * @throws Error if `maxDepth` is exceeded, or in strict mode on malformed HTML
 	 */
-	constructor(html: string, config?: SoupConfig);
+	constructor(html: string, config?: SoupConfig | null);
+
+	/**
+	 * Parse an HTML fragment without the html and body wrappers.
+	 * @param html - The fragment
+	 * @param context - Element the fragment is parsed inside, `body` by default
+	 * @param config - Optional configuration options
+	 * @throws Error if `maxDepth` is exceeded, or in strict mode on malformed HTML
+	 */
+	static parseFragment(
+		html: string,
+		context?: string | null,
+		config?: SoupConfig | null,
+	): Soup;
+
+	/**
+	 * Find the first element matching a compiled selector.
+	 * @param selector - Compiled selector
+	 */
+	findCompiled(selector: CompiledSelector): Tag | undefined;
+
+	/**
+	 * Find all elements matching a compiled selector.
+	 * @param selector - Compiled selector
+	 */
+	selectCompiled(selector: CompiledSelector): Tag[];
+
+	/**
+	 * Get the text of every element matching a CSS selector.
+	 * @param selector - CSS selector string
+	 * @throws Error if the selector syntax is invalid
+	 */
+	selectText(selector: string): string[];
+
+	/**
+	 * Get an attribute of every element matching a CSS selector.
+	 * @param selector - CSS selector string
+	 * @param attr - Attribute name
+	 * @returns One entry per match, undefined where the attribute is absent
+	 * @throws Error if the selector syntax is invalid
+	 */
+	selectAttr(selector: string, attr: string): (string | undefined)[];
 
 	/**
 	 * Find the first element matching a CSS selector.
@@ -172,6 +296,7 @@ export declare class Soup {
  *
  * @param documents - Array of HTML strings to parse
  * @returns Array of Soup documents
+ * @throws Error naming the index of the first document that fails to parse
  *
  * @example
  * ```javascript
@@ -199,16 +324,19 @@ export declare function hasSimdSupport(): boolean;
  */
 export declare function version(): string;
 
+/** Install the panic hook. Runs by itself when the module is initialized. */
+export declare function init(): void;
+
 /**
- * Initialize the WASM module.
- * Must be called before using any other functions.
+ * Load and initialize the WASM module.
+ * Must be called before using any other function.
  *
  * @example
  * ```javascript
- * import init, { Soup } from '@scrape-rs/wasm';
+ * import initWasm, { Soup } from '@fast-scrape/wasm';
  *
- * await init();
+ * await initWasm();
  * const soup = new Soup('<div>Hello</div>');
  * ```
  */
-export default function init(): Promise<void>;
+export default function initWasm(): Promise<void>;

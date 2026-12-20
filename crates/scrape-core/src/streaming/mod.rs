@@ -1,29 +1,28 @@
 //! Streaming HTML parsing and rewriting.
 //!
-//! This module provides streaming HTML parsing capabilities that allow processing
-//! large documents with constant memory usage. Unlike the DOM-based parser which
-//! builds the entire document tree in memory, the streaming parser processes HTML
-//! incrementally using callbacks.
+//! Unlike the DOM-based parser, which builds the entire document tree in memory, the
+//! streaming parser processes HTML in chunks and reports it through callbacks.
+//! No document tree is built, but memory is not constant: it grows with the number of
+//! unclosed elements (the open-element stack) and with the length of an unterminated
+//! token, such as a tag split across chunks, which is buffered whole. Neither is
+//! limited, so cap the input size for untrusted HTML.
 //!
 //! # Features
 //!
-//! - **Constant memory usage**: Process GB-scale documents without loading everything into RAM
+//! - **No DOM**: Process large documents without loading them into RAM
 //! - **Callback-based**: Register handlers for elements, text, and end tags
 //! - **HTML rewriting**: Modify HTML content on-the-fly during streaming
 //! - **Typestate safety**: Compile-time enforcement of valid state transitions
 //!
 //! # Example
 //!
-//! ```ignore
-//! use scrape_core::{StreamingSoup, StreamingConfig};
+//! ```
+//! use scrape_core::{StreamingConfig, StreamingSoup};
 //!
-//! let mut streaming = StreamingSoup::with_config(
-//!     StreamingConfig::default().buffer_size(8192)
-//! );
-//!
+//! let mut streaming = StreamingSoup::with_config(StreamingConfig::new().buffer_size(8192));
 //! streaming.on_element("a[href]", |el| {
 //!     if let Some(href) = el.get_attribute("href") {
-//!         println!("Found link: {}", href);
+//!         println!("Found link: {href}");
 //!     }
 //!     Ok(())
 //! })?;
@@ -31,15 +30,15 @@
 //! let mut processor = streaming.start();
 //! processor.write(b"<html><body><a href='example.com'>Link</a></body></html>")?;
 //! let finished = processor.end()?;
+//! assert_eq!(finished.stats().elements_count, 1);
+//! # Ok::<(), scrape_core::Error>(())
 //! ```
 
 pub mod config;
 pub mod element;
 pub(crate) mod handlers;
 pub mod parser;
-pub mod rewriter;
 
-pub use config::{RewriterConfig, StreamingConfig};
+pub use config::StreamingConfig;
 pub use element::{ContentType, StreamingElement};
 pub use parser::{StreamingSoup, StreamingStats, state};
-pub use rewriter::HtmlRewriter;

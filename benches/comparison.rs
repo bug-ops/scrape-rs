@@ -3,6 +3,8 @@
 //! This benchmark compares performance across different HTML sizes and query types.
 //! Run with: `cargo bench --bench comparison`
 
+#![expect(clippy::unwrap_used, reason = "a benchmark aborts on a broken fixture")]
+
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};

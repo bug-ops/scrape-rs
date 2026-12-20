@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use scrape_core::{Result, StreamingSoup};
+use scrape_core::{ContentType, Result, StreamingElement, StreamingSoup};
 
 #[test]
 fn test_streaming_element_handler() -> Result<()> {
@@ -36,6 +36,43 @@ fn test_streaming_element_handler() -> Result<()> {
 }
 
 #[test]
+fn test_streaming_content_insertion_methods() -> Result<()> {
+    type Insert = fn(&mut StreamingElement<'_, '_, '_>, &str, ContentType);
+    type Expected = fn(&str) -> String;
+    let cases: [(Insert, Expected); 6] = [
+        (|el, c, t| el.before(c, t), |c| format!("{c}<p>x</p>")),
+        (|el, c, t| el.after(c, t), |c| format!("<p>x</p>{c}")),
+        (|el, c, t| el.prepend(c, t), |c| format!("<p>{c}x</p>")),
+        (|el, c, t| el.append(c, t), |c| format!("<p>x{c}</p>")),
+        (|el, c, t| el.set_inner_content(c, t), |c| format!("<p>{c}</p>")),
+        (|el, c, t| el.replace(c, t), str::to_owned),
+    ];
+
+    for (insert, expected) in cases {
+        for (content_type, inserted) in
+            [(ContentType::Text, "&lt;i&gt;"), (ContentType::Html, "<i>")]
+        {
+            let output = Arc::new(Mutex::new(Vec::new()));
+            let sink = Arc::clone(&output);
+            let mut streaming = StreamingSoup::new();
+            streaming.on_element("p", move |el| {
+                insert(el, "<i>", content_type);
+                Ok(())
+            })?;
+
+            let mut processor = streaming
+                .start_with_output(move |bytes| sink.lock().unwrap().extend_from_slice(bytes));
+            processor.write(b"<p>x</p>")?;
+            processor.end()?;
+
+            let output = String::from_utf8(output.lock().unwrap().clone()).unwrap();
+            assert_eq!(output, expected(inserted), "{content_type:?}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn test_streaming_element_modification() -> Result<()> {
     let mut streaming = StreamingSoup::new();
 
@@ -46,12 +83,15 @@ fn test_streaming_element_modification() -> Result<()> {
         Ok(())
     })?;
 
-    let mut processor = streaming.start();
+    let output = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&output);
+    let mut processor =
+        streaming.start_with_output(move |bytes| sink.lock().unwrap().extend_from_slice(bytes));
     processor.write(b"<a href='test.html'>Link</a>")?;
-    let finished = processor.end()?;
+    processor.end()?;
 
     // Verify output contains modifications
-    let output = String::from_utf8_lossy(finished.output());
+    let output = String::from_utf8(output.lock().unwrap().clone()).unwrap();
     assert!(output.contains("target=\"_blank\""));
     assert!(output.contains("rel=\"noopener\""));
 
@@ -80,11 +120,8 @@ fn test_streaming_multi_chunk() -> Result<()> {
 
     let finished = processor.end()?;
 
-    // Each write() creates a new rewriter, so stats accumulate
-    // But because we write 4 times, we get counts for each chunk
-    // The actual count depends on how lol_html parses across chunks
     let count_value = *count.lock().unwrap();
-    assert!(count_value >= 2, "Should find at least 2 paragraphs");
+    assert_eq!(count_value, 2);
     assert_eq!(finished.stats().elements_count, count_value);
 
     Ok(())
@@ -152,16 +189,19 @@ fn test_streaming_attribute_operations() -> Result<()> {
         Ok(())
     })?;
 
-    let mut processor = streaming.start();
+    let output = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&output);
+    let mut processor =
+        streaming.start_with_output(move |bytes| sink.lock().unwrap().extend_from_slice(bytes));
     processor.write(b"<img src='test.jpg' alt='Test'>")?;
-    let finished = processor.end()?;
+    processor.end()?;
 
     // Verify attribute was read
     assert_eq!(attrs.lock().unwrap().len(), 1);
     assert_eq!(attrs.lock().unwrap()[0], "test.jpg");
 
     // Verify output has modifications
-    let output = String::from_utf8_lossy(finished.output());
+    let output = String::from_utf8(output.lock().unwrap().clone()).unwrap();
     assert!(output.contains("loading=\"lazy\""));
     assert!(!output.contains("alt="));
 

@@ -1,5 +1,7 @@
 //! Tests for parser module.
 
+use std::assert_matches;
+
 use super::{Html5everParser, ParseConfig, ParseError, Parser};
 use crate::dom::{Document, NodeId, NodeKind};
 
@@ -13,7 +15,12 @@ fn test_parse_config_default() {
 
 #[test]
 fn test_parse_config_custom() {
-    let config = ParseConfig { max_depth: 256, preserve_whitespace: true, include_comments: true };
+    let config = ParseConfig {
+        max_depth: 256,
+        preserve_whitespace: true,
+        include_comments: true,
+        strict_mode: false,
+    };
     assert_eq!(config.max_depth, 256);
     assert!(config.preserve_whitespace);
     assert!(config.include_comments);
@@ -35,7 +42,7 @@ fn test_parse_empty_input() {
     let parser = Html5everParser;
     let result = parser.parse("");
 
-    assert!(matches!(result, Err(ParseError::EmptyInput)));
+    assert_matches!(result, Err(ParseError::EmptyInput));
 }
 
 #[test]
@@ -43,7 +50,7 @@ fn test_parse_whitespace_only() {
     let parser = Html5everParser;
     let result = parser.parse("   \n\t   ");
 
-    assert!(matches!(result, Err(ParseError::EmptyInput)));
+    assert_matches!(result, Err(ParseError::EmptyInput));
 }
 
 #[test]
@@ -55,7 +62,7 @@ fn test_parse_with_max_depth_exceeded() {
     let html = "<div><div><div><div><div>deep</div></div></div></div></div>";
     let result = parser.parse_with_config(html, &config);
 
-    assert!(matches!(result, Err(ParseError::MaxDepthExceeded { max_depth: 3, .. })));
+    assert_matches!(result, Err(ParseError::MaxDepthExceeded { max_depth: 3, .. }));
 }
 
 #[test]
@@ -67,7 +74,7 @@ fn test_parse_with_max_depth_zero() {
     let html = "<div>text</div>";
     let result = parser.parse_with_config(html, &config);
 
-    assert!(matches!(result, Err(ParseError::MaxDepthExceeded { max_depth: 0, .. })));
+    assert_matches!(result, Err(ParseError::MaxDepthExceeded { max_depth: 0, .. }));
 }
 
 #[test]

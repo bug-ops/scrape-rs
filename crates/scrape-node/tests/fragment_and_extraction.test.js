@@ -307,17 +307,17 @@ describe("Text Nodes", () => {
 
 		assert.ok(hasFirst);
 		assert.ok(hasLast);
-		assert.ok(!hasMiddle); // Middle is inside span
+		assert.ok(hasMiddle);
 	});
 
-	it("should return empty for no direct text", () => {
+	it("should include descendant text nodes", () => {
 		const html = "<div><span>No direct text</span></div>";
 		const soup = new Soup(html);
 		const div = soup.find("div");
 
 		const textNodes = div?.textNodes || [];
 		const nonEmptyNodes = textNodes.filter((t) => t.trim() !== "");
-		assert.strictEqual(nonEmptyNodes.length, 0);
+		assert.strictEqual(nonEmptyNodes.length, 1);
 	});
 
 	it("should preserve whitespace", () => {

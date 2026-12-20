@@ -26,12 +26,14 @@ scrape-core supports optional features:
 scrape-core = { version = "0.2", features = ["streaming", "parallel", "simd"] }
 ```
 
+scrape-core requires Rust 1.100 or later.
+
 | Feature | Description | Default |
 |---------|-------------|---------|
-| `streaming` | Enable streaming parser with constant memory usage | No |
+| `streaming` | Enable the streaming parser, which processes HTML in chunks | No |
 | `parallel` | Enable parallel batch processing with Rayon | No |
 | `simd` | Enable SIMD-accelerated text processing | No |
-| `serde` | Enable serialization support | No |
+| `full` | Enable all of the above | No |
 
 ## Python
 
@@ -49,7 +51,7 @@ uv pip install fast-scrape
 
 ### Requirements
 
-- Python 3.10 or later
+- Python 3.11 or later, including 3.15
 - Supported platforms: Linux (x86_64, aarch64), macOS (x86_64, aarch64), Windows (x86_64)
 
 ### Virtual Environment
@@ -85,7 +87,7 @@ yarn add @fast-scrape/node
 ### Requirements
 
 - Node.js 20 or later
-- Supported platforms: Linux (x86_64, aarch64), macOS (x86_64, aarch64), Windows (x86_64)
+- Supported platforms: Linux (x86_64 glibc and musl, aarch64 glibc), macOS (x86_64, aarch64), Windows (x86_64)
 
 ### TypeScript Support
 
@@ -96,19 +98,19 @@ TypeScript types are included automatically. No additional `@types` package is n
 Install via npm:
 
 ```bash
-npm install @scrape-rs/wasm
+npm install @fast-scrape/wasm
 ```
 
 Or with pnpm:
 
 ```bash
-pnpm add @scrape-rs/wasm
+pnpm add @fast-scrape/wasm
 ```
 
 ### Usage in Browser
 
 ```typescript
-import init, { Soup } from '@scrape-rs/wasm';
+import init, { Soup } from '@fast-scrape/wasm';
 
 // Initialize WASM module (required once)
 await init();
@@ -156,11 +158,7 @@ After installation, verify it works:
 
 ### Rust
 
-```bash
-cargo run --example basic
-```
-
-Or create a test file:
+Create a test file:
 
 ```rust
 use scrape_core::Soup;
@@ -196,7 +194,7 @@ Create a test HTML file:
 </head>
 <body>
     <script type="module">
-        import init, { Soup } from './node_modules/@scrape-rs/wasm/scrape_wasm.js';
+        import init, { Soup } from './node_modules/@fast-scrape/wasm/scrape_wasm.js';
 
         await init();
         const soup = new Soup('<h1>Hello WASM</h1>');
@@ -212,7 +210,7 @@ Create a test HTML file:
 
 ### Rust: Compilation Errors
 
-If you see compilation errors, ensure you're using Rust 1.88 or later:
+If you see compilation errors, ensure you're using Rust 1.100 or later:
 
 ```bash
 rustc --version
@@ -221,7 +219,7 @@ rustup update
 
 ### Python: No Matching Distribution
 
-If you get "no matching distribution found", ensure you're using Python 3.10+:
+If you get "no matching distribution found", ensure you're using Python 3.11+:
 
 ```bash
 python --version

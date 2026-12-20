@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use pyo3::{exceptions::PyKeyError, prelude::*, types::PyDict};
-use scrape_core::{Document, NodeId, NodeKind, Soup};
+use scrape_core::{Document, NodeId, Soup, Tag as CoreTag};
 
 use crate::{error::IntoPyErr, selector::PyCompiledSelector};
 
@@ -34,6 +34,18 @@ impl PyTag {
     fn doc(&self) -> &Document {
         self.soup.document()
     }
+
+    fn as_core(&self) -> CoreTag<'_> {
+        CoreTag::new(self.doc(), self.id)
+    }
+
+    fn wrap(&self, tag: CoreTag<'_>) -> Self {
+        Self::new(Arc::clone(&self.soup), tag.node_id())
+    }
+
+    fn wrap_all<'a>(&self, tags: impl IntoIterator<Item = CoreTag<'a>>) -> Vec<Self> {
+        tags.into_iter().map(|tag| self.wrap(tag)).collect()
+    }
 }
 
 #[pymethods]
@@ -43,31 +55,25 @@ impl PyTag {
     /// Get the tag name (e.g., "div", "span").
     #[getter]
     fn name(&self) -> Option<String> {
-        self.doc().get(self.id).and_then(|n| n.kind.tag_name()).map(String::from)
+        self.as_core().name().map(String::from)
     }
 
     /// Get the text content of this element and all descendants.
     #[getter]
     fn text(&self) -> String {
-        let mut result = String::new();
-        scrape_core::serialize::collect_text(self.doc(), self.id, &mut result);
-        result
+        self.as_core().text()
     }
 
     /// Get the inner HTML content (excluding this element's tags).
     #[getter]
     fn inner_html(&self) -> String {
-        let mut result = String::new();
-        scrape_core::serialize::serialize_inner_html(self.doc(), self.id, &mut result);
-        result
+        self.as_core().inner_html()
     }
 
     /// Get the outer HTML (including this element's tags).
     #[getter]
     fn outer_html(&self) -> String {
-        let mut result = String::new();
-        scrape_core::serialize::serialize_node(self.doc(), self.id, &mut result);
-        result
+        self.as_core().outer_html()
     }
 
     // ==================== Attribute Methods ====================
@@ -80,11 +86,7 @@ impl PyTag {
     /// Returns:
     ///     The attribute value, or None if not present.
     fn get(&self, name: &str) -> Option<String> {
-        self.doc()
-            .get(self.id)
-            .and_then(|n| n.kind.attributes())
-            .and_then(|attrs| attrs.get(name))
-            .cloned()
+        self.as_core().get(name).map(String::from)
     }
 
     /// Check if the element has an attribute.
@@ -95,10 +97,7 @@ impl PyTag {
     /// Returns:
     ///     True if the attribute exists.
     fn has_attr(&self, name: &str) -> bool {
-        self.doc()
-            .get(self.id)
-            .and_then(|n| n.kind.attributes())
-            .is_some_and(|attrs| attrs.contains_key(name))
+        self.as_core().has_attr(name)
     }
 
     /// Get all attributes as a dictionary.
@@ -106,7 +105,7 @@ impl PyTag {
     fn attrs<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let dict = PyDict::new(py);
         if let Some(node) = self.doc().get(self.id)
-            && let Some(attrs) = node.kind.attributes()
+            && let Some(attrs) = node.kind().attributes()
         {
             for (k, v) in attrs {
                 dict.set_item(k, v)?;
@@ -123,98 +122,56 @@ impl PyTag {
     /// Returns:
     ///     True if the element has the class.
     fn has_class(&self, class_name: &str) -> bool {
-        self.get("class").is_some_and(|classes| classes.split_whitespace().any(|c| c == class_name))
+        self.as_core().has_class(class_name)
     }
 
     /// Get all classes as a list.
     #[getter]
     fn classes(&self) -> Vec<String> {
-        self.get("class")
-            .map(|s| s.split_whitespace().map(String::from).collect())
-            .unwrap_or_default()
+        self.as_core().classes().map(String::from).collect()
     }
 
     // ==================== Navigation Properties ====================
 
     /// Get the parent element.
     #[getter]
-    fn parent(&self) -> Option<PyTag> {
-        let doc = self.doc();
-        doc.parent(self.id).and_then(|parent_id| {
-            let node = doc.get(parent_id)?;
-            if node.kind.is_element() {
-                Some(PyTag::new(Arc::clone(&self.soup), parent_id))
-            } else {
-                None
-            }
-        })
+    fn parent(&self) -> Option<Self> {
+        self.as_core().parent().map(|tag| self.wrap(tag))
     }
 
     /// Get all child elements.
     #[getter]
-    fn children(&self) -> Vec<PyTag> {
-        self.doc()
-            .children(self.id)
-            .elements()
-            .map(|id| PyTag::new(Arc::clone(&self.soup), id))
-            .collect()
+    fn children(&self) -> Vec<Self> {
+        self.wrap_all(self.as_core().children())
     }
 
     /// Get the next sibling element.
     #[getter]
-    fn next_sibling(&self) -> Option<PyTag> {
-        let doc = self.doc();
-        let mut current = doc.next_sibling(self.id);
-        while let Some(sibling_id) = current {
-            if let Some(node) = doc.get(sibling_id)
-                && node.kind.is_element()
-            {
-                return Some(PyTag::new(Arc::clone(&self.soup), sibling_id));
-            }
-            current = doc.next_sibling(sibling_id);
-        }
-        None
+    fn next_sibling(&self) -> Option<Self> {
+        self.as_core().next_sibling().map(|tag| self.wrap(tag))
     }
 
     /// Get the previous sibling element.
     #[getter]
-    fn prev_sibling(&self) -> Option<PyTag> {
-        let doc = self.doc();
-        let mut current = doc.prev_sibling(self.id);
-        while let Some(sibling_id) = current {
-            if let Some(node) = doc.get(sibling_id)
-                && node.kind.is_element()
-            {
-                return Some(PyTag::new(Arc::clone(&self.soup), sibling_id));
-            }
-            current = doc.prev_sibling(sibling_id);
-        }
-        None
+    fn prev_sibling(&self) -> Option<Self> {
+        self.as_core().prev_sibling().map(|tag| self.wrap(tag))
     }
 
     /// Get all descendant elements.
     #[getter]
-    fn descendants(&self) -> Vec<PyTag> {
-        self.doc()
-            .descendants(self.id)
-            .elements()
-            .map(|id| PyTag::new(Arc::clone(&self.soup), id))
-            .collect()
+    fn descendants(&self) -> Vec<Self> {
+        self.wrap_all(self.as_core().descendants())
     }
 
     /// Get all ancestor elements (from parent toward root).
     #[getter]
-    fn parents(&self) -> Vec<PyTag> {
-        self.doc()
-            .ancestors(self.id)
-            .elements()
-            .map(|id| PyTag::new(Arc::clone(&self.soup), id))
-            .collect()
+    fn parents(&self) -> Vec<Self> {
+        self.wrap_all(self.as_core().parents())
     }
 
     /// Get all ancestor elements (alias for parents).
     #[getter]
-    fn ancestors(&self) -> Vec<PyTag> {
+    fn ancestors(&self) -> Vec<Self> {
         self.parents()
     }
 
@@ -228,56 +185,29 @@ impl PyTag {
     ///
     /// Raises:
     ///     ValueError: If the selector syntax is invalid.
-    fn closest(&self, selector: &str) -> PyResult<Option<PyTag>> {
-        use scrape_core::query::{matches_selector_list, parse_selector};
-
-        let selector_list = parse_selector(selector).map_err(IntoPyErr::into_py_err)?;
-        let doc = self.doc();
-
-        for ancestor_id in doc.ancestors(self.id) {
-            let Some(node) = doc.get(ancestor_id) else {
-                continue;
-            };
-            if !node.kind.is_element() {
-                continue;
-            }
-
-            if matches_selector_list(doc, ancestor_id, &selector_list) {
-                return Ok(Some(PyTag::new(Arc::clone(&self.soup), ancestor_id)));
-            }
-        }
-
-        Ok(None)
+    fn closest(&self, selector: &str) -> PyResult<Option<Self>> {
+        self.as_core()
+            .closest(selector)
+            .map_err(IntoPyErr::into_py_err)
+            .map(|found| found.map(|tag| self.wrap(tag)))
     }
 
     /// Get all following sibling elements.
     #[getter]
-    fn next_siblings(&self) -> Vec<PyTag> {
-        self.doc()
-            .next_siblings(self.id)
-            .elements()
-            .map(|id| PyTag::new(Arc::clone(&self.soup), id))
-            .collect()
+    fn next_siblings(&self) -> Vec<Self> {
+        self.wrap_all(self.as_core().next_siblings())
     }
 
     /// Get all preceding sibling elements (in reverse order).
     #[getter]
-    fn prev_siblings(&self) -> Vec<PyTag> {
-        self.doc()
-            .prev_siblings(self.id)
-            .elements()
-            .map(|id| PyTag::new(Arc::clone(&self.soup), id))
-            .collect()
+    fn prev_siblings(&self) -> Vec<Self> {
+        self.wrap_all(self.as_core().prev_siblings())
     }
 
     /// Get all sibling elements (excluding self, in document order).
     #[getter]
-    fn siblings(&self) -> Vec<PyTag> {
-        self.doc()
-            .siblings(self.id)
-            .elements()
-            .map(|id| PyTag::new(Arc::clone(&self.soup), id))
-            .collect()
+    fn siblings(&self) -> Vec<Self> {
+        self.wrap_all(self.as_core().siblings())
     }
 
     // ==================== Scoped Query Methods ====================
@@ -292,10 +222,11 @@ impl PyTag {
     ///
     /// Raises:
     ///     ValueError: If the selector syntax is invalid.
-    fn find(&self, selector: &str) -> PyResult<Option<PyTag>> {
-        scrape_core::query::find_within(self.doc(), self.id, selector)
+    fn find(&self, selector: &str) -> PyResult<Option<Self>> {
+        self.as_core()
+            .find(selector)
             .map_err(IntoPyErr::into_py_err)
-            .map(|opt| opt.map(|id| PyTag::new(Arc::clone(&self.soup), id)))
+            .map(|found| found.map(|tag| self.wrap(tag)))
     }
 
     /// Find all descendants matching a CSS selector.
@@ -308,14 +239,15 @@ impl PyTag {
     ///
     /// Raises:
     ///     ValueError: If the selector syntax is invalid.
-    fn find_all(&self, selector: &str) -> PyResult<Vec<PyTag>> {
-        scrape_core::query::find_all_within(self.doc(), self.id, selector)
+    fn find_all(&self, selector: &str) -> PyResult<Vec<Self>> {
+        self.as_core()
+            .find_all(selector)
             .map_err(IntoPyErr::into_py_err)
-            .map(|ids| ids.into_iter().map(|id| PyTag::new(Arc::clone(&self.soup), id)).collect())
+            .map(|tags| self.wrap_all(tags))
     }
 
     /// Find all descendants matching a CSS selector (alias for find_all).
-    fn select(&self, selector: &str) -> PyResult<Vec<PyTag>> {
+    fn select(&self, selector: &str) -> PyResult<Vec<Self>> {
         self.find_all(selector)
     }
 
@@ -326,9 +258,8 @@ impl PyTag {
     ///
     /// Returns:
     ///     The first matching Tag, or None if not found.
-    fn find_compiled(&self, selector: &PyCompiledSelector) -> Option<PyTag> {
-        scrape_core::query::find_within_compiled(self.doc(), self.id, &selector.inner)
-            .map(|id| PyTag::new(Arc::clone(&self.soup), id))
+    fn find_compiled(&self, selector: &PyCompiledSelector) -> Option<Self> {
+        self.as_core().find_compiled(&selector.inner).map(|tag| self.wrap(tag))
     }
 
     /// Find all descendants using a pre-compiled selector.
@@ -338,11 +269,8 @@ impl PyTag {
     ///
     /// Returns:
     ///     List of matching Tag instances.
-    fn select_compiled(&self, selector: &PyCompiledSelector) -> Vec<PyTag> {
-        scrape_core::query::find_all_within_compiled(self.doc(), self.id, &selector.inner)
-            .into_iter()
-            .map(|id| PyTag::new(Arc::clone(&self.soup), id))
-            .collect()
+    fn select_compiled(&self, selector: &PyCompiledSelector) -> Vec<Self> {
+        self.wrap_all(self.as_core().select_compiled(&selector.inner))
     }
 
     /// Get all text nodes in this element's subtree.
@@ -350,7 +278,7 @@ impl PyTag {
     /// Returns:
     ///     List of text content strings.
     fn text_nodes(&self) -> Vec<String> {
-        scrape_core::query::TextNodesIter::new(self.doc(), self.id).map(String::from).collect()
+        self.as_core().text_nodes().map(String::from).collect()
     }
 
     /// Get child elements filtered by tag name.
@@ -360,19 +288,8 @@ impl PyTag {
     ///
     /// Returns:
     ///     List of matching child Tag instances.
-    fn children_by_name(&self, name: &str) -> Vec<PyTag> {
-        self.doc()
-            .children(self.id)
-            .filter_map(|child_id| {
-                let node = self.doc().get(child_id)?;
-                if let NodeKind::Element { name: tag_name, .. } = &node.kind
-                    && tag_name.eq_ignore_ascii_case(name)
-                {
-                    return Some(PyTag::new(Arc::clone(&self.soup), child_id));
-                }
-                None
-            })
-            .collect()
+    fn children_by_name(&self, name: &str) -> Vec<Self> {
+        self.wrap_all(self.as_core().children_by_name(name))
     }
 
     /// Get child elements filtered by class name.
@@ -382,20 +299,8 @@ impl PyTag {
     ///
     /// Returns:
     ///     List of matching child Tag instances.
-    fn children_by_class(&self, class_name: &str) -> Vec<PyTag> {
-        self.doc()
-            .children(self.id)
-            .filter_map(|child_id| {
-                let node = self.doc().get(child_id)?;
-                if let NodeKind::Element { attributes, .. } = &node.kind
-                    && let Some(classes) = attributes.get("class")
-                    && classes.split_whitespace().any(|c| c == class_name)
-                {
-                    return Some(PyTag::new(Arc::clone(&self.soup), child_id));
-                }
-                None
-            })
-            .collect()
+    fn children_by_class(&self, class_name: &str) -> Vec<Self> {
+        self.wrap_all(self.as_core().children_by_class(class_name))
     }
 
     /// Extract text content from all descendants matching a CSS selector.
@@ -409,8 +314,7 @@ impl PyTag {
     /// Raises:
     ///     ValueError: If the selector syntax is invalid.
     fn select_text(&self, selector: &str) -> PyResult<Vec<String>> {
-        scrape_core::query::select_text_within(self.doc(), self.id, selector)
-            .map_err(IntoPyErr::into_py_err)
+        self.as_core().select_text(selector).map_err(IntoPyErr::into_py_err)
     }
 
     /// Extract attribute values from all descendants matching a CSS selector.
@@ -425,8 +329,7 @@ impl PyTag {
     /// Raises:
     ///     ValueError: If the selector syntax is invalid.
     fn select_attr(&self, selector: &str, attr: &str) -> PyResult<Vec<Option<String>>> {
-        scrape_core::query::select_attr_within(self.doc(), self.id, selector, attr)
-            .map_err(IntoPyErr::into_py_err)
+        self.as_core().select_attr(selector, attr).map_err(IntoPyErr::into_py_err)
     }
 
     // ==================== Python Special Methods ====================
@@ -452,10 +355,7 @@ impl PyTag {
 
     /// Get number of child elements.
     fn __len__(&self) -> usize {
-        self.doc()
-            .children(self.id)
-            .filter(|child_id| self.doc().get(*child_id).is_some_and(|n| n.kind.is_element()))
-            .count()
+        self.as_core().children().count()
     }
 
     /// Iterate over child elements.
@@ -464,7 +364,7 @@ impl PyTag {
     }
 
     /// Compare two tags for equality (same document, same node).
-    fn __eq__(&self, other: &PyTag) -> bool {
+    fn __eq__(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.soup, &other.soup) && self.id == other.id
     }
 

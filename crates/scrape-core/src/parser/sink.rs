@@ -17,7 +17,7 @@ use html5ever::{
 };
 
 use super::{ParseConfig, ParseError, ParseResult};
-use crate::dom::{Building, DocumentImpl, DocumentIndex, NodeId, NodeKind};
+use crate::dom::{Building, DocumentImpl, NodeId, NodeKind};
 
 // ── Handle ───────────────────────────────────────────────────────────────────
 
@@ -59,12 +59,15 @@ impl SinkHandle {
 
 struct SinkInner {
     document: DocumentImpl<Building>,
-    index: DocumentIndex,
     config: ParseConfig,
     /// Depth of each `NodeId`, used for max-depth enforcement.
     depth_map: HashMap<NodeId, usize>,
+    /// Comments seen before the root element, which adopts them.
+    leading_comments: Vec<NodeId>,
     /// Set to `true` when max depth was exceeded during parsing.
     depth_exceeded: bool,
+    /// First error reported by html5ever; only one is kept so memory stays O(1).
+    first_error: Option<Cow<'static, str>>,
     /// Set of nodes that are `MathML` annotation-xml integration points.
     mathml_annotation_integration_points: std::collections::HashSet<NodeId>,
 }
@@ -73,69 +76,122 @@ impl SinkInner {
     fn new(config: ParseConfig, capacity: usize) -> Self {
         Self {
             document: DocumentImpl::<Building>::with_capacity(capacity),
-            index: DocumentIndex::new(),
             config,
             depth_map: HashMap::new(),
+            leading_comments: Vec::new(),
             depth_exceeded: false,
+            first_error: None,
             mathml_annotation_integration_points: std::collections::HashSet::new(),
         }
     }
 
-    /// Recursively recalculates `depth_map` for `node` and all its descendants,
+    /// Records `depth` for `node`, flagging the parse when it is over the limit.
+    fn set_depth(&mut self, node: NodeId, depth: usize) {
+        self.depth_exceeded |= depth > self.config.max_depth;
+        self.depth_map.insert(node, depth);
+    }
+
+    /// Recalculates `depth_map` for `node` and all its descendants,
     /// given that `node` is now at `new_depth`.
     fn recalc_subtree_depths(&mut self, node: NodeId, new_depth: usize) {
-        self.depth_map.insert(node, new_depth);
+        self.set_depth(node, new_depth);
         let mut stack = vec![node];
         while let Some(current) = stack.pop() {
             let child_depth = self.depth_map.get(&current).copied().unwrap_or(new_depth) + 1;
-            let mut child = self.document.get(current).and_then(|n| n.first_child);
+            let mut child = self.document.first_child(current);
             while let Some(child_id) = child {
-                self.depth_map.insert(child_id, child_depth);
+                self.set_depth(child_id, child_depth);
                 stack.push(child_id);
-                child = self.document.get(child_id).and_then(|n| n.next_sibling);
+                child = self.document.next_sibling(child_id);
             }
         }
     }
 
-    /// Appends a child to `parent`, checking max depth.
-    fn attach(&mut self, parent: &SinkHandle, child: NodeId) -> Result<(), ParseError> {
+    /// Inserts `node` before `sibling`, applying the depth limit to the inserted subtree.
+    fn insert_before(&mut self, sibling: NodeId, node: NodeId) {
+        self.document.insert_before(sibling, node);
+        let parent_depth = self
+            .document
+            .parent(sibling)
+            .and_then(|p| self.depth_map.get(&p).copied())
+            .unwrap_or(0);
+        self.recalc_subtree_depths(node, parent_depth + 1);
+    }
+
+    /// Appends a child to `parent`, unless that would exceed the maximum depth.
+    fn attach(&mut self, parent: &SinkHandle, child: &SinkHandle) {
+        let Some(child_id) = child.node_id() else { return };
         let parent_depth = match parent {
             SinkHandle::Document => 0,
             SinkHandle::Node(id) | SinkHandle::Template(_, id) => {
-                *self.depth_map.get(id).unwrap_or(&0)
+                self.depth_map.get(id).copied().unwrap_or(0)
             }
-            SinkHandle::Phantom => return Ok(()),
+            SinkHandle::Phantom => return,
         };
 
         let child_depth = parent_depth + 1;
         if child_depth > self.config.max_depth {
             self.depth_exceeded = true;
+            return;
+        }
+        self.depth_map.insert(child_id, child_depth);
+        // The adoption agency fills an element while it is detached, so its subtree moves with it.
+        if self.document.first_child(child_id).is_some() {
+            self.recalc_subtree_depths(child_id, child_depth);
+        }
+        // Template contents are detached, so they inherit the template's depth explicitly.
+        if let Some(contents_id) = child.template_contents_id() {
+            self.depth_map.insert(contents_id, child_depth);
+        }
+
+        match parent {
+            SinkHandle::Document => {
+                // TODO(#316): comments after the root element are dropped.
+                if self.document.root().is_none() {
+                    self.adopt_document_child(child_id);
+                }
+            }
+            SinkHandle::Node(parent_id) => {
+                self.document.append_child(*parent_id, child_id);
+            }
+            SinkHandle::Template(_, contents_id) => {
+                self.document.append_child(*contents_id, child_id);
+            }
+            SinkHandle::Phantom => {}
+        }
+    }
+
+    /// Makes an element the root; anything earlier waits to become its first children.
+    fn adopt_document_child(&mut self, child: NodeId) {
+        if !self.document.get(child).is_some_and(|node| node.kind.is_element()) {
+            self.leading_comments.push(child);
+            return;
+        }
+        self.document.set_root(child);
+        for comment in std::mem::take(&mut self.leading_comments) {
+            self.document.append_child(child, comment);
+        }
+    }
+
+    /// Applies the error policy: the depth limit always fails, html5ever
+    /// diagnostics only fail in strict mode.
+    fn check(&mut self) -> ParseResult<()> {
+        if self.depth_exceeded {
             return Err(ParseError::MaxDepthExceeded {
                 max_depth: self.config.max_depth,
                 span: None,
             });
         }
-        self.depth_map.insert(child, child_depth);
-
-        match parent {
-            SinkHandle::Document => {
-                if self.document.root().is_none() {
-                    self.document.set_root(child);
-                }
+        match self.first_error.take() {
+            Some(message) if self.config.strict_mode => {
+                Err(ParseError::MalformedHtml { message: message.into_owned(), span: None })
             }
-            SinkHandle::Node(parent_id) => {
-                self.document.append_child(*parent_id, child);
-            }
-            SinkHandle::Template(_, contents_id) => {
-                self.document.append_child(*contents_id, child);
-            }
-            SinkHandle::Phantom => {}
+            _ => Ok(()),
         }
-        Ok(())
     }
 
-    /// Creates an element node from html5ever attributes, registers it in the
-    /// id/class index, and stores its `QualName` for `elem_name` lookups.
+    /// Creates an element node from html5ever attributes and stores its `QualName` for `elem_name`
+    /// lookups.
     fn make_element(
         &mut self,
         name: &QualName,
@@ -154,15 +210,8 @@ impl SinkInner {
             attributes.insert(key, attr.value.to_string());
         }
 
-        let node_id = self.document.create_element(tag_name, attributes.clone());
+        let node_id = self.document.create_element(tag_name, attributes);
         qual_names.borrow_mut().insert(node_id, name.clone());
-
-        if let Some(id_attr) = attributes.get("id") {
-            self.index.register_id(id_attr.clone(), node_id);
-        }
-        if let Some(class_attr) = attributes.get("class") {
-            self.index.register_classes(class_attr, node_id);
-        }
 
         if flags.mathml_annotation_xml_integration_point {
             self.mathml_annotation_integration_points.insert(node_id);
@@ -196,7 +245,7 @@ pub struct DocBuilderSink {
 
 impl DocBuilderSink {
     /// Creates a new sink with the given parse configuration and arena capacity.
-    pub fn new(config: ParseConfig, capacity: usize) -> Self {
+    pub(crate) fn new(config: ParseConfig, capacity: usize) -> Self {
         Self {
             inner: RefCell::new(SinkInner::new(config, capacity)),
             qual_names: RefCell::new(HashMap::new()),
@@ -207,18 +256,12 @@ impl DocBuilderSink {
     ///
     /// # Errors
     ///
-    /// Returns `MaxDepthExceeded` if the HTML exceeded `config.max_depth`.
-    pub fn finish_document(self) -> ParseResult<crate::dom::Document> {
-        let inner = self.inner.into_inner();
-        if inner.depth_exceeded {
-            return Err(ParseError::MaxDepthExceeded {
-                max_depth: inner.config.max_depth,
-                span: None,
-            });
-        }
-        let mut doc = inner.document.build();
-        doc.set_index(inner.index);
-        Ok(doc)
+    /// Returns `MaxDepthExceeded` if the HTML exceeded `config.max_depth`, or
+    /// `MalformedHtml` if it is malformed and `config.strict_mode` is set.
+    pub(crate) fn finish_document(self) -> ParseResult<crate::dom::Document> {
+        let mut inner = self.inner.into_inner();
+        inner.check()?;
+        Ok(inner.document.build())
     }
 }
 
@@ -245,8 +288,8 @@ impl TreeSink for DocBuilderSink {
         self
     }
 
-    fn parse_error(&self, _msg: Cow<'static, str>) {
-        // html5ever parse errors are informational; error recovery is automatic.
+    fn parse_error(&self, msg: Cow<'static, str>) {
+        self.inner.borrow_mut().first_error.get_or_insert(msg);
     }
 
     fn get_document(&self) -> Self::Handle {
@@ -299,15 +342,11 @@ impl TreeSink for DocBuilderSink {
                     .is_some_and(|id| inner.document.try_append_text_to_last_child(id, &text));
                 if !merged {
                     let node_id = inner.document.create_text(text.to_string());
-                    let _ = inner.attach(parent, node_id);
+                    inner.attach(parent, &SinkHandle::Node(node_id));
                 }
             }
             NodeOrText::AppendNode(handle) => {
-                if matches!(handle, SinkHandle::Phantom) {
-                    return;
-                }
-                let Some(node_id) = handle.node_id() else { return };
-                let _ = inner.attach(parent, node_id);
+                inner.attach(parent, &handle);
             }
         }
     }
@@ -327,7 +366,7 @@ impl TreeSink for DocBuilderSink {
                     .is_some_and(|prev_id| inner.document.try_append_text_to_node(prev_id, &text));
                 if !merged {
                     let node_id = inner.document.create_text(text.to_string());
-                    inner.document.insert_before(sibling_id, node_id);
+                    inner.insert_before(sibling_id, node_id);
                 }
             }
             NodeOrText::AppendNode(handle) => {
@@ -335,15 +374,7 @@ impl TreeSink for DocBuilderSink {
                 if inner.document.get(node_id).and_then(|n| n.parent).is_some() {
                     inner.document.remove_from_parent(node_id);
                 }
-                inner.document.insert_before(sibling_id, node_id);
-                // Update depth_map for the inserted node and its subtree.
-                let parent_depth = inner
-                    .document
-                    .get(sibling_id)
-                    .and_then(|n| n.parent)
-                    .and_then(|p| inner.depth_map.get(&p).copied())
-                    .unwrap_or(0);
-                inner.recalc_subtree_depths(node_id, parent_depth + 1);
+                inner.insert_before(sibling_id, node_id);
             }
         }
     }
@@ -472,24 +503,18 @@ pub fn parse_html_fragment(
         .read_from(&mut html.as_bytes())
         .map_err(|e| ParseError::InternalError(e.to_string()))?;
 
-    finish_fragment(sink, config)
+    finish_fragment(sink)
 }
 
 /// Finalises a fragment sink by unwrapping the html/body wrappers that
 /// html5ever adds around fragment content, then building the final `Document`.
-fn finish_fragment(
-    sink: DocBuilderSink,
-    config: &ParseConfig,
-) -> ParseResult<crate::dom::Document> {
-    let inner = sink.inner.into_inner();
-    if inner.depth_exceeded {
-        return Err(ParseError::MaxDepthExceeded { max_depth: inner.config.max_depth, span: None });
-    }
-    let mut doc = inner.document.build();
-    doc.set_index(inner.index);
+fn finish_fragment(sink: DocBuilderSink) -> ParseResult<crate::dom::Document> {
+    let mut inner = sink.inner.into_inner();
+    inner.check()?;
+    let SinkInner { document: mut doc, config, .. } = inner;
 
     // html5ever fragment parsing wraps the content in <html><body>; unwrap it.
-    let Some(root) = doc.root() else { return Ok(doc) };
+    let Some(root) = doc.root() else { return Ok(doc.build()) };
 
     let body = unwrap_single_element_child(&doc, root, "html")
         .and_then(|html_id| unwrap_single_element_child(&doc, html_id, "body"))
@@ -510,22 +535,18 @@ fn finish_fragment(
         })
         .collect();
 
-    if real_children.is_empty() {
-        return Ok(crate::dom::DocumentImpl::default());
+    match real_children.as_slice() {
+        [] => return Ok(crate::dom::Document::default()),
+        [only] => doc.set_root(*only),
+        _ => doc.set_root(fragment_root),
     }
 
-    if real_children.len() == 1 {
-        doc.set_root(real_children[0]);
-    } else {
-        doc.set_root(fragment_root);
-    }
-
-    Ok(doc)
+    Ok(doc.build())
 }
 
 /// Returns the first child of `parent` that is an element named `tag`.
 fn unwrap_single_element_child(
-    doc: &crate::dom::Document,
+    doc: &DocumentImpl<Building>,
     parent: NodeId,
     tag: &str,
 ) -> Option<NodeId> {

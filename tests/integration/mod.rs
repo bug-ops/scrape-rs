@@ -4,6 +4,8 @@
 //! against the Rust implementation. The same test cases are run by Python, Node.js,
 //! and WASM test runners to ensure API consistency across all platforms.
 
+#![expect(clippy::expect_used, reason = "a broken shared fixture must fail the test")]
+
 use std::collections::HashMap;
 
 use scrape_core::Soup;
@@ -20,16 +22,12 @@ struct TestSuite {
 #[derive(Debug, Deserialize)]
 struct Suite {
     name: String,
-    #[allow(dead_code)]
-    description: String,
     cases: Vec<TestCase>,
 }
 
 #[derive(Debug, Deserialize)]
 struct TestCase {
     id: String,
-    #[allow(dead_code)]
-    description: String,
     input: String,
     assertions: Vec<Assertion>,
 }

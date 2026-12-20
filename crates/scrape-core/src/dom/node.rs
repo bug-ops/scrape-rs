@@ -141,23 +141,43 @@ impl NodeKind {
 #[derive(Debug, Clone)]
 pub struct Node {
     /// The kind of node (element, text, or comment).
-    pub kind: NodeKind,
+    pub(crate) kind: NodeKind,
     /// Parent node, if any.
-    pub parent: Option<NodeId>,
+    pub(crate) parent: Option<NodeId>,
     /// First child node.
-    pub first_child: Option<NodeId>,
+    pub(crate) first_child: Option<NodeId>,
     /// Last child node.
-    pub last_child: Option<NodeId>,
+    pub(crate) last_child: Option<NodeId>,
     /// Previous sibling.
-    pub prev_sibling: Option<NodeId>,
+    pub(crate) prev_sibling: Option<NodeId>,
     /// Next sibling.
-    pub next_sibling: Option<NodeId>,
+    pub(crate) next_sibling: Option<NodeId>,
 }
 
 impl Node {
+    /// Returns what this node is (element, text, or comment).
+    ///
+    /// Tree links are navigated through the owning document, which keeps them consistent.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use scrape_core::Soup;
+    ///
+    /// let soup = Soup::parse("<p>hi</p>");
+    /// let p = soup.find("p").unwrap().unwrap();
+    /// let node = soup.document().get(p.node_id()).unwrap();
+    /// assert_eq!(node.kind().tag_name(), Some("p"));
+    /// ```
+    #[inline]
+    #[must_use]
+    pub const fn kind(&self) -> &NodeKind {
+        &self.kind
+    }
+
     /// Creates a new element node.
     #[must_use]
-    pub fn element(name: impl Into<String>, attributes: HashMap<String, String>) -> Self {
+    pub(crate) fn element(name: impl Into<String>, attributes: HashMap<String, String>) -> Self {
         let name = name.into();
         let tag_id = TagId::from_name(&name);
         Self {
@@ -172,7 +192,7 @@ impl Node {
 
     /// Creates a new text node.
     #[must_use]
-    pub fn text(content: impl Into<String>) -> Self {
+    pub(crate) fn text(content: impl Into<String>) -> Self {
         Self {
             kind: NodeKind::Text { content: content.into() },
             parent: None,
@@ -185,7 +205,7 @@ impl Node {
 
     /// Creates a new comment node.
     #[must_use]
-    pub fn comment(content: impl Into<String>) -> Self {
+    pub(crate) fn comment(content: impl Into<String>) -> Self {
         Self {
             kind: NodeKind::Comment { content: content.into() },
             parent: None,

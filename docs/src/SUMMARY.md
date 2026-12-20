@@ -16,7 +16,3 @@
 # Migration Guides
 
 - [Migration Overview](migration/overview.md)
-
-# API Reference
-
-- [Rust API Docs](https://docs.rs/scrape-core)

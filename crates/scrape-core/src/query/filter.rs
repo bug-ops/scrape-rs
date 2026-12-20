@@ -195,8 +195,9 @@ impl Filter {
                     .is_some_and(|classes| crate::simd::contains_class(classes, required_class));
 
                 #[cfg(not(feature = "simd"))]
-                let has_class = class_attr
-                    .is_some_and(|classes| classes.split_whitespace().any(|c| c == required_class));
+                let has_class = class_attr.is_some_and(|classes| {
+                    classes.split_ascii_whitespace().any(|c| c == required_class)
+                });
 
                 if !has_class {
                     return false;
@@ -511,7 +512,7 @@ mod tests {
 
     #[test]
     fn test_find_by_filter_empty_document() {
-        let doc = Document::new();
+        let doc = Document::default();
         let filter = Filter::new().tag("div");
 
         let results = find_by_filter(&doc, &filter);

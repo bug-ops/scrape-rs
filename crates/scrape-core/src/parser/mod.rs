@@ -69,6 +69,7 @@ pub trait Parser: private::Sealed {
     /// Returns [`ParseError`] if parsing fails:
     /// - [`ParseError::EmptyInput`] if the input is empty or whitespace-only
     /// - [`ParseError::MaxDepthExceeded`] if nesting exceeds `config.max_depth`
+    /// - [`ParseError::MalformedHtml`] if `config.strict_mode` is set and the input is malformed
     fn parse_with_config(&self, html: &str, config: &ParseConfig) -> ParseResult<Document>;
 }
 
@@ -79,9 +80,12 @@ pub trait Parser: private::Sealed {
 /// ```rust
 /// use scrape_core::ParseConfig;
 ///
-/// let config = ParseConfig { max_depth: 256, preserve_whitespace: true, include_comments: false };
+/// let mut config = ParseConfig::default();
+/// config.max_depth = 256;
+/// config.strict_mode = true;
 /// ```
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct ParseConfig {
     /// Maximum nesting depth for the DOM tree.
     ///
@@ -98,10 +102,20 @@ pub struct ParseConfig {
     ///
     /// Default: `false`.
     pub include_comments: bool,
+
+    /// Whether to fail on the first html5ever parse error instead of recovering.
+    ///
+    /// A missing doctype counts as an error. Default: `false`.
+    pub strict_mode: bool,
 }
 
 impl Default for ParseConfig {
     fn default() -> Self {
-        Self { max_depth: 512, preserve_whitespace: false, include_comments: false }
+        Self {
+            max_depth: 512,
+            preserve_whitespace: false,
+            include_comments: false,
+            strict_mode: false,
+        }
     }
 }

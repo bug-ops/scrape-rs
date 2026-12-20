@@ -11,7 +11,7 @@ use crate::{
         CompiledSelector, QueryResult, TextNodesIter, find_all_within, find_all_within_compiled,
         find_within, find_within_compiled, select_attr_within, select_text_within,
     },
-    serialize::{collect_text as serialize_collect_text, serialize_node},
+    serialize::{collect_text, serialize_inner_html, serialize_node},
 };
 
 /// A reference to an element in the document.
@@ -58,9 +58,26 @@ pub struct Tag<'a> {
 }
 
 impl<'a> Tag<'a> {
-    /// Creates a new Tag reference.
+    /// Creates a view of the node `id` in `doc`.
+    ///
+    /// This is how code holding a [`NodeId`] (for example a language binding) gets back to the
+    /// navigation and query API.
+    ///
+    /// `id` must have been obtained from `doc`. An id that is out of range for `doc` yields a
+    /// tag whose accessors return `None` or nothing; an in-range id from another document
+    /// resolves to an unspecified node of `doc`. Neither panics.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use scrape_core::{Soup, Tag};
+    ///
+    /// let soup = Soup::parse("<p class=\"a\">x</p>");
+    /// let id = soup.find("p").unwrap().unwrap().node_id();
+    /// assert!(Tag::new(soup.document(), id).has_class("a"));
+    /// ```
     #[must_use]
-    pub(crate) fn new(doc: &'a Document, id: NodeId) -> Self {
+    pub fn new(doc: &'a Document, id: NodeId) -> Self {
         Self { doc, id }
     }
 
@@ -175,7 +192,7 @@ impl<'a> Tag<'a> {
             }
             #[cfg(not(feature = "simd"))]
             {
-                classes.split_whitespace().any(|c| c == class)
+                classes.split_ascii_whitespace().any(|c| c == class)
             }
         })
     }
@@ -194,7 +211,7 @@ impl<'a> Tag<'a> {
     /// }
     /// ```
     pub fn classes(&self) -> impl Iterator<Item = &str> {
-        self.get("class").map(|s| s.split_whitespace()).into_iter().flatten()
+        self.get("class").map(|s| s.split_ascii_whitespace()).into_iter().flatten()
     }
 
     /// Returns the text content of this element and its descendants.
@@ -239,11 +256,7 @@ impl<'a> Tag<'a> {
     /// }
     /// ```
     pub fn text_into(&self, buf: &mut String) {
-        self.collect_text(buf);
-    }
-
-    fn collect_text(&self, buf: &mut String) {
-        serialize_collect_text(self.doc, self.id, buf);
+        collect_text(self.doc, self.id, buf);
     }
 
     /// Returns the inner HTML of this element.
@@ -261,9 +274,7 @@ impl<'a> Tag<'a> {
     #[must_use]
     pub fn inner_html(&self) -> String {
         let mut result = String::new();
-        for child_id in self.doc.children(self.id) {
-            Tag::new(self.doc, child_id).serialize_to(&mut result);
-        }
+        serialize_inner_html(self.doc, self.id, &mut result);
         result
     }
 
@@ -308,7 +319,7 @@ impl<'a> Tag<'a> {
     /// }
     /// ```
     #[must_use]
-    pub fn parent(&self) -> Option<Tag<'a>> {
+    pub fn parent(&self) -> Option<Self> {
         let parent_id = self.doc.parent(self.id)?;
         let parent_node = self.doc.get(parent_id)?;
         if parent_node.kind.is_element() { Some(Tag::new(self.doc, parent_id)) } else { None }
@@ -354,34 +365,16 @@ impl<'a> Tag<'a> {
     /// }
     /// ```
     #[must_use]
-    pub fn next_sibling(&self) -> Option<Tag<'a>> {
-        let mut current = self.doc.next_sibling(self.id);
-        while let Some(sibling_id) = current {
-            if let Some(node) = self.doc.get(sibling_id)
-                && node.kind.is_element()
-            {
-                return Some(Tag::new(self.doc, sibling_id));
-            }
-            current = self.doc.next_sibling(sibling_id);
-        }
-        None
+    pub fn next_sibling(&self) -> Option<Self> {
+        self.next_siblings().next()
     }
 
     /// Returns the previous sibling element.
     ///
     /// Skips text and comment nodes.
     #[must_use]
-    pub fn prev_sibling(&self) -> Option<Tag<'a>> {
-        let mut current = self.doc.prev_sibling(self.id);
-        while let Some(sibling_id) = current {
-            if let Some(node) = self.doc.get(sibling_id)
-                && node.kind.is_element()
-            {
-                return Some(Tag::new(self.doc, sibling_id));
-            }
-            current = self.doc.prev_sibling(sibling_id);
-        }
-        None
+    pub fn prev_sibling(&self) -> Option<Self> {
+        self.prev_siblings().next()
     }
 
     /// Returns an iterator over all descendant elements.
@@ -465,8 +458,8 @@ impl<'a> Tag<'a> {
     ///     assert!(none.is_none());
     /// }
     /// ```
-    pub fn closest(&self, selector: &str) -> QueryResult<Option<Tag<'a>>> {
-        use crate::query::{matches_selector_list, parse_selector};
+    pub fn closest(&self, selector: &str) -> QueryResult<Option<Self>> {
+        use crate::query::{matches_selector, parse_selector};
 
         // Parse selector
         let selector_list = parse_selector(selector)?;
@@ -481,7 +474,7 @@ impl<'a> Tag<'a> {
             }
 
             // Test if ancestor matches selector
-            if matches_selector_list(self.doc, ancestor_id, &selector_list) {
+            if matches_selector(self.doc, ancestor_id, &selector_list) {
                 return Ok(Some(Tag::new(self.doc, ancestor_id)));
             }
         }
@@ -597,7 +590,7 @@ impl<'a> Tag<'a> {
     ///     assert!(item.is_some());
     /// }
     /// ```
-    pub fn find(&self, selector: &str) -> QueryResult<Option<Tag<'a>>> {
+    pub fn find(&self, selector: &str) -> QueryResult<Option<Self>> {
         find_within(self.doc, self.id, selector).map(|opt| opt.map(|id| Tag::new(self.doc, id)))
     }
 
@@ -619,7 +612,7 @@ impl<'a> Tag<'a> {
     ///     assert_eq!(items.len(), 3);
     /// }
     /// ```
-    pub fn find_all(&self, selector: &str) -> QueryResult<Vec<Tag<'a>>> {
+    pub fn find_all(&self, selector: &str) -> QueryResult<Vec<Self>> {
         find_all_within(self.doc, self.id, selector)
             .map(|ids| ids.into_iter().map(|id| Tag::new(self.doc, id)).collect())
     }
@@ -632,7 +625,7 @@ impl<'a> Tag<'a> {
     ///
     /// Returns [`QueryError::InvalidSelector`](crate::QueryError::InvalidSelector) if the selector
     /// syntax is invalid.
-    pub fn select(&self, selector: &str) -> QueryResult<Vec<Tag<'a>>> {
+    pub fn select(&self, selector: &str) -> QueryResult<Vec<Self>> {
         self.find_all(selector)
     }
 
@@ -651,7 +644,7 @@ impl<'a> Tag<'a> {
     /// }
     /// ```
     #[must_use]
-    pub fn find_compiled(&self, selector: &CompiledSelector) -> Option<Tag<'a>> {
+    pub fn find_compiled(&self, selector: &CompiledSelector) -> Option<Self> {
         find_within_compiled(self.doc, self.id, selector).map(|id| Tag::new(self.doc, id))
     }
 
@@ -670,7 +663,7 @@ impl<'a> Tag<'a> {
     /// }
     /// ```
     #[must_use]
-    pub fn select_compiled(&self, selector: &CompiledSelector) -> Vec<Tag<'a>> {
+    pub fn select_compiled(&self, selector: &CompiledSelector) -> Vec<Self> {
         find_all_within_compiled(self.doc, self.id, selector)
             .into_iter()
             .map(|id| Tag::new(self.doc, id))
@@ -800,7 +793,7 @@ impl<'a> Tag<'a> {
             #[cfg(feature = "simd")]
             let matches = crate::simd::contains_class(classes, class);
             #[cfg(not(feature = "simd"))]
-            let matches = classes.split_whitespace().any(|c| c == class);
+            let matches = classes.split_ascii_whitespace().any(|c| c == class);
 
             if matches { Some(Tag::new(doc, child_id)) } else { None }
         })

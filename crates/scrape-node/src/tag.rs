@@ -1,10 +1,13 @@
 //! Node.js wrapper for Tag element.
 
+#![expect(clippy::needless_pass_by_value, reason = "napi extracts arguments by value")]
+#![expect(clippy::use_self, reason = "napi typegen needs the type name in signatures")]
+
 use std::{collections::HashMap, sync::Arc};
 
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
-use scrape_core::{Document, NodeId, NodeKind, Soup as CoreSoup};
+use scrape_core::{Document, NodeId, Soup as CoreSoup, Tag as CoreTag};
 
 use crate::{error::IntoNapiError, selector::CompiledSelector};
 
@@ -36,6 +39,18 @@ impl Tag {
     fn doc(&self) -> &Document {
         self.soup.document()
     }
+
+    fn as_core(&self) -> CoreTag<'_> {
+        CoreTag::new(self.doc(), self.id)
+    }
+
+    fn wrap(&self, tag: CoreTag<'_>) -> Self {
+        Self::new(Arc::clone(&self.soup), tag.node_id())
+    }
+
+    fn wrap_all<'a>(&self, tags: impl IntoIterator<Item = CoreTag<'a>>) -> Vec<Self> {
+        tags.into_iter().map(|tag| self.wrap(tag)).collect()
+    }
 }
 
 #[napi]
@@ -45,31 +60,25 @@ impl Tag {
     /// Get the tag name (e.g., "div", "span").
     #[napi(getter)]
     pub fn name(&self) -> Option<String> {
-        self.doc().get(self.id).and_then(|n| n.kind.tag_name()).map(String::from)
+        self.as_core().name().map(String::from)
     }
 
     /// Get the text content of this element and all descendants.
     #[napi(getter)]
     pub fn text(&self) -> String {
-        let mut result = String::new();
-        scrape_core::serialize::collect_text(self.doc(), self.id, &mut result);
-        result
+        self.as_core().text()
     }
 
     /// Get the inner HTML content (excluding this element's tags).
     #[napi(getter, js_name = "innerHTML")]
     pub fn inner_html(&self) -> String {
-        let mut result = String::new();
-        scrape_core::serialize::serialize_inner_html(self.doc(), self.id, &mut result);
-        result
+        self.as_core().inner_html()
     }
 
     /// Get the outer HTML (including this element's tags).
     #[napi(getter, js_name = "outerHTML")]
     pub fn outer_html(&self) -> String {
-        let mut result = String::new();
-        scrape_core::serialize::serialize_node(self.doc(), self.id, &mut result);
-        result
+        self.as_core().outer_html()
     }
 
     // ==================== Attribute Methods ====================
@@ -80,11 +89,7 @@ impl Tag {
     /// @returns The attribute value, or null if not present
     #[napi(js_name = "attr")]
     pub fn get_attr(&self, name: String) -> Option<String> {
-        self.doc()
-            .get(self.id)
-            .and_then(|n| n.kind.attributes())
-            .and_then(|attrs| attrs.get(&name))
-            .cloned()
+        self.as_core().get(&name).map(String::from)
     }
 
     /// Get an attribute value by name (alias for attr).
@@ -102,16 +107,13 @@ impl Tag {
     /// @returns True if the attribute exists
     #[napi(js_name = "hasAttr")]
     pub fn has_attr(&self, name: String) -> bool {
-        self.doc()
-            .get(self.id)
-            .and_then(|n| n.kind.attributes())
-            .is_some_and(|attrs| attrs.contains_key(&name))
+        self.as_core().has_attr(&name)
     }
 
     /// Get all attributes as an object.
     #[napi(getter)]
     pub fn attrs(&self) -> HashMap<String, String> {
-        self.doc().get(self.id).and_then(|n| n.kind.attributes()).cloned().unwrap_or_default()
+        self.doc().get(self.id).and_then(|n| n.kind().attributes()).cloned().unwrap_or_default()
     }
 
     /// Check if the element has a specific class.
@@ -120,16 +122,13 @@ impl Tag {
     /// @returns True if the element has the class
     #[napi(js_name = "hasClass")]
     pub fn has_class(&self, class_name: String) -> bool {
-        self.get_attr("class".to_string())
-            .is_some_and(|classes| classes.split_whitespace().any(|c| c == class_name))
+        self.as_core().has_class(&class_name)
     }
 
     /// Get all classes as an array.
     #[napi(getter)]
     pub fn classes(&self) -> Vec<String> {
-        self.get_attr("class".to_string())
-            .map(|s| s.split_whitespace().map(String::from).collect())
-            .unwrap_or_default()
+        self.as_core().classes().map(String::from).collect()
     }
 
     // ==================== Navigation Properties ====================
@@ -137,77 +136,37 @@ impl Tag {
     /// Get the parent element.
     #[napi(getter)]
     pub fn parent(&self) -> Option<Tag> {
-        let doc = self.doc();
-        doc.parent(self.id).and_then(|parent_id| {
-            let node = doc.get(parent_id)?;
-            if node.kind.is_element() {
-                Some(Tag::new(Arc::clone(&self.soup), parent_id))
-            } else {
-                None
-            }
-        })
+        self.as_core().parent().map(|tag| self.wrap(tag))
     }
 
     /// Get all direct child elements.
     #[napi(getter)]
     pub fn children(&self) -> Vec<Tag> {
-        self.doc()
-            .children(self.id)
-            .elements()
-            .map(|id| Tag::new(Arc::clone(&self.soup), id))
-            .collect()
+        self.wrap_all(self.as_core().children())
     }
 
     /// Get the next sibling element.
     #[napi(getter, js_name = "nextSibling")]
     pub fn next_sibling(&self) -> Option<Tag> {
-        let doc = self.doc();
-        let mut current = doc.next_sibling(self.id);
-        while let Some(sibling_id) = current {
-            if let Some(node) = doc.get(sibling_id)
-                && node.kind.is_element()
-            {
-                return Some(Tag::new(Arc::clone(&self.soup), sibling_id));
-            }
-            current = doc.next_sibling(sibling_id);
-        }
-        None
+        self.as_core().next_sibling().map(|tag| self.wrap(tag))
     }
 
     /// Get the previous sibling element.
     #[napi(getter, js_name = "prevSibling")]
     pub fn prev_sibling(&self) -> Option<Tag> {
-        let doc = self.doc();
-        let mut current = doc.prev_sibling(self.id);
-        while let Some(sibling_id) = current {
-            if let Some(node) = doc.get(sibling_id)
-                && node.kind.is_element()
-            {
-                return Some(Tag::new(Arc::clone(&self.soup), sibling_id));
-            }
-            current = doc.prev_sibling(sibling_id);
-        }
-        None
+        self.as_core().prev_sibling().map(|tag| self.wrap(tag))
     }
 
     /// Get all descendant elements.
     #[napi(getter)]
     pub fn descendants(&self) -> Vec<Tag> {
-        self.doc()
-            .descendants(self.id)
-            .elements()
-            .map(|id| Tag::new(Arc::clone(&self.soup), id))
-            .collect()
+        self.wrap_all(self.as_core().descendants())
     }
 
     /// Get all ancestor elements (from parent toward root).
     #[napi(getter)]
     pub fn parents(&self) -> Vec<Tag> {
-        self.doc()
-            .ancestors(self.id)
-            .elements()
-            .map(|id| Tag::new(Arc::clone(&self.soup), id))
-            .collect()
+        self.wrap_all(self.as_core().parents())
     }
 
     /// Get all ancestor elements (alias for parents).
@@ -221,57 +180,34 @@ impl Tag {
     /// @param selector - CSS selector string
     /// @returns The nearest matching ancestor Tag, or null if not found
     /// @throws Error if the selector syntax is invalid
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selector is invalid.
     #[napi]
     pub fn closest(&self, selector: String) -> Result<Option<Tag>> {
-        use scrape_core::query::{matches_selector_list, parse_selector};
-
-        let selector_list = parse_selector(&selector).map_err(IntoNapiError::into_napi_error)?;
-        let doc = self.doc();
-
-        for ancestor_id in doc.ancestors(self.id) {
-            let Some(node) = doc.get(ancestor_id) else {
-                continue;
-            };
-            if !node.kind.is_element() {
-                continue;
-            }
-
-            if matches_selector_list(doc, ancestor_id, &selector_list) {
-                return Ok(Some(Tag::new(Arc::clone(&self.soup), ancestor_id)));
-            }
-        }
-
-        Ok(None)
+        self.as_core()
+            .closest(&selector)
+            .map_err(IntoNapiError::into_napi_error)
+            .map(|found| found.map(|tag| self.wrap(tag)))
     }
 
     /// Get all following sibling elements.
     #[napi(getter, js_name = "nextSiblings")]
     pub fn next_siblings(&self) -> Vec<Tag> {
-        self.doc()
-            .next_siblings(self.id)
-            .elements()
-            .map(|id| Tag::new(Arc::clone(&self.soup), id))
-            .collect()
+        self.wrap_all(self.as_core().next_siblings())
     }
 
     /// Get all preceding sibling elements (in reverse order).
     #[napi(getter, js_name = "prevSiblings")]
     pub fn prev_siblings(&self) -> Vec<Tag> {
-        self.doc()
-            .prev_siblings(self.id)
-            .elements()
-            .map(|id| Tag::new(Arc::clone(&self.soup), id))
-            .collect()
+        self.wrap_all(self.as_core().prev_siblings())
     }
 
     /// Get all sibling elements (excluding self, in document order).
     #[napi(getter)]
     pub fn siblings(&self) -> Vec<Tag> {
-        self.doc()
-            .siblings(self.id)
-            .elements()
-            .map(|id| Tag::new(Arc::clone(&self.soup), id))
-            .collect()
+        self.wrap_all(self.as_core().siblings())
     }
 
     // ==================== Scoped Query Methods ====================
@@ -281,11 +217,16 @@ impl Tag {
     /// @param selector - CSS selector string
     /// @returns The first matching Tag, or null if not found
     /// @throws Error if the selector syntax is invalid
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selector is invalid.
     #[napi]
     pub fn find(&self, selector: String) -> Result<Option<Tag>> {
-        scrape_core::query::find_within(self.doc(), self.id, &selector)
+        self.as_core()
+            .find(&selector)
             .map_err(IntoNapiError::into_napi_error)
-            .map(|opt| opt.map(|id| Tag::new(Arc::clone(&self.soup), id)))
+            .map(|found| found.map(|tag| self.wrap(tag)))
     }
 
     /// Find all descendants matching a CSS selector.
@@ -293,14 +234,23 @@ impl Tag {
     /// @param selector - CSS selector string
     /// @returns Array of matching Tag instances
     /// @throws Error if the selector syntax is invalid
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selector is invalid.
     #[napi(js_name = "findAll")]
     pub fn find_all(&self, selector: String) -> Result<Vec<Tag>> {
-        scrape_core::query::find_all_within(self.doc(), self.id, &selector)
+        self.as_core()
+            .find_all(&selector)
             .map_err(IntoNapiError::into_napi_error)
-            .map(|ids| ids.into_iter().map(|id| Tag::new(Arc::clone(&self.soup), id)).collect())
+            .map(|tags| self.wrap_all(tags))
     }
 
     /// Find all descendants matching a CSS selector (alias for findAll).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selector is invalid.
     #[napi]
     pub fn select(&self, selector: String) -> Result<Vec<Tag>> {
         self.find_all(selector)
@@ -308,12 +258,8 @@ impl Tag {
 
     /// Get the number of direct child elements.
     #[napi(getter)]
-    #[allow(clippy::cast_possible_truncation)]
     pub fn length(&self) -> u32 {
-        self.doc()
-            .children(self.id)
-            .filter(|child_id| self.doc().get(*child_id).is_some_and(|n| n.kind.is_element()))
-            .count() as u32
+        u32::try_from(self.as_core().children().count()).unwrap_or(u32::MAX)
     }
 
     // ==================== Compiled Selector Methods ====================
@@ -324,8 +270,7 @@ impl Tag {
     /// @returns The first matching Tag, or null if not found
     #[napi(js_name = "findCompiled")]
     pub fn find_compiled(&self, selector: &CompiledSelector) -> Option<Tag> {
-        scrape_core::query::find_within_compiled(self.doc(), self.id, &selector.inner)
-            .map(|id| Tag::new(Arc::clone(&self.soup), id))
+        self.as_core().find_compiled(&selector.inner).map(|tag| self.wrap(tag))
     }
 
     /// Find all descendants matching a compiled selector.
@@ -334,10 +279,7 @@ impl Tag {
     /// @returns Array of matching Tag instances
     #[napi(js_name = "selectCompiled")]
     pub fn select_compiled(&self, selector: &CompiledSelector) -> Vec<Tag> {
-        scrape_core::query::find_all_within_compiled(self.doc(), self.id, &selector.inner)
-            .into_iter()
-            .map(|id| Tag::new(Arc::clone(&self.soup), id))
-            .collect()
+        self.wrap_all(self.as_core().select_compiled(&selector.inner))
     }
 
     // ==================== Text and Iterator Methods ====================
@@ -355,16 +297,7 @@ impl Tag {
     /// ```
     #[napi(getter, js_name = "textNodes")]
     pub fn text_nodes(&self) -> Vec<String> {
-        self.doc()
-            .children(self.id)
-            .filter_map(|child_id| {
-                let node = self.doc().get(child_id)?;
-                match &node.kind {
-                    NodeKind::Text { content } => Some(content.clone()),
-                    _ => None,
-                }
-            })
-            .collect()
+        self.as_core().text_nodes().map(String::from).collect()
     }
 
     /// Get all direct child elements with a specific tag name.
@@ -381,17 +314,7 @@ impl Tag {
     /// ```
     #[napi(js_name = "childrenByName")]
     pub fn children_by_name(&self, name: String) -> Vec<Tag> {
-        let doc = self.doc();
-        doc.children(self.id)
-            .filter_map(|child_id| {
-                let node = doc.get(child_id)?;
-                if node.kind.is_element() && node.kind.tag_name()? == name {
-                    Some(Tag::new(Arc::clone(&self.soup), child_id))
-                } else {
-                    None
-                }
-            })
-            .collect()
+        self.wrap_all(self.as_core().children_by_name(&name))
     }
 
     /// Get all direct child elements with a specific class.
@@ -408,20 +331,7 @@ impl Tag {
     /// ```
     #[napi(js_name = "childrenByClass")]
     pub fn children_by_class(&self, class_name: String) -> Vec<Tag> {
-        let doc = self.doc();
-        doc.children(self.id)
-            .filter_map(|child_id| {
-                let node = doc.get(child_id)?;
-                if node.kind.is_element() {
-                    let attrs = node.kind.attributes()?;
-                    let classes = attrs.get("class")?;
-                    if classes.split_whitespace().any(|c| c == class_name) {
-                        return Some(Tag::new(Arc::clone(&self.soup), child_id));
-                    }
-                }
-                None
-            })
-            .collect()
+        self.wrap_all(self.as_core().children_by_class(&class_name))
     }
 
     // ==================== Extraction Methods ====================
@@ -439,10 +349,13 @@ impl Tag {
     /// const texts = div.selectText("p");
     /// // texts: ["A", "B"]
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selector is invalid.
     #[napi(js_name = "selectText")]
     pub fn select_text(&self, selector: String) -> Result<Vec<String>> {
-        scrape_core::query::select_text_within(self.doc(), self.id, &selector)
-            .map_err(IntoNapiError::into_napi_error)
+        self.as_core().select_text(&selector).map_err(IntoNapiError::into_napi_error)
     }
 
     /// Extract attribute values from all descendants matching a selector.
@@ -459,10 +372,13 @@ impl Tag {
     /// const hrefs = div.selectAttr("a", "href");
     /// // hrefs: ["/a", "/b"]
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selector is invalid.
     #[napi(js_name = "selectAttr")]
     pub fn select_attr(&self, selector: String, attr: String) -> Result<Vec<Option<String>>> {
-        scrape_core::query::select_attr_within(self.doc(), self.id, &selector, &attr)
-            .map_err(IntoNapiError::into_napi_error)
+        self.as_core().select_attr(&selector, &attr).map_err(IntoNapiError::into_napi_error)
     }
 }
 

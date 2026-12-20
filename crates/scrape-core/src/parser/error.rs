@@ -9,6 +9,7 @@ pub type ParseResult<T> = Result<T, ParseError>;
 
 /// Errors that can occur during HTML parsing.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum ParseError {
     /// Document exceeds maximum nesting depth.
     #[error("maximum nesting depth of {max_depth} exceeded{}", format_position(span.as_ref()))]

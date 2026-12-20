@@ -2,18 +2,18 @@
 
 use thiserror::Error;
 
+use crate::parser::ParseError;
+
 /// Result type alias using [`enum@Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Errors that can occur during HTML parsing and querying.
 #[derive(Debug, Error)]
+#[non_exhaustive]
 pub enum Error {
-    /// Failed to parse HTML document.
-    #[error("failed to parse HTML: {message}")]
-    ParseError {
-        /// Description of what went wrong.
-        message: String,
-    },
+    /// The HTML could not be parsed.
+    #[error("failed to parse HTML")]
+    Parse(#[from] ParseError),
 
     /// Invalid CSS selector syntax.
     #[error("invalid CSS selector: {selector}")]
@@ -66,12 +66,6 @@ pub enum Error {
 }
 
 impl Error {
-    /// Creates a new parse error with the given message.
-    #[must_use]
-    pub fn parse(message: impl Into<String>) -> Self {
-        Self::ParseError { message: message.into() }
-    }
-
     /// Creates a new invalid selector error.
     #[must_use]
     pub fn invalid_selector(selector: impl Into<String>) -> Self {
@@ -220,8 +214,8 @@ mod tests {
 
     #[test]
     fn test_error_display() {
-        let err = Error::parse("unexpected end of input");
-        assert_eq!(err.to_string(), "failed to parse HTML: unexpected end of input");
+        let err = Error::from(ParseError::EmptyInput);
+        assert_eq!(err.to_string(), "failed to parse HTML");
 
         let err = Error::invalid_selector("div[");
         assert_eq!(err.to_string(), "invalid CSS selector: div[");

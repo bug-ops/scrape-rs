@@ -2,7 +2,10 @@
 
 use selectors::SelectorList;
 
-use super::{QueryResult, ScrapeSelector, selector::parse_selector};
+use super::{
+    QueryResult,
+    selector::{ScrapeSelector, parse_selector},
+};
 
 /// A pre-compiled CSS selector for efficient repeated matching.
 ///
@@ -49,7 +52,7 @@ impl CompiledSelector {
 
     /// Returns the underlying selector list for matching.
     #[must_use]
-    pub fn selector_list(&self) -> &SelectorList<ScrapeSelector> {
+    pub(crate) fn selector_list(&self) -> &SelectorList<ScrapeSelector> {
         &self.selector_list
     }
 

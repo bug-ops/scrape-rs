@@ -4,7 +4,6 @@ overrides:
   "@fast-scrape/node-darwin-arm64": "-"
   "@fast-scrape/node-darwin-x64": "-"
   "@fast-scrape/node-linux-arm64-gnu": "-"
-  "@fast-scrape/node-linux-arm64-musl": "-"
   "@fast-scrape/node-linux-x64-gnu": "-"
   "@fast-scrape/node-linux-x64-musl": "-"
   "@fast-scrape/node-win32-x64-msvc": "-"

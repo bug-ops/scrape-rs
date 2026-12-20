@@ -31,11 +31,11 @@ impl PySoup {
     ///     A new Soup instance.
     #[new]
     #[pyo3(signature = (html, config=None))]
-    fn new(html: &str, config: Option<&PySoupConfig>) -> Self {
-        let core_config = config.map(PySoupConfig::to_core).unwrap_or_default();
+    fn new(html: &str, config: Option<&PySoupConfig>) -> PyResult<Self> {
+        let core_config = config.map_or_default(PySoupConfig::to_core);
 
-        let soup = Soup::parse_with_config(html, core_config);
-        Self { inner: Arc::new(soup) }
+        let soup = Soup::parse_with_config(html, core_config).map_err(IntoPyErr::into_py_err)?;
+        Ok(Self { inner: Arc::new(soup) })
     }
 
     /// Parse HTML from a file.
@@ -55,7 +55,7 @@ impl PySoup {
         let html = std::fs::read_to_string(path).map_err(|e| {
             pyo3::exceptions::PyValueError::new_err(format!("Failed to read file: {e}"))
         })?;
-        Ok(Self::new(&html, config))
+        Self::new(&html, config)
     }
 
     /// Find the first element matching a CSS selector.
@@ -141,16 +141,17 @@ impl PySoup {
     ///     A new Soup instance.
     #[staticmethod]
     #[pyo3(signature = (html, context=None, config=None))]
-    fn parse_fragment(html: &str, context: Option<&str>, config: Option<&PySoupConfig>) -> Self {
-        let core_config = config.map(PySoupConfig::to_core).unwrap_or_default();
+    fn parse_fragment(
+        html: &str,
+        context: Option<&str>,
+        config: Option<&PySoupConfig>,
+    ) -> PyResult<Self> {
+        let core_config = config.map_or_default(PySoupConfig::to_core);
 
-        let soup = if let Some(ctx) = context {
-            Soup::parse_fragment_with_config(html, ctx, core_config)
-        } else {
-            Soup::parse_fragment_with_config(html, "body", core_config)
-        };
+        let soup = Soup::parse_fragment_with_config(html, context.unwrap_or("body"), core_config)
+            .map_err(IntoPyErr::into_py_err)?;
 
-        Self { inner: Arc::new(soup) }
+        Ok(Self { inner: Arc::new(soup) })
     }
 
     /// Extract text content from all elements matching a CSS selector.

@@ -1,5 +1,5 @@
 {
-  "name": "@scrape-rs/wasm",
+  "name": "@fast-scrape/wasm",
   "version": "0.2.14",
   "description": "High-performance HTML parsing library for browsers (WASM)",
   "type": "module",
@@ -29,7 +29,7 @@
     "test": "wasm-pack test --headless --firefox",
     "test:chrome": "wasm-pack test --headless --chrome",
     "test:safari": "wasm-pack test --headless --safari",
-    "lint": "biome check --no-errors-on-unmatched js/",
+    "lint": "biome check js/ scripts/",
     "size": "bash scripts/analyze-size.sh"
   },
   "repository": {

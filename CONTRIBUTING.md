@@ -10,11 +10,11 @@ This project adheres to the [Rust Code of Conduct](https://www.rust-lang.org/pol
 
 ### Prerequisites
 
-- [rustup](https://rustup.rs/) for Rust (MSRV 1.88, see `rust-version` in `Cargo.toml`)
+- [rustup](https://rustup.rs/) for Rust (MSRV 1.100, see `rust-version` in `Cargo.toml`)
 - [mise](https://mise.jdx.dev/) for every other tool and for running tasks (CI uses 2026.12.6)
 - Firefox for the WASM browser tests
 
-mise installs the versions pinned in `.config/mise/`: Python 3.12, uv, Node.js 24, pnpm, wasm-pack, mdBook, cargo-nextest, cargo-deny, cargo-llvm-cov and git-cliff. You do not install them yourself.
+mise installs the versions pinned in `.config/mise/`: Python 3.12, uv, Node.js 24, pnpm, wasm-pack, mdBook, cargo-nextest, cargo-deny, cargo-llvm-cov, cargo-semver-checks and git-cliff. You do not install them yourself.
 
 ### Setup
 
@@ -26,7 +26,7 @@ cd scrape-rs
 # Add the Rust toolchains and components the tasks use
 rustup toolchain install stable --component clippy,rustfmt,llvm-tools-preview
 rustup toolchain install nightly --component rustfmt
-rustup toolchain install 1.88
+rustup toolchain install 1.100
 rustup target add wasm32-unknown-unknown
 
 # Trust the project config and install the pinned tools
@@ -73,22 +73,26 @@ While you work, run only the tasks for the part you changed:
 | Rust | `fmt:check`, `lint:clippy`, `lint:clippy-all`, `test:rust`, `test:rust-all`, `build:cli`, `bench:build`, `msrv`, `deny` |
 | Python bindings | `py:lint`, `py:test` |
 | Node.js bindings | `node:lint`, `node:test` |
-| WASM bindings | `wasm:lint`, `wasm:build`, `wasm:test` |
+| WASM bindings | `wasm:lint`, `wasm:build`, `wasm:check-dts`, `wasm:test` |
 | Documentation | `docs` (mdBook), `docs:api` (rustdoc), `test:doc` |
+
+`mise run semver` compares `scrape-core` with its latest crates.io release. CI runs it on every pull request as a signal that a breaking release is due; it does not block merging.
 
 Build and test tasks run their setup steps first: `py:test` builds the extension, and `node:test` installs dependencies and builds the addon. `mise run fmt` rewrites files to fix formatting. `mise tasks ls` lists every task.
 
-`node:build`, which `node:test` and `ci` run, rewrites `crates/scrape-node/index.d.ts`. Do not commit that change ([#276](https://github.com/bug-ops/scrape-rs/issues/276)).
+`node:build`, which `node:test` and `ci` run, regenerates `crates/scrape-node/index.js` and `index.d.ts`. Both files are committed, and CI fails if a build changes them, so commit the regenerated files when you change the Node.js bindings.
+
+`wasm:check-dts` checks that the hand-written `crates/scrape-wasm/js/index.d.ts` declares the same exports and members as the built package. Run it after `wasm:build`.
 
 `wasm:test` uses Firefox. Choose another browser with `BROWSER=chrome mise run wasm:test` (or `safari`).
 
 ### Other Python and Node.js Versions
 
-CI also tests Python 3.10, 3.11, 3.13 and 3.14, and Node.js 22 and 25. To reproduce one of those jobs, set `MISE_ENV` to `py310`, `py311`, `py313`, `py314`, `node22` or `node25` for both commands:
+CI also tests Python 3.11, 3.13, 3.14 and 3.15, and Node.js 22 and 25. To reproduce one of those jobs, set `MISE_ENV` to `py311`, `py313`, `py314`, `py315`, `node22` or `node25` for both commands:
 
 ```bash
-MISE_ENV=py310 mise install
-MISE_ENV=py310 mise run py:test
+MISE_ENV=py311 mise install
+MISE_ENV=py311 mise run py:test
 ```
 
 ### Updating Tool Versions
@@ -99,7 +103,7 @@ Dependabot does not update the tools that mise manages. To update them:
 2. Refresh the lock files, one for the default config and one for each environment:
    ```bash
    mise lock --bump
-   for env in py310 py311 py313 py314 node22 node25; do
+   for env in py311 py313 py314 py315 node22 node25; do
      MISE_ENV=$env mise lock --bump
    done
    ```
@@ -133,6 +137,7 @@ To update mise itself, change the version and all three checksums in `.github/ac
 ```
 crates/
 ├── scrape-core/    # Pure Rust library (no FFI)
+├── scrape-cli/     # Command-line tool
 ├── scrape-py/      # Python bindings (PyO3)
 ├── scrape-node/    # Node.js bindings (napi-rs)
 └── scrape-wasm/    # WASM bindings (wasm-bindgen)
@@ -261,9 +266,9 @@ gh workflow run release.yml -f dry_run=true
 After the release workflow completes, verify:
 
 - [ ] [crates.io/crates/scrape-core](https://crates.io/crates/scrape-core)
-- [ ] [pypi.org/project/scrape-rs](https://pypi.org/project/scrape-rs)
-- [ ] [npmjs.com/package/scrape-rs](https://www.npmjs.com/package/scrape-rs)
-- [ ] [npmjs.com/package/@scrape-rs/wasm](https://www.npmjs.com/package/@scrape-rs/wasm)
+- [ ] [pypi.org/project/fast-scrape](https://pypi.org/project/fast-scrape)
+- [ ] [npmjs.com/package/@fast-scrape/node](https://www.npmjs.com/package/@fast-scrape/node)
+- [ ] [npmjs.com/package/@fast-scrape/wasm](https://www.npmjs.com/package/@fast-scrape/wasm)
 - [ ] GitHub Release created with changelog
 
 ### Troubleshooting
@@ -272,7 +277,7 @@ After the release workflow completes, verify:
 
 **PyPI publish fails**: Ensure the `pypi` environment is configured in GitHub with trusted publishing.
 
-**npm publish fails**: Check that `NPM_TOKEN` has publish access to the `@scrape-rs` scope.
+**npm publish fails**: Check that `NPM_TOKEN` has publish access to the `@fast-scrape` scope.
 
 ## Questions?
 

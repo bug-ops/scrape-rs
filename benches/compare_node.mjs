@@ -57,7 +57,7 @@ async function runBenchmarks() {
     let Soup, cheerio;
     try {
         // Try to import from local build first
-        const localPath = join(__dirname, '..', 'crates', 'scrape-node', 'index.mjs');
+        const localPath = join(__dirname, '..', 'crates', 'scrape-node', 'index.js');
         const scrapeModule = await import(localPath);
         Soup = scrapeModule.Soup;
     } catch (err) {

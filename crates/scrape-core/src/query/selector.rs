@@ -7,7 +7,6 @@
 //! - [`ElementWrapper`] - Adapter implementing [`selectors::Element`] for our DOM
 
 use std::{
-    borrow::Borrow,
     fmt,
     hash::{Hash, Hasher},
 };
@@ -24,115 +23,68 @@ use selectors::{
 use super::error::{QueryError, QueryResult};
 use crate::dom::{Document, NodeId};
 
-/// A CSS value string that implements the traits required by `selectors`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Hash)]
-pub struct CssString(String);
+macro_rules! css_newtype {
+    ($(#[$meta:meta])* $name:ident, $normalize:expr, $to_css:expr) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, PartialEq, Eq, Default, Hash)]
+        pub struct $name(String);
 
-impl CssString {
-    /// Creates a new CSS string.
-    pub fn new(s: impl Into<String>) -> Self {
-        Self(s.into())
-    }
+        impl $name {
+            /// The stored text, after the normalization of the concrete type.
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
 
-    /// Returns the underlying string.
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
+        impl From<&str> for $name {
+            fn from(s: &str) -> Self {
+                let normalize: fn(&str) -> String = $normalize;
+                Self(normalize(s))
+            }
+        }
+
+        impl AsRef<str> for $name {
+            fn as_ref(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl ToCss for $name {
+            fn to_css<W>(&self, dest: &mut W) -> fmt::Result
+            where
+                W: fmt::Write,
+            {
+                let to_css: fn(&str, &mut W) -> fmt::Result = $to_css;
+                to_css(&self.0, dest)
+            }
+        }
+
+        impl precomputed_hash::PrecomputedHash for $name {
+            #[expect(clippy::cast_possible_truncation, reason = "a hash may be truncated")]
+            fn precomputed_hash(&self) -> u32 {
+                use std::collections::hash_map::DefaultHasher;
+
+                let mut hasher = DefaultHasher::new();
+                self.0.hash(&mut hasher);
+                hasher.finish() as u32
+            }
+        }
+    };
 }
 
-impl From<&str> for CssString {
-    fn from(s: &str) -> Self {
-        Self(s.to_owned())
-    }
-}
+css_newtype!(
+    /// A case-preserving CSS string: attribute values, `#id` and `.class` identifiers.
+    CssString,
+    str::to_owned,
+    |s, dest| cssparser::serialize_identifier(s, dest)
+);
 
-impl AsRef<str> for CssString {
-    fn as_ref(&self) -> &str {
-        &self.0
-    }
-}
-
-impl ToCss for CssString {
-    fn to_css<W>(&self, dest: &mut W) -> fmt::Result
-    where
-        W: fmt::Write,
-    {
-        cssparser::serialize_identifier(&self.0, dest)
-    }
-}
-
-impl Borrow<str> for CssString {
-    fn borrow(&self) -> &str {
-        &self.0
-    }
-}
-
-impl precomputed_hash::PrecomputedHash for CssString {
-    #[allow(clippy::cast_possible_truncation)]
-    fn precomputed_hash(&self) -> u32 {
-        use std::collections::hash_map::DefaultHasher;
-
-        let mut hasher = DefaultHasher::new();
-        self.0.hash(&mut hasher);
-        // Intentional truncation for hash value
-        hasher.finish() as u32
-    }
-}
-
-/// A local name (tag name) that implements the traits required by `selectors`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Hash)]
-pub struct CssLocalName(String);
-
-impl CssLocalName {
-    /// Creates a new local name.
-    pub fn new(s: impl Into<String>) -> Self {
-        Self(s.into().to_ascii_lowercase())
-    }
-
-    /// Returns the underlying string.
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl From<&str> for CssLocalName {
-    fn from(s: &str) -> Self {
-        Self(s.to_ascii_lowercase())
-    }
-}
-
-impl AsRef<str> for CssLocalName {
-    fn as_ref(&self) -> &str {
-        &self.0
-    }
-}
-
-impl ToCss for CssLocalName {
-    fn to_css<W>(&self, dest: &mut W) -> fmt::Result
-    where
-        W: fmt::Write,
-    {
-        dest.write_str(&self.0)
-    }
-}
-
-impl Borrow<str> for CssLocalName {
-    fn borrow(&self) -> &str {
-        &self.0
-    }
-}
-
-impl precomputed_hash::PrecomputedHash for CssLocalName {
-    #[allow(clippy::cast_possible_truncation)]
-    fn precomputed_hash(&self) -> u32 {
-        use std::collections::hash_map::DefaultHasher;
-
-        let mut hasher = DefaultHasher::new();
-        self.0.hash(&mut hasher);
-        // Intentional truncation for hash value
-        hasher.finish() as u32
-    }
-}
+css_newtype!(
+    /// A tag or attribute name, lowercased because HTML names are case-insensitive.
+    CssLocalName,
+    str::to_ascii_lowercase,
+    |s, dest| dest.write_str(s)
+);
 
 /// Marker type for our selector implementation.
 ///
@@ -177,7 +129,7 @@ impl ToCss for NonTSPseudoClass {
 
 /// Pseudo-element variants (not supported for matching).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PseudoElement(core::convert::Infallible);
+pub struct PseudoElement(!);
 
 impl selectors::parser::PseudoElement for PseudoElement {}
 
@@ -193,7 +145,7 @@ impl ToCss for PseudoElement {
 impl SelectorImpl for ScrapeSelector {
     type ExtraMatchingData<'a> = ();
     type AttrValue = CssString;
-    type Identifier = CssLocalName;
+    type Identifier = CssString;
     type LocalName = CssLocalName;
     type NamespaceUrl = CssString;
     type NamespacePrefix = CssLocalName;
@@ -229,14 +181,6 @@ impl Parser<'_> for SelectorParser {
 /// # Errors
 ///
 /// Returns [`QueryError::InvalidSelector`] if the selector syntax is invalid.
-///
-/// # Examples
-///
-/// ```rust
-/// use scrape_core::query::parse_selector;
-///
-/// let selectors = parse_selector("div.container > span").unwrap();
-/// ```
 pub fn parse_selector(selector: &str) -> QueryResult<SelectorList<ScrapeSelector>> {
     let mut parser = cssparser::Parser::new(selector);
 
@@ -266,18 +210,6 @@ impl<'a> ElementWrapper<'a> {
     #[must_use]
     pub fn new(doc: &'a Document, id: NodeId) -> Self {
         Self { doc, id }
-    }
-
-    /// Returns the node ID.
-    #[must_use]
-    pub fn node_id(&self) -> NodeId {
-        self.id
-    }
-
-    /// Returns a reference to the document.
-    #[must_use]
-    pub fn document(&self) -> &'a Document {
-        self.doc
     }
 }
 
@@ -463,7 +395,7 @@ impl Element for ElementWrapper<'_> {
         let Some(class_attr) = attrs.get("class") else { return false };
 
         class_attr
-            .split_whitespace()
+            .split_ascii_whitespace()
             .any(|class| case_sensitivity.eq(class.as_bytes(), name.as_str().as_bytes()))
     }
 
@@ -524,26 +456,6 @@ impl Element for ElementWrapper<'_> {
 /// This creates new [`SelectorCaches`] for each call. For batch operations
 /// (e.g., iterating over many elements), use [`matches_selector_with_caches`]
 /// to reuse caches and avoid allocation overhead.
-///
-/// # Examples
-///
-/// ```rust
-/// use scrape_core::{
-///     Html5everParser, Parser,
-///     query::{matches_selector, parse_selector},
-/// };
-///
-/// let parser = Html5everParser;
-/// let doc = parser.parse("<div class=\"foo\"><span id=\"bar\">text</span></div>").unwrap();
-/// let selectors = parse_selector("span#bar").unwrap();
-///
-/// // Find span element and check if it matches
-/// for (id, node) in doc.nodes() {
-///     if node.kind.tag_name() == Some("span") {
-///         assert!(matches_selector(&doc, id, &selectors));
-///     }
-/// }
-/// ```
 #[must_use]
 pub fn matches_selector(
     doc: &Document,
@@ -559,30 +471,6 @@ pub fn matches_selector(
 /// This is more efficient than [`matches_selector`] when matching many elements
 /// against the same selector, as it avoids creating new [`SelectorCaches`]
 /// for each element.
-///
-/// # Examples
-///
-/// ```rust
-/// use scrape_core::{
-///     Html5everParser, Parser,
-///     query::{matches_selector_with_caches, parse_selector},
-/// };
-/// use selectors::context::SelectorCaches;
-///
-/// let parser = Html5everParser;
-/// let doc = parser.parse("<ul><li>A</li><li>B</li><li>C</li></ul>").unwrap();
-/// let selectors = parse_selector("li").unwrap();
-///
-/// // Reuse caches for efficiency when matching many elements
-/// let mut caches = SelectorCaches::default();
-/// let count = doc
-///     .nodes()
-///     .filter(|(id, n)| {
-///         n.kind.is_element() && matches_selector_with_caches(&doc, *id, &selectors, &mut caches)
-///     })
-///     .count();
-/// assert_eq!(count, 3);
-/// ```
 #[must_use]
 pub fn matches_selector_with_caches(
     doc: &Document,
@@ -603,38 +491,6 @@ pub fn matches_selector_with_caches(
     selectors.slice().iter().any(|selector| {
         selectors::matching::matches_selector(selector, 0, None, element, &mut context)
     })
-}
-
-/// Checks if an element matches a selector list.
-///
-/// This is a convenience wrapper around [`matches_selector`] for use with `Tag::closest()`.
-///
-/// # Examples
-///
-/// ```rust
-/// use scrape_core::{
-///     Html5everParser, Parser,
-///     query::{matches_selector_list, parse_selector},
-/// };
-///
-/// let parser = Html5everParser;
-/// let doc = parser.parse("<div class='foo'><span id='bar'>text</span></div>").unwrap();
-/// let selectors = parse_selector("span#bar").unwrap();
-///
-/// // Find span element and check if it matches
-/// for (id, node) in doc.nodes() {
-///     if node.kind.tag_name() == Some("span") {
-///         assert!(matches_selector_list(&doc, id, &selectors));
-///     }
-/// }
-/// ```
-#[must_use]
-pub fn matches_selector_list(
-    doc: &Document,
-    id: NodeId,
-    selector_list: &SelectorList<ScrapeSelector>,
-) -> bool {
-    matches_selector(doc, id, selector_list)
 }
 
 #[cfg(test)]

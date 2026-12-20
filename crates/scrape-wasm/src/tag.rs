@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use js_sys::Object;
-use scrape_core::{Document, NodeId, NodeKind, Soup as CoreSoup};
+use scrape_core::{Document, NodeId, Soup as CoreSoup, Tag as CoreTag};
 use wasm_bindgen::prelude::*;
 
 use crate::selector::CompiledSelector;
@@ -37,6 +37,18 @@ impl Tag {
     fn doc(&self) -> &Document {
         self.soup.document()
     }
+
+    fn as_core(&self) -> CoreTag<'_> {
+        CoreTag::new(self.doc(), self.id)
+    }
+
+    fn wrap(&self, tag: CoreTag<'_>) -> Self {
+        Self::new(Rc::clone(&self.soup), tag.node_id())
+    }
+
+    fn wrap_all<'a>(&self, tags: impl IntoIterator<Item = CoreTag<'a>>) -> Vec<Self> {
+        tags.into_iter().map(|tag| self.wrap(tag)).collect()
+    }
 }
 
 #[wasm_bindgen]
@@ -46,31 +58,25 @@ impl Tag {
     /// Get the tag name (e.g., "div", "span").
     #[wasm_bindgen(getter)]
     pub fn name(&self) -> Option<String> {
-        self.doc().get(self.id).and_then(|n| n.kind.tag_name()).map(String::from)
+        self.as_core().name().map(String::from)
     }
 
     /// Get the text content of this element and all descendants.
     #[wasm_bindgen(getter)]
     pub fn text(&self) -> String {
-        let mut result = String::new();
-        scrape_core::serialize::collect_text(self.doc(), self.id, &mut result);
-        result
+        self.as_core().text()
     }
 
     /// Get the inner HTML content (excluding this element's tags).
     #[wasm_bindgen(getter, js_name = "innerHTML")]
     pub fn inner_html(&self) -> String {
-        let mut result = String::new();
-        scrape_core::serialize::serialize_inner_html(self.doc(), self.id, &mut result);
-        result
+        self.as_core().inner_html()
     }
 
     /// Get the outer HTML (including this element's tags).
     #[wasm_bindgen(getter, js_name = "outerHTML")]
     pub fn outer_html(&self) -> String {
-        let mut result = String::new();
-        scrape_core::serialize::serialize_node(self.doc(), self.id, &mut result);
-        result
+        self.as_core().outer_html()
     }
 
     // ==================== Attribute Methods ====================
@@ -80,11 +86,7 @@ impl Tag {
     /// @param name - The attribute name
     /// @returns The attribute value, or undefined if not present
     pub fn get(&self, name: &str) -> Option<String> {
-        self.doc()
-            .get(self.id)
-            .and_then(|n| n.kind.attributes())
-            .and_then(|attrs| attrs.get(name))
-            .cloned()
+        self.as_core().get(name).map(String::from)
     }
 
     /// Get an attribute value by name (alias for get).
@@ -101,10 +103,7 @@ impl Tag {
     /// @returns True if the attribute exists
     #[wasm_bindgen(js_name = "hasAttr")]
     pub fn has_attr(&self, name: &str) -> bool {
-        self.doc()
-            .get(self.id)
-            .and_then(|n| n.kind.attributes())
-            .is_some_and(|attrs| attrs.contains_key(name))
+        self.as_core().has_attr(name)
     }
 
     /// Get all attributes as an object.
@@ -112,7 +111,7 @@ impl Tag {
     pub fn attrs(&self) -> Object {
         let obj = Object::new();
         if let Some(node) = self.doc().get(self.id)
-            && let Some(attrs) = node.kind.attributes()
+            && let Some(attrs) = node.kind().attributes()
         {
             for (k, v) in attrs {
                 let _ = js_sys::Reflect::set(&obj, &k.into(), &v.into());
@@ -127,98 +126,56 @@ impl Tag {
     /// @returns True if the element has the class
     #[wasm_bindgen(js_name = "hasClass")]
     pub fn has_class(&self, class_name: &str) -> bool {
-        self.get("class").is_some_and(|classes| classes.split_whitespace().any(|c| c == class_name))
+        self.as_core().has_class(class_name)
     }
 
     /// Get all classes as an array.
     #[wasm_bindgen(getter)]
     pub fn classes(&self) -> Vec<String> {
-        self.get("class")
-            .map(|s| s.split_whitespace().map(String::from).collect())
-            .unwrap_or_default()
+        self.as_core().classes().map(String::from).collect()
     }
 
     // ==================== Navigation Properties ====================
 
     /// Get the parent element.
     #[wasm_bindgen(getter)]
-    pub fn parent(&self) -> Option<Tag> {
-        let doc = self.doc();
-        doc.parent(self.id).and_then(|parent_id| {
-            let node = doc.get(parent_id)?;
-            if node.kind.is_element() {
-                Some(Tag::new(Rc::clone(&self.soup), parent_id))
-            } else {
-                None
-            }
-        })
+    pub fn parent(&self) -> Option<Self> {
+        self.as_core().parent().map(|tag| self.wrap(tag))
     }
 
     /// Get all direct child elements.
     #[wasm_bindgen(getter)]
-    pub fn children(&self) -> Vec<Tag> {
-        self.doc()
-            .children(self.id)
-            .elements()
-            .map(|id| Tag::new(Rc::clone(&self.soup), id))
-            .collect()
+    pub fn children(&self) -> Vec<Self> {
+        self.wrap_all(self.as_core().children())
     }
 
     /// Get the next sibling element.
     #[wasm_bindgen(getter, js_name = "nextSibling")]
-    pub fn next_sibling(&self) -> Option<Tag> {
-        let doc = self.doc();
-        let mut current = doc.next_sibling(self.id);
-        while let Some(sibling_id) = current {
-            if let Some(node) = doc.get(sibling_id)
-                && node.kind.is_element()
-            {
-                return Some(Tag::new(Rc::clone(&self.soup), sibling_id));
-            }
-            current = doc.next_sibling(sibling_id);
-        }
-        None
+    pub fn next_sibling(&self) -> Option<Self> {
+        self.as_core().next_sibling().map(|tag| self.wrap(tag))
     }
 
     /// Get the previous sibling element.
     #[wasm_bindgen(getter, js_name = "prevSibling")]
-    pub fn prev_sibling(&self) -> Option<Tag> {
-        let doc = self.doc();
-        let mut current = doc.prev_sibling(self.id);
-        while let Some(sibling_id) = current {
-            if let Some(node) = doc.get(sibling_id)
-                && node.kind.is_element()
-            {
-                return Some(Tag::new(Rc::clone(&self.soup), sibling_id));
-            }
-            current = doc.prev_sibling(sibling_id);
-        }
-        None
+    pub fn prev_sibling(&self) -> Option<Self> {
+        self.as_core().prev_sibling().map(|tag| self.wrap(tag))
     }
 
     /// Get all descendant elements.
     #[wasm_bindgen(getter)]
-    pub fn descendants(&self) -> Vec<Tag> {
-        self.doc()
-            .descendants(self.id)
-            .elements()
-            .map(|id| Tag::new(Rc::clone(&self.soup), id))
-            .collect()
+    pub fn descendants(&self) -> Vec<Self> {
+        self.wrap_all(self.as_core().descendants())
     }
 
     /// Get all ancestor elements (from parent toward root).
     #[wasm_bindgen(getter)]
-    pub fn parents(&self) -> Vec<Tag> {
-        self.doc()
-            .ancestors(self.id)
-            .elements()
-            .map(|id| Tag::new(Rc::clone(&self.soup), id))
-            .collect()
+    pub fn parents(&self) -> Vec<Self> {
+        self.wrap_all(self.as_core().parents())
     }
 
     /// Get all ancestor elements (alias for parents).
     #[wasm_bindgen(getter)]
-    pub fn ancestors(&self) -> Vec<Tag> {
+    pub fn ancestors(&self) -> Vec<Self> {
         self.parents()
     }
 
@@ -227,56 +184,33 @@ impl Tag {
     /// @param selector - CSS selector string
     /// @returns The nearest matching ancestor Tag, or undefined if not found
     /// @throws Error if the selector syntax is invalid
-    pub fn closest(&self, selector: &str) -> Result<Option<Tag>, JsError> {
-        use scrape_core::query::{matches_selector_list, parse_selector};
-
-        let selector_list = parse_selector(selector).map_err(|e| JsError::new(&e.to_string()))?;
-        let doc = self.doc();
-
-        for ancestor_id in doc.ancestors(self.id) {
-            let Some(node) = doc.get(ancestor_id) else {
-                continue;
-            };
-            if !node.kind.is_element() {
-                continue;
-            }
-
-            if matches_selector_list(doc, ancestor_id, &selector_list) {
-                return Ok(Some(Tag::new(Rc::clone(&self.soup), ancestor_id)));
-            }
-        }
-
-        Ok(None)
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selector is invalid.
+    pub fn closest(&self, selector: &str) -> Result<Option<Self>, JsError> {
+        self.as_core()
+            .closest(selector)
+            .map_err(|e| JsError::new(&e.to_string()))
+            .map(|found| found.map(|tag| self.wrap(tag)))
     }
 
     /// Get all following sibling elements.
     #[wasm_bindgen(getter, js_name = "nextSiblings")]
-    pub fn next_siblings(&self) -> Vec<Tag> {
-        self.doc()
-            .next_siblings(self.id)
-            .elements()
-            .map(|id| Tag::new(Rc::clone(&self.soup), id))
-            .collect()
+    pub fn next_siblings(&self) -> Vec<Self> {
+        self.wrap_all(self.as_core().next_siblings())
     }
 
     /// Get all preceding sibling elements (in reverse order).
     #[wasm_bindgen(getter, js_name = "prevSiblings")]
-    pub fn prev_siblings(&self) -> Vec<Tag> {
-        self.doc()
-            .prev_siblings(self.id)
-            .elements()
-            .map(|id| Tag::new(Rc::clone(&self.soup), id))
-            .collect()
+    pub fn prev_siblings(&self) -> Vec<Self> {
+        self.wrap_all(self.as_core().prev_siblings())
     }
 
     /// Get all sibling elements (excluding self, in document order).
     #[wasm_bindgen(getter)]
-    pub fn siblings(&self) -> Vec<Tag> {
-        self.doc()
-            .siblings(self.id)
-            .elements()
-            .map(|id| Tag::new(Rc::clone(&self.soup), id))
-            .collect()
+    pub fn siblings(&self) -> Vec<Self> {
+        self.wrap_all(self.as_core().siblings())
     }
 
     // ==================== Scoped Query Methods ====================
@@ -286,10 +220,15 @@ impl Tag {
     /// @param selector - CSS selector string
     /// @returns The first matching Tag, or undefined if not found
     /// @throws Error if the selector syntax is invalid
-    pub fn find(&self, selector: &str) -> Result<Option<Tag>, JsError> {
-        scrape_core::query::find_within(self.doc(), self.id, selector)
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selector is invalid.
+    pub fn find(&self, selector: &str) -> Result<Option<Self>, JsError> {
+        self.as_core()
+            .find(selector)
             .map_err(|e| JsError::new(&e.to_string()))
-            .map(|opt| opt.map(|id| Tag::new(Rc::clone(&self.soup), id)))
+            .map(|found| found.map(|tag| self.wrap(tag)))
     }
 
     /// Find all descendants matching a CSS selector.
@@ -297,29 +236,34 @@ impl Tag {
     /// @param selector - CSS selector string
     /// @returns Array of matching Tag instances
     /// @throws Error if the selector syntax is invalid
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selector is invalid.
     #[wasm_bindgen(js_name = "findAll")]
-    pub fn find_all(&self, selector: &str) -> Result<Vec<Tag>, JsError> {
-        scrape_core::query::find_all_within(self.doc(), self.id, selector)
+    pub fn find_all(&self, selector: &str) -> Result<Vec<Self>, JsError> {
+        self.as_core()
+            .find_all(selector)
             .map_err(|e| JsError::new(&e.to_string()))
-            .map(|ids| ids.into_iter().map(|id| Tag::new(Rc::clone(&self.soup), id)).collect())
+            .map(|tags| self.wrap_all(tags))
     }
 
     /// Find all descendants matching a CSS selector (alias for findAll).
     ///
     /// @param selector - CSS selector string
     /// @returns Array of matching Tag instances
-    pub fn select(&self, selector: &str) -> Result<Vec<Tag>, JsError> {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selector is invalid.
+    pub fn select(&self, selector: &str) -> Result<Vec<Self>, JsError> {
         self.find_all(selector)
     }
 
     /// Get the number of direct child elements.
     #[wasm_bindgen(getter)]
-    #[allow(clippy::cast_possible_truncation)]
     pub fn length(&self) -> u32 {
-        self.doc()
-            .children(self.id)
-            .filter(|child_id| self.doc().get(*child_id).is_some_and(|n| n.kind.is_element()))
-            .count() as u32
+        u32::try_from(self.as_core().children().count()).unwrap_or(u32::MAX)
     }
 
     // ==================== Compiled Selector Methods ====================
@@ -329,9 +273,8 @@ impl Tag {
     /// @param selector - A compiled CSS selector
     /// @returns The first matching Tag, or undefined if not found
     #[wasm_bindgen(js_name = "findCompiled")]
-    pub fn find_compiled(&self, selector: &CompiledSelector) -> Option<Tag> {
-        scrape_core::query::find_within_compiled(self.doc(), self.id, &selector.inner)
-            .map(|id| Tag::new(Rc::clone(&self.soup), id))
+    pub fn find_compiled(&self, selector: &CompiledSelector) -> Option<Self> {
+        self.as_core().find_compiled(&selector.inner).map(|tag| self.wrap(tag))
     }
 
     /// Find all descendants matching a compiled selector.
@@ -339,11 +282,8 @@ impl Tag {
     /// @param selector - A compiled CSS selector
     /// @returns Array of matching Tag instances
     #[wasm_bindgen(js_name = "selectCompiled")]
-    pub fn select_compiled(&self, selector: &CompiledSelector) -> Vec<Tag> {
-        scrape_core::query::find_all_within_compiled(self.doc(), self.id, &selector.inner)
-            .into_iter()
-            .map(|id| Tag::new(Rc::clone(&self.soup), id))
-            .collect()
+    pub fn select_compiled(&self, selector: &CompiledSelector) -> Vec<Self> {
+        self.wrap_all(self.as_core().select_compiled(&selector.inner))
     }
 
     // ==================== Text and Iterator Methods ====================
@@ -361,16 +301,7 @@ impl Tag {
     /// ```
     #[wasm_bindgen(getter, js_name = "textNodes")]
     pub fn text_nodes(&self) -> Vec<String> {
-        self.doc()
-            .children(self.id)
-            .filter_map(|child_id| {
-                let node = self.doc().get(child_id)?;
-                match &node.kind {
-                    NodeKind::Text { content } => Some(content.clone()),
-                    _ => None,
-                }
-            })
-            .collect()
+        self.as_core().text_nodes().map(String::from).collect()
     }
 
     /// Get all direct child elements with a specific tag name.
@@ -386,18 +317,8 @@ impl Tag {
     /// // paras.length: 2
     /// ```
     #[wasm_bindgen(js_name = "childrenByName")]
-    pub fn children_by_name(&self, name: &str) -> Vec<Tag> {
-        let doc = self.doc();
-        doc.children(self.id)
-            .filter_map(|child_id| {
-                let node = doc.get(child_id)?;
-                if node.kind.is_element() && node.kind.tag_name()? == name {
-                    Some(Tag::new(Rc::clone(&self.soup), child_id))
-                } else {
-                    None
-                }
-            })
-            .collect()
+    pub fn children_by_name(&self, name: &str) -> Vec<Self> {
+        self.wrap_all(self.as_core().children_by_name(name))
     }
 
     /// Get all direct child elements with a specific class.
@@ -413,21 +334,8 @@ impl Tag {
     /// // items.length: 2
     /// ```
     #[wasm_bindgen(js_name = "childrenByClass")]
-    pub fn children_by_class(&self, class_name: &str) -> Vec<Tag> {
-        let doc = self.doc();
-        doc.children(self.id)
-            .filter_map(|child_id| {
-                let node = doc.get(child_id)?;
-                if node.kind.is_element() {
-                    let attrs = node.kind.attributes()?;
-                    let classes = attrs.get("class")?;
-                    if classes.split_whitespace().any(|c| c == class_name) {
-                        return Some(Tag::new(Rc::clone(&self.soup), child_id));
-                    }
-                }
-                None
-            })
-            .collect()
+    pub fn children_by_class(&self, class_name: &str) -> Vec<Self> {
+        self.wrap_all(self.as_core().children_by_class(class_name))
     }
 
     // ==================== Extraction Methods ====================
@@ -445,10 +353,13 @@ impl Tag {
     /// const texts = div.selectText("p");
     /// // texts: ["A", "B"]
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selector is invalid.
     #[wasm_bindgen(js_name = "selectText")]
     pub fn select_text(&self, selector: &str) -> Result<Vec<String>, JsError> {
-        scrape_core::query::select_text_within(self.doc(), self.id, selector)
-            .map_err(|e| JsError::new(&e.to_string()))
+        self.as_core().select_text(selector).map_err(|e| JsError::new(&e.to_string()))
     }
 
     /// Extract attribute values from all descendants matching a selector.
@@ -465,16 +376,20 @@ impl Tag {
     /// const hrefs = div.selectAttr("a", "href");
     /// // hrefs: ["/a", "/b"]
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selector is invalid.
     #[wasm_bindgen(js_name = "selectAttr")]
     pub fn select_attr(&self, selector: &str, attr: &str) -> Result<Vec<JsValue>, JsError> {
-        scrape_core::query::select_attr_within(self.doc(), self.id, selector, attr)
-            .map_err(|e| JsError::new(&e.to_string()))
-            .map(|values| {
+        self.as_core().select_attr(selector, attr).map_err(|e| JsError::new(&e.to_string())).map(
+            |values| {
                 values
                     .into_iter()
                     .map(|opt| opt.map_or(JsValue::UNDEFINED, JsValue::from))
                     .collect()
-            })
+            },
+        )
     }
 }
 

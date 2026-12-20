@@ -3,43 +3,12 @@
 use super::{ParseConfig, ParseError, ParseResult};
 use crate::dom::Document;
 
-/// Parses an HTML fragment with body context.
-///
-/// Unlike full document parsing, fragment parsing does not wrap content in
-/// html/head/body tags. The fragment is parsed as if it appeared inside
-/// a `<body>` element.
-///
-/// Users should use [`crate::Soup::parse_fragment`] instead of this function directly.
+/// Parses an HTML fragment as if it appeared inside a `context` element.
 ///
 /// # Errors
 ///
-/// Returns [`ParseError::EmptyInput`] if the input is empty or whitespace-only.
-pub fn parse_fragment(html: &str) -> ParseResult<Document> {
-    parse_fragment_with_context(html, "body")
-}
-
-/// Parses an HTML fragment with a custom context element.
-///
-/// The context element determines parsing behavior:
-/// - `"body"`: Standard HTML elements (default)
-/// - `"table"`: Allows tr/td without explicit tbody
-/// - `"tbody"`: Allows tr directly
-/// - etc.
-///
-/// Users should use [`crate::Soup::parse_fragment_with_context`] instead of this function directly.
-///
-/// # Errors
-///
-/// Returns [`ParseError::EmptyInput`] if the input is empty or whitespace-only.
-pub fn parse_fragment_with_context(html: &str, context: &str) -> ParseResult<Document> {
-    parse_fragment_impl(html, context, &ParseConfig::default())
-}
-
-/// Internal fragment parsing implementation with configuration.
-///
-/// # Errors
-///
-/// Returns [`ParseError::EmptyInput`] if the input is empty or whitespace-only.
+/// Returns [`ParseError::EmptyInput`] if the input is empty or whitespace-only, and the
+/// errors of [`super::Parser::parse_with_config`] otherwise.
 pub fn parse_fragment_impl(
     html: &str,
     context: &str,
@@ -54,7 +23,17 @@ pub fn parse_fragment_impl(
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
+
+    fn parse_fragment(html: &str) -> ParseResult<Document> {
+        parse_fragment_with_context(html, "body")
+    }
+
+    fn parse_fragment_with_context(html: &str, context: &str) -> ParseResult<Document> {
+        parse_fragment_impl(html, context, &ParseConfig::default())
+    }
 
     #[test]
     fn test_parse_fragment_simple() {
@@ -86,13 +65,13 @@ mod tests {
     #[test]
     fn test_parse_fragment_empty_returns_error() {
         let result = parse_fragment("");
-        assert!(matches!(result, Err(ParseError::EmptyInput)));
+        assert_matches!(result, Err(ParseError::EmptyInput));
     }
 
     #[test]
     fn test_parse_fragment_whitespace_returns_error() {
         let result = parse_fragment("   ");
-        assert!(matches!(result, Err(ParseError::EmptyInput)));
+        assert_matches!(result, Err(ParseError::EmptyInput));
     }
 
     #[test]
@@ -141,8 +120,7 @@ mod tests {
 
     #[test]
     fn test_parse_fragment_max_depth() {
-        let config =
-            ParseConfig { max_depth: 5, preserve_whitespace: false, include_comments: false };
+        let config = ParseConfig { max_depth: 5, ..ParseConfig::default() };
 
         let result = parse_fragment_impl(
             "<div><div><div><div><div><div>too deep</div></div></div></div></div></div>",
@@ -150,6 +128,6 @@ mod tests {
             &config,
         );
 
-        assert!(matches!(result, Err(ParseError::MaxDepthExceeded { .. })));
+        assert_matches!(result, Err(ParseError::MaxDepthExceeded { .. }));
     }
 }

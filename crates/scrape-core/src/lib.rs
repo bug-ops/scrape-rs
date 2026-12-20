@@ -73,10 +73,6 @@
 //! let with_id = soup.find_all("[id]").unwrap();
 //! ```
 
-#![warn(missing_docs)]
-#![warn(clippy::all)]
-#![warn(clippy::pedantic)]
-
 mod dom;
 mod error;
 #[cfg(feature = "parallel")]
@@ -118,8 +114,7 @@ pub use serialize::{HtmlSerializer, collect_text, serialize_inner_html, serializ
 pub use soup::{Soup, SoupConfig};
 #[cfg(feature = "streaming")]
 pub use streaming::{
-    ContentType, HtmlRewriter, RewriterConfig, StreamingConfig, StreamingElement, StreamingSoup,
-    StreamingStats, state,
+    ContentType, StreamingConfig, StreamingElement, StreamingSoup, StreamingStats, state,
 };
 pub use tag::Tag;
 // HTML utilities

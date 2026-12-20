@@ -7,35 +7,38 @@ use super::NodeId;
 /// Index for fast element lookup by ID and class.
 #[derive(Debug, Default, Clone)]
 pub struct DocumentIndex {
-    by_id: HashMap<String, NodeId>,
+    by_id: HashMap<String, Vec<NodeId>>,
     by_class: HashMap<String, Vec<NodeId>>,
 }
 
 impl DocumentIndex {
-    /// Creates a new empty index.
-    #[must_use]
-    pub fn new() -> Self {
-        Self::default()
+    /// Records `node_id` under `id`, keeping duplicates in registration (document) order.
+    pub(crate) fn register_id(&mut self, id: String, node_id: NodeId) {
+        self.by_id.entry(id).or_default().push(node_id);
     }
 
-    /// Registers an element's ID.
-    ///
-    /// Per HTML spec, first occurrence wins if duplicate IDs exist.
-    pub fn register_id(&mut self, id: String, node_id: NodeId) {
-        self.by_id.entry(id).or_insert(node_id);
-    }
-
-    /// Registers an element's classes.
-    pub fn register_classes(&mut self, classes: &str, node_id: NodeId) {
-        for class in classes.split_whitespace() {
-            self.by_class.entry(class.to_string()).or_default().push(node_id);
+    /// Records `node_id` under every ASCII-whitespace-separated class token, once per token.
+    pub(crate) fn register_classes(&mut self, classes: &str, node_id: NodeId) {
+        for class in classes.split_ascii_whitespace() {
+            if let Some(nodes) = self.by_class.get_mut(class) {
+                if nodes.last() != Some(&node_id) {
+                    nodes.push(node_id);
+                }
+            } else {
+                self.by_class.insert(class.to_string(), vec![node_id]);
+            }
         }
     }
 
-    /// Looks up an element by ID.
+    /// Returns the first element in document order with the given `id`.
     #[must_use]
     pub fn get_by_id(&self, id: &str) -> Option<NodeId> {
-        self.by_id.get(id).copied()
+        self.get_all_by_id(id).first().copied()
+    }
+
+    /// Returns every element with the given `id`, in document order.
+    pub(crate) fn get_all_by_id(&self, id: &str) -> &[NodeId] {
+        self.by_id.get(id).map_or(&[], Vec::as_slice)
     }
 
     /// Looks up elements by class.
@@ -69,7 +72,7 @@ mod tests {
 
     #[test]
     fn test_index_register_id() {
-        let mut index = DocumentIndex::new();
+        let mut index = DocumentIndex::default();
         let node1 = NodeId::new(1);
         let node2 = NodeId::new(2);
 
@@ -82,7 +85,7 @@ mod tests {
 
     #[test]
     fn test_index_register_classes() {
-        let mut index = DocumentIndex::new();
+        let mut index = DocumentIndex::default();
         let node1 = NodeId::new(1);
         let node2 = NodeId::new(2);
 
@@ -97,17 +100,17 @@ mod tests {
 
     #[test]
     fn test_index_empty() {
-        let index = DocumentIndex::new();
+        let index = DocumentIndex::default();
         assert!(index.is_empty());
 
-        let mut index = DocumentIndex::new();
+        let mut index = DocumentIndex::default();
         index.register_id("test".to_string(), NodeId::new(1));
         assert!(!index.is_empty());
     }
 
     #[test]
     fn test_index_counts() {
-        let mut index = DocumentIndex::new();
+        let mut index = DocumentIndex::default();
         assert_eq!(index.id_count(), 0);
         assert_eq!(index.class_count(), 0);
 
@@ -121,7 +124,7 @@ mod tests {
 
     #[test]
     fn test_index_empty_class_string() {
-        let mut index = DocumentIndex::new();
+        let mut index = DocumentIndex::default();
         let node = NodeId::new(1);
 
         index.register_classes("", node);
@@ -131,7 +134,7 @@ mod tests {
 
     #[test]
     fn test_index_whitespace_only_class() {
-        let mut index = DocumentIndex::new();
+        let mut index = DocumentIndex::default();
         let node = NodeId::new(1);
 
         index.register_classes("   ", node);
@@ -142,7 +145,7 @@ mod tests {
 
     #[test]
     fn test_index_large_scale() {
-        let mut index = DocumentIndex::new();
+        let mut index = DocumentIndex::default();
 
         for i in 0..10_000 {
             index.register_id(format!("id-{i}"), NodeId::new(i));
@@ -159,7 +162,7 @@ mod tests {
 
     #[test]
     fn test_index_unicode_ids_and_classes() {
-        let mut index = DocumentIndex::new();
+        let mut index = DocumentIndex::default();
         let node1 = NodeId::new(1);
         let node2 = NodeId::new(2);
 
@@ -173,7 +176,7 @@ mod tests {
 
     #[test]
     fn test_index_special_characters() {
-        let mut index = DocumentIndex::new();
+        let mut index = DocumentIndex::default();
         let node = NodeId::new(1);
 
         index.register_id("id-with-dash_and_underscore123".to_string(), node);

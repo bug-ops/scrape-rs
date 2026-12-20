@@ -120,43 +120,43 @@ soup.find("input:not([type='hidden'])")?
 For repeated queries, compile the selector once:
 
 ```rust
-use scrape_core::compile_selector;
+use scrape_core::{Soup, compile_selector};
 
 let selector = compile_selector("div.product")?;
 
-// Reuse for multiple documents
-for html in documents {
+for html in ["<div class='product'>A</div>", "<div class='product'>B</div>"] {
     let soup = Soup::parse(html);
-    let products = soup.find_all_compiled(&selector)?;
-    // Process products...
+    for product in soup.select_compiled(&selector) {
+        println!("{}", product.text());
+    }
 }
+# Ok::<(), scrape_core::QueryError>(())
 ```
-
-Performance improvement: ~50% faster for complex selectors
 
 ## Selector Explanation
 
-Use `explain()` to understand selector performance:
+Use `explain()` to inspect a selector before you run it:
 
 ```rust
 use scrape_core::explain;
 
 let explanation = explain("div.product > span.price")?;
 
-println!("Specificity: {:?}", explanation.specificity());
-println!("Optimization hints: {:?}", explanation.hints());
+println!("Specificity: {:?}", explanation.specificity);
+println!("Optimization hints: {:?}", explanation.hints);
+# Ok::<(), scrape_core::QueryError>(())
 ```
 
-With document context:
+With a document, the explanation also estimates the number of matches:
 
 ```rust
-use scrape_core::explain_with_document;
+use scrape_core::{Soup, explain_with_document};
 
-let soup = Soup::parse(html);
+let soup = Soup::parse("<div class='product'></div>");
 let explanation = explain_with_document("div.product", soup.document())?;
 
-println!("Matches: {}", explanation.match_count());
-println!("Estimated cost: {}", explanation.estimated_cost());
+assert_eq!(explanation.estimated_matches, Some(1));
+# Ok::<(), scrape_core::QueryError>(())
 ```
 
 ## Scoped Queries
@@ -178,20 +178,19 @@ for product in products {
 ## Error Handling
 
 ```rust
-use scrape_core::Error;
+use scrape_core::{QueryError, Soup};
 
-match soup.find("div[invalid") {
-    Err(Error::InvalidSelector { selector }) => {
-        eprintln!("Bad selector: {}", selector);
-    }
-    Ok(Some(tag)) => {
-        // Process tag
-    }
-    Ok(None) => {
-        // Not found
-    }
+let soup = Soup::parse("<div></div>");
+
+match soup.find("div[") {
+    Err(QueryError::InvalidSelector { message, .. }) => println!("Bad selector: {message}"),
+    Ok(Some(tag)) => println!("Found: {}", tag.text()),
+    Ok(None) => println!("Not found"),
+    Err(error) => println!("{error}"),
 }
 ```
+
+`QueryError` is `#[non_exhaustive]`, so a `match` on it needs a catch-all arm.
 
 ## Performance Tips
 

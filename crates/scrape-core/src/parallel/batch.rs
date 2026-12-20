@@ -5,7 +5,13 @@
 
 use rayon::prelude::*;
 
-use crate::{Soup, SoupConfig};
+use crate::{ParseResult, Soup, SoupConfig};
+
+fn batch_span(documents: usize) -> tracing::span::EnteredSpan {
+    let span = tracing::debug_span!("parse_batch", documents).entered();
+    tracing::debug!("parsing batch");
+    span
+}
 
 /// Parses multiple HTML documents in parallel.
 ///
@@ -43,6 +49,7 @@ use crate::{Soup, SoupConfig};
 /// ```
 #[must_use]
 pub fn parse_batch(documents: &[&str]) -> Vec<Soup> {
+    let _span = batch_span(documents.len());
     documents.par_iter().map(|html| Soup::parse(html)).collect()
 }
 
@@ -64,7 +71,8 @@ pub fn parse_batch(documents: &[&str]) -> Vec<Soup> {
 /// # }
 /// ```
 #[must_use]
-pub fn parse_batch_with_config(documents: &[&str], config: &SoupConfig) -> Vec<Soup> {
+pub fn parse_batch_with_config(documents: &[&str], config: &SoupConfig) -> Vec<ParseResult<Soup>> {
+    let _span = batch_span(documents.len());
     documents.par_iter().map(|html| Soup::parse_with_config(html, config.clone())).collect()
 }
 
@@ -92,6 +100,7 @@ pub fn parse_batch_with_config(documents: &[&str], config: &SoupConfig) -> Vec<S
 /// ```
 #[must_use]
 pub fn parse_batch_owned(documents: &[String]) -> Vec<Soup> {
+    let _span = batch_span(documents.len());
     documents.par_iter().map(|html| Soup::parse(html)).collect()
 }
 
@@ -135,7 +144,7 @@ mod tests {
         let results = parse_batch_with_config(&docs, &config);
         assert_eq!(results.len(), 2);
 
-        for soup in &results {
+        for soup in results.into_iter().map(Result::unwrap) {
             let text = soup.find("div").unwrap().unwrap().text();
             assert!(text.contains("  "));
         }

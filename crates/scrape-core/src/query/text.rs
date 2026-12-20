@@ -47,7 +47,10 @@ impl<'a> Iterator for TextNodesIter<'a> {
                 NodeKind::Element { .. } => {
                     // Push children in reverse order for depth-first traversal
                     // Collect required: ChildrenIter does not implement DoubleEndedIterator
-                    #[allow(clippy::needless_collect)]
+                    #[expect(
+                        clippy::needless_collect,
+                        reason = "`ChildrenIter` is not double-ended"
+                    )]
                     let children: Vec<_> = self.doc.children(id).collect();
                     for child_id in children.into_iter().rev() {
                         self.stack.push(child_id);
@@ -90,7 +93,7 @@ mod tests {
     #[test]
     fn test_text_nodes_skips_comments() {
         let config = SoupConfig::builder().include_comments(true).build();
-        let soup = Soup::parse_with_config("<div>A<!--comment-->B</div>", config);
+        let soup = Soup::parse_with_config("<div>A<!--comment-->B</div>", config).unwrap();
         let div = soup.find("div").unwrap().unwrap();
         let texts: Vec<_> = div.text_nodes().collect();
         assert_eq!(texts, vec!["A", "B"]);
@@ -115,7 +118,7 @@ mod tests {
     #[test]
     fn test_text_nodes_whitespace() {
         let config = SoupConfig::builder().preserve_whitespace(true).build();
-        let soup = Soup::parse_with_config("<div>  A  </div>", config);
+        let soup = Soup::parse_with_config("<div>  A  </div>", config).unwrap();
         let div = soup.find("div").unwrap().unwrap();
         let texts: Vec<_> = div.text_nodes().collect();
         assert_eq!(texts.len(), 1);

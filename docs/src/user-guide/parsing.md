@@ -17,7 +17,8 @@ This uses default configuration and is suitable for most use cases.
 
 ## Parsing Configuration
 
-Customize parsing behavior with `SoupConfig`:
+`Soup::parse` never fails. To set limits or to see why a document was rejected, use `SoupConfig` with
+`Soup::parse_with_config`, which returns a `Result`:
 
 ```rust
 use scrape_core::{Soup, SoupConfig};
@@ -28,67 +29,44 @@ let config = SoupConfig::builder()
     .include_comments(true)
     .build();
 
-let soup = Soup::parse_with_config(html, config);
+let soup = Soup::parse_with_config("<div><p>Hello</p></div>", config)?;
+assert!(soup.find("p")?.is_some());
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
 ### Configuration Options
 
-#### max_depth
+| Option | Default | Effect |
+|--------|---------|--------|
+| `max_depth` | 512 | Parsing fails when elements nest deeper than this |
+| `strict_mode` | `false` | Parsing fails on malformed HTML |
+| `preserve_whitespace` | `false` | Keeps whitespace-only text nodes |
+| `include_comments` | `false` | Keeps comment nodes |
 
-Maximum nesting depth for DOM tree. Default: 512
+### Parse Errors
 
-```rust
-let config = SoupConfig::builder()
-    .max_depth(128)
-    .build();
-```
-
-Use cases:
-- Prevent stack overflow on malicious HTML
-- Limit resource usage
-- Enforce document structure constraints
-
-#### preserve_whitespace
-
-Whether to keep whitespace-only text nodes. Default: false
+Empty or whitespace-only input gives an empty document. A document that exceeds `max_depth` is an error
+whether or not strict mode is on:
 
 ```rust
-let config = SoupConfig::builder()
-    .preserve_whitespace(true)
-    .build();
+use scrape_core::{ParseError, Soup, SoupConfig};
+
+let config = SoupConfig::builder().max_depth(2).build();
+let error = Soup::parse_with_config("<div><div><div></div></div></div>", config).unwrap_err();
+
+assert!(matches!(error, ParseError::MaxDepthExceeded { max_depth: 2, .. }));
 ```
 
-When enabled:
-```html
-<div>
-    <span>Text</span>
-</div>
-```
-
-Preserves the newline and spaces around `<span>`.
-
-When disabled (default), whitespace-only text nodes are removed.
-
-#### include_comments
-
-Whether to include comment nodes in DOM. Default: false
-
-```rust
-let config = SoupConfig::builder()
-    .include_comments(true)
-    .build();
-```
-
-Useful for:
-- Processing conditional comments
-- Extracting metadata from comments
-- Preserving comments in modified HTML
+`Soup::parse`, `parse_fragment`, and `parse_fragment_with_context` return an empty document instead of an
+error. In the Python, Node.js, and WASM bindings the constructor raises.
 
 ## Fragment Parsing
 
 Parse HTML fragments without wrapping in `<html><body>`:
 
 ```rust
+use scrape_core::Soup;
+
 let soup = Soup::parse_fragment("<span>A</span><span>B</span>");
 ```
 
@@ -102,6 +80,8 @@ Fragment parsing:
 Specify parsing context for special elements:
 
 ```rust
+use scrape_core::Soup;
+
 // Parse table rows without <table> wrapper
 let soup = Soup::parse_fragment_with_context("<tr><td>Data</td></tr>", "tbody");
 ```
@@ -115,195 +95,114 @@ Common contexts:
 
 ## Parsing from File
 
-Read and parse from filesystem:
-
-```rust
+```rust,no_run
 use std::path::Path;
+
 use scrape_core::Soup;
 
 let soup = Soup::from_file(Path::new("index.html"))?;
-```
-
-For large files, consider streaming instead:
-
-```rust
-use scrape_core::{StreamingSoup, StreamingConfig};
-
-let mut streaming = StreamingSoup::new();
-// Register handlers...
-streaming.parse_file("large.html")?;
+# Ok::<(), scrape_core::Error>(())
 ```
 
 ## Parser Modes
 
 ### DOM Parser (Default)
 
-Builds complete document tree in memory:
-
-```rust
-let soup = Soup::parse(html);
-```
-
-Characteristics:
-- Memory usage: O(n) where n = document size
-- Allows random access
-- Supports tree navigation (parent, siblings)
-- Can query multiple times
-- Best for documents < 10MB
+`Soup` builds the complete document tree in memory. Memory use grows with the document, and you can query it
+any number of times and navigate between elements.
 
 ### Streaming Parser
 
-Processes HTML incrementally with callbacks:
+`StreamingSoup` (Rust only, `streaming` feature) reads HTML in chunks and calls your handlers as elements
+arrive, without building a tree. It does not keep the whole document, but its memory use is not constant.
+It grows in two cases, and neither has a limit:
+
+- **Element nesting depth**: the parser tracks every element that is still open, so deeply nested or never
+  closed tags keep adding to memory.
+- **Unterminated tokens**: a tag or comment split across chunks is buffered whole until it ends.
+
+Such input can take many times its own size in memory, so cap the input size when you stream untrusted HTML.
+
+A selector can match across chunk boundaries:
 
 ```rust
 use scrape_core::StreamingSoup;
 
 let mut streaming = StreamingSoup::new();
-
 streaming.on_element("a[href]", |el| {
-    if let Some(href) = el.get_attribute("href") {
-        println!("Link: {}", href);
-    }
+    println!("Link: {:?}", el.get_attribute("href"));
     Ok(())
 })?;
 
-streaming.write(html.as_bytes())?;
-streaming.end()?;
+let mut processor = streaming.start();
+processor.write(b"<a hr")?;
+processor.write(b"ef='/docs'>Docs</a>")?;
+let finished = processor.end()?;
+
+assert_eq!(finished.stats().elements_count, 1);
+# Ok::<(), scrape_core::Error>(())
 ```
 
-Characteristics:
-- Memory usage: O(1) constant
-- Sequential processing only
-- No tree navigation
-- One-pass extraction
-- Best for documents > 100MB
+Output:
 
-Streaming parsing will be covered in Phase 20 Week 2.
+```text
+Link: Some("/docs")
+```
+
+- `on_element`, `on_text`, and `on_end_tag` return an error for an empty or unsupported selector.
+- One text node can reach an `on_text` handler in several pieces.
+- An error returned by a handler comes back unchanged from `write` or `end`. After any error, the processor
+  rejects further calls.
+
+`start` discards the rewritten HTML. To modify HTML as it streams, pass a sink to `start_with_output`:
+
+```rust
+use std::sync::mpsc;
+
+use scrape_core::StreamingSoup;
+
+let (sender, receiver) = mpsc::channel();
+let mut streaming = StreamingSoup::new();
+streaming.on_element("a", |el| el.set_attribute("rel", "noopener"))?;
+
+let mut processor = streaming.start_with_output(move |bytes| {
+    let _ = sender.send(bytes.to_vec());
+});
+processor.write(b"<a>Link</a>")?;
+processor.end()?;
+
+let output: Vec<u8> = receiver.iter().flatten().collect();
+assert_eq!(output, b"<a rel=\"noopener\">Link</a>");
+# Ok::<(), scrape_core::Error>(())
+```
 
 ## Encoding
 
-scrape-rs expects UTF-8 input. If your HTML uses a different encoding, convert first:
-
-```rust
-use encoding_rs::WINDOWS_1252;
-
-let (decoded, _, _) = WINDOWS_1252.decode(bytes);
-let soup = Soup::parse(&decoded);
-```
-
-For automatic encoding detection:
-
-```rust
-use chardet::detect;
-
-let (encoding_name, _confidence) = detect(bytes);
-// Use encoding_rs to decode...
-```
+scrape-rs expects UTF-8 input. If your HTML uses a different encoding, convert it first, for example with the
+[`encoding_rs`](https://crates.io/crates/encoding_rs) crate.
 
 ## Malformed HTML
 
-scrape-rs handles malformed HTML gracefully:
-
-### Unclosed Tags
-
-```html
-<div>
-    <span>Content
-</div>
-```
-
-Parser automatically closes `<span>` before closing `<div>`.
-
-### Misnested Tags
-
-```html
-<b><i>Text</b></i>
-```
-
-Parser restructures to valid nesting:
-```html
-<b><i>Text</i></b><i></i>
-```
-
-### Invalid Attributes
-
-```html
-<div class"value">
-```
-
-Parser ignores malformed attributes but continues parsing.
+By default scrape-rs recovers from malformed HTML the way browsers do: it closes unclosed tags, restructures
+misnested ones, and keeps going.
 
 ### Strict Mode
 
-Enable strict mode to fail on malformed HTML:
+Turn on strict mode to reject such input instead:
 
 ```rust
-let config = SoupConfig::builder()
-    .strict_mode(true)
-    .build();
+use scrape_core::{Soup, SoupConfig};
 
-match Soup::parse_with_config(bad_html, config) {
-    Ok(soup) => { /* ... */ }
-    Err(e) => eprintln!("Parse error: {}", e),
+let config = SoupConfig::builder().strict_mode(true).build();
+
+match Soup::parse_with_config("<div></span></div>", config) {
+    Ok(_) => println!("Parsed"),
+    Err(error) => println!("Rejected: {error}"),
 }
 ```
 
-## Parse Warnings
-
-Access parse warnings from Phase 19:
-
-```rust
-use scrape_core::parser::{Html5everParser, Parser};
-
-let parser = Html5everParser;
-let result = parser.parse_with_warnings(html)?;
-
-for warning in result.warnings() {
-    println!("Warning: {} at line {}", warning.message(), warning.line());
-}
-
-let document = result.into_document();
-```
-
-Warnings include:
-- Unexpected end tag
-- Misnested tags
-- Invalid attributes
-- Encoding issues
-
-## Performance Considerations
-
-### Pre-allocation
-
-For known document size, pre-allocate arena:
-
-```rust
-use scrape_core::parser::{Html5everParser, Parser, ParseConfig};
-
-let parser = Html5everParser;
-let config = ParseConfig::default();
-let estimated_nodes = html.len() / 50;  // Rough estimate
-
-let document = parser.parse_with_config_and_capacity(
-    html,
-    &config,
-    estimated_nodes
-)?;
-```
-
-Benefits:
-- Reduces allocation overhead
-- Improves parse speed by ~10-15%
-- Useful when parsing many similar documents
-
-### Streaming for Large Documents
-
-For documents over 100MB, use streaming:
-
-```rust
-let mut streaming = StreamingSoup::new();
-// Process in constant memory
-```
+Strict mode reports the first error only. It applies to what the HTML5 specification counts as a parse error,
+so a full document without `<!DOCTYPE html>` is also rejected.
 
 ## Next Steps
 

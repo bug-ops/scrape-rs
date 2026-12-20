@@ -5,6 +5,8 @@
 //! - TextNodesIter vs .text()
 //! - Filtered iterators (.children_by_name, .children_by_class)
 
+#![expect(clippy::unwrap_used, reason = "a benchmark aborts on a broken fixture")]
+
 use std::hint::black_box;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};

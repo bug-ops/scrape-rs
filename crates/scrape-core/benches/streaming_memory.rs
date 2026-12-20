@@ -2,6 +2,11 @@
 //!
 //! Measures memory efficiency and throughput for large file processing.
 
+#![cfg_attr(
+    feature = "streaming",
+    expect(clippy::unwrap_used, reason = "a benchmark aborts on a broken fixture")
+)]
+
 use std::{fmt::Write, hint::black_box};
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};

@@ -5,6 +5,8 @@
 //! - ElementFilter iterators (.elements()) vs manual filter_map
 //! - Verify #[inline] annotations provide zero-overhead abstraction
 
+#![expect(clippy::unwrap_used, reason = "a benchmark aborts on a broken fixture")]
+
 use std::hint::black_box;
 
 use criterion::{Criterion, criterion_group, criterion_main};
@@ -169,7 +171,7 @@ fn bench_element_filter_iterators(c: &mut Criterion) {
                 .children(ul_id)
                 .filter_map(|id| {
                     let node = doc.get(id)?;
-                    if node.kind.is_element() { Some(id) } else { None }
+                    if node.kind().is_element() { Some(id) } else { None }
                 })
                 .count();
             black_box(count);
@@ -190,7 +192,7 @@ fn bench_element_filter_iterators(c: &mut Criterion) {
                 .descendants(ul_id)
                 .filter_map(|id| {
                     let node = doc.get(id)?;
-                    if node.kind.is_element() { Some(id) } else { None }
+                    if node.kind().is_element() { Some(id) } else { None }
                 })
                 .count();
             black_box(count);
@@ -213,7 +215,7 @@ fn bench_element_filter_iterators(c: &mut Criterion) {
                 .ancestors(deep_li_id)
                 .filter_map(|id| {
                     let node = doc.get(id)?;
-                    if node.kind.is_element() { Some(id) } else { None }
+                    if node.kind().is_element() { Some(id) } else { None }
                 })
                 .count();
             black_box(count);
@@ -224,7 +226,7 @@ fn bench_element_filter_iterators(c: &mut Criterion) {
 }
 
 /// Benchmark binding navigation methods (using ElementFilter)
-#[allow(clippy::needless_collect)]
+#[expect(clippy::needless_collect, reason = "collecting is the cost being measured")]
 fn bench_binding_navigation(c: &mut Criterion) {
     let mut group = c.benchmark_group("binding_navigation");
 
