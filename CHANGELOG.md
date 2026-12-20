@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `selectors` 0.41 → 0.44 with the new `Parser` and `matches_selector` signatures, `ureq` 3.4 → 3.6, `napi` 3.14 → 3.15, `lol_html` 3.0.1 → 3.0.2, `clap` and other Rust lockfile dependencies; add `tracing`, remove unused dependencies (#242, #247, #250, #251, #257, #258, #262, #268, #290, #321)
 - Bump `serde_json` to 1.0.157 (RUSTSEC-2026-0650 and a related `RawValue` advisory) and replace yanked `pin-project-lite` 0.2.17 (#286)
 - Bump `@biomejs/biome`, `@napi-rs/cli` and the `@fast-scrape/node-*` platform packages in the Node.js and WASM packages, and `taiki-e/install-action` in CI (#235, #237, #238, #241, #243, #244, #246, #248, #254, #260, #264, #283, #285, #288, #289, #301, #302, #303)
+- Refresh Rust, Node.js (`@biomejs/biome` 2.6, `@napi-rs/cli` 3.12) and Python lockfile dependencies for the release (#338)
 
 ## [0.2.14] - 2026-10-21
 
