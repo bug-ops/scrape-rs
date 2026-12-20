@@ -1,0 +1,3 @@
+# CI matrix leg: MISE_ENV=node22
+[tools]
+node = "22"

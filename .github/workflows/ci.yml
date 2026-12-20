@@ -11,6 +11,7 @@ env:
   CARGO_HOME: ${{ github.workspace }}/.cargo
   CARGO_INCREMENTAL: 0
   CACHE_ON_FAILURE: false
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -35,8 +36,10 @@ jobs:
       wasm: ${{ steps.filter.outputs.wasm }}
       ci: ${{ steps.filter.outputs.ci }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           filters: |
@@ -45,7 +48,6 @@ jobs:
               - 'Cargo.toml'
               - 'Cargo.lock'
               - 'rust-toolchain.toml'
-              - 'Makefile.toml'
             python:
               - 'crates/scrape-py/**'
             node:
@@ -54,6 +56,8 @@ jobs:
               - 'crates/scrape-wasm/**'
             ci:
               - '.github/workflows/**'
+              - '.github/actions/**'
+              - '.config/mise/**'
 
   # ==========================================================================
   # PARALLEL STAGE 1: Quick checks (run concurrently)
@@ -66,14 +70,15 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.ci == 'true'
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@nightly
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: nightly
           components: rustfmt
-      - uses: taiki-e/install-action@v2.90.19
-        with:
-          tool: cargo-make
-      - run: cargo make fmt-check
+      - uses: ./.github/actions/setup-mise
+      - run: mise run fmt:check
 
   clippy:
     name: Clippy (default features)
@@ -82,15 +87,16 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.ci == 'true'
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2.90.19
-        with:
-          tool: cargo-make
-      - run: cargo make clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: ./.github/actions/setup-mise
+      - run: mise run lint:clippy
 
   clippy-all-features:
     name: Clippy (all features)
@@ -99,17 +105,18 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.ci == 'true'
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: clippy-all-features
-      - uses: taiki-e/install-action@v2.90.19
-        with:
-          tool: cargo-make
-      - run: cargo make clippy-all-features
+      - uses: ./.github/actions/setup-mise
+      - run: mise run lint:clippy-all
 
   security:
     name: Security
@@ -118,11 +125,13 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.ci == 'true'
     steps:
-      - uses: actions/checkout@v7
-      - uses: taiki-e/install-action@v2.90.19
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          tool: cargo-deny,cargo-make
-      - run: cargo make deny
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install_args: cargo-deny
+      - run: mise run deny
 
   msrv:
     name: MSRV
@@ -131,25 +140,22 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.ci == 'true'
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Extract MSRV
         id: msrv
         run: |
           MSRV=$(grep '^rust-version' Cargo.toml | head -1 | sed 's/.*"\(.*\)".*/\1/')
           echo "version=$MSRV" >> $GITHUB_OUTPUT
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: ${{ steps.msrv.outputs.version }}
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: msrv
-      - uses: taiki-e/install-action@v2.90.19
-        with:
-          tool: cargo-make
-      - name: Check workspace (default features)
-        run: cargo check --workspace
-      - name: Check workspace (all features)
-        run: cargo check --workspace --all-features
+      - uses: ./.github/actions/setup-mise
+      - run: mise run msrv
 
   # ==========================================================================
   # STAGE 2: Tests (depends on fmt + clippy passing)
@@ -170,18 +176,22 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: test-${{ matrix.os }}
-      - uses: taiki-e/install-action@v2.90.19
+      - uses: ./.github/actions/setup-mise
         with:
-          tool: nextest,cargo-make
-      - run: cargo make test
+          install_args: cargo-nextest
+      - run: mise run test:rust
       - name: Check benchmarks compile
         if: matrix.os == 'ubuntu-latest'
-        run: cargo build --release --benches
+        run: mise run bench:build
 
   test-all-features:
     name: Test (${{ matrix.os }}, all features)
@@ -198,17 +208,21 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: test-all-features-${{ matrix.os }}
-      - uses: taiki-e/install-action@v2.90.19
+      - uses: ./.github/actions/setup-mise
         with:
-          tool: nextest,cargo-make
-      - run: cargo make test-all-features
+          install_args: cargo-nextest
+      - run: mise run test:rust-all
       - name: Build CLI with all features
-        run: cargo make cli-build-all-features
+        run: mise run build:cli
 
   # ==========================================================================
   # STAGE 2 (parallel): Bindings (run in parallel with Rust tests)
@@ -229,34 +243,32 @@ jobs:
       matrix:
         # Full version matrix on Linux, single version on macOS/Windows
         include:
-          - { os: ubuntu-latest, python-version: "3.10" }
-          - { os: ubuntu-latest, python-version: "3.11" }
-          - { os: ubuntu-latest, python-version: "3.12" }
-          - { os: ubuntu-latest, python-version: "3.13" }
-          - { os: ubuntu-latest, python-version: "3.14" }
-          - { os: macos-latest, python-version: "3.12" }
-          - { os: windows-latest, python-version: "3.12" }
+          - { os: ubuntu-latest, python-version: "3.10", mise-env: py310 }
+          - { os: ubuntu-latest, python-version: "3.11", mise-env: py311 }
+          - { os: ubuntu-latest, python-version: "3.12", mise-env: "" }
+          - { os: ubuntu-latest, python-version: "3.13", mise-env: py313 }
+          - { os: ubuntu-latest, python-version: "3.14", mise-env: py314 }
+          - { os: macos-latest, python-version: "3.12", mise-env: "" }
+          - { os: windows-latest, python-version: "3.12", mise-env: "" }
+    env:
+      MISE_ENV: ${{ matrix.mise-env }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: python-${{ matrix.os }}-${{ matrix.python-version }}
-      - uses: actions/setup-python@v7
+      - uses: ./.github/actions/setup-mise
         with:
-          python-version: ${{ matrix.python-version }}
-      - uses: astral-sh/setup-uv@v7
-      - uses: taiki-e/install-action@v2.90.19
-        with:
-          tool: cargo-make
+          install_args: python uv
+      - name: Lint
+        run: mise run py:lint
       - name: Build and test
-        working-directory: crates/scrape-py
-        run: |
-          uv sync
-          uv run maturin develop
-          uv run ruff check .
-          uv run ruff format --check .
-          uv run pytest
+        run: mise run py:test
 
   build-node:
     name: Node.js ${{ matrix.node-version }} (${{ matrix.os }})
@@ -273,33 +285,30 @@ jobs:
       matrix:
         # Full version matrix on Linux, single version on macOS/Windows
         include:
-          - { os: ubuntu-latest, node-version: "22" }
-          - { os: ubuntu-latest, node-version: "24" }
-          - { os: ubuntu-latest, node-version: "25" }
-          - { os: macos-latest, node-version: "24" }
-          - { os: windows-latest, node-version: "24" }
+          - { os: ubuntu-latest, node-version: "22", mise-env: node22 }
+          - { os: ubuntu-latest, node-version: "24", mise-env: "" }
+          - { os: ubuntu-latest, node-version: "25", mise-env: node25 }
+          - { os: macos-latest, node-version: "24", mise-env: "" }
+          - { os: windows-latest, node-version: "24", mise-env: "" }
+    env:
+      MISE_ENV: ${{ matrix.mise-env }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: node-${{ matrix.os }}-${{ matrix.node-version }}
-      - uses: actions/setup-node@v7
+      - uses: ./.github/actions/setup-mise
         with:
-          node-version: ${{ matrix.node-version }}
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 10
-      - uses: taiki-e/install-action@v2.90.19
-        with:
-          tool: cargo-make
+          install_args: node pnpm
+      - name: Lint
+        run: mise run node:lint
       - name: Build and test
-        working-directory: crates/scrape-node
-        run: |
-          pnpm install --no-frozen-lockfile
-          pnpm exec biome check .
-          pnpm run build
-          pnpm test
+        run: mise run node:test
 
   build-wasm:
     name: WASM (${{ matrix.browser }})
@@ -318,41 +327,33 @@ jobs:
         include:
           - browser: chrome
             os: ubuntu-latest
+            tools: node pnpm aqua:wasm-bindgen/wasm-pack
           - browser: firefox
             os: ubuntu-latest
+            tools: aqua:wasm-bindgen/wasm-pack
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: wasm-${{ matrix.browser }}
-      - uses: actions/setup-node@v7
+      - uses: ./.github/actions/setup-mise
         with:
-          node-version: "24"
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 10
-      - uses: taiki-e/install-action@v2.90.19
-        with:
-          tool: cargo-make
-      - name: Install wasm-pack
-        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
-      - name: Build and lint
+          install_args: ${{ matrix.tools }}
+      - name: Lint
         if: matrix.browser == 'chrome'
-        working-directory: crates/scrape-wasm
-        run: |
-          pnpm install --no-frozen-lockfile
-          pnpm exec biome check --no-errors-on-unmatched js/
-      - name: Install dependencies
-        if: matrix.browser != 'chrome'
-        working-directory: crates/scrape-wasm
-        run: pnpm install --no-frozen-lockfile
+        run: mise run wasm:lint
       - name: Build WASM
-        run: cargo make wasm-build
+        run: mise run wasm:build
       - name: Test WASM
-        run: wasm-pack test --headless --${{ matrix.browser }} crates/scrape-wasm
+        run: mise run wasm:test
+        env:
+          BROWSER: ${{ matrix.browser }}
 
   # ==========================================================================
   # STAGE 2 (parallel): Coverage (runs in parallel with tests)
@@ -369,20 +370,23 @@ jobs:
       needs.clippy-all-features.result == 'success' &&
       (needs.changes.outputs.rust == 'true' || needs.changes.outputs.ci == 'true')
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
           components: llvm-tools-preview
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: coverage
-      - uses: taiki-e/install-action@v2.90.19
+      - uses: ./.github/actions/setup-mise
         with:
-          tool: cargo-llvm-cov
+          install_args: "aqua:taiki-e/cargo-llvm-cov"
       - name: Generate coverage
-        run: cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info
+        run: mise run coverage
       - name: Upload to Codecov
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: lcov.info
           flags: rust

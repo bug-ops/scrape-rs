@@ -100,3 +100,7 @@ fuzz/corpus/
 # =============================================================================
 .local/
 CLAUDE.md
+
+# mise tasks output
+/docs/book/
+/lcov.info

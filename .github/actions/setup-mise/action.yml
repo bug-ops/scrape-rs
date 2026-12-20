@@ -1,0 +1,25 @@
+name: Set up mise
+description: Install the pinned mise binary and, from the lock files, the tools a job needs (MISE_ENV selects the matrix leg).
+
+inputs:
+  install_args:
+    description: Tools to install, as named in .config/mise/config.toml. Empty installs none.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # Bump version and all three checksums together, from SHASUMS256.txt of the mise release.
+    - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      env:
+        MISE_SAFE: "1"
+        MISE_SHA256_LINUX_X64: 78c52668fc94bc7e4b82a902f9a192f80296edd7a04990c4ff4da47d174ccdef
+        MISE_SHA256_MACOS_ARM64: ce877812153add3e39f0263480e6f28629fd49716716d6d114759a4cc5232860
+        MISE_SHA256_WINDOWS_X64: a0daf3f9b8db4e7e5ca1dd73df347dd536cecdaf4ec35e9f23418d080b8f9751
+      with:
+        version: "2026.12.6"
+        sha256: ${{ runner.os == 'Linux' && env.MISE_SHA256_LINUX_X64 || runner.os == 'macOS' && env.MISE_SHA256_MACOS_ARM64 || env.MISE_SHA256_WINDOWS_X64 }}
+        cache: false
+        install: ${{ inputs.install_args != '' }}
+        install_args: --locked ${{ inputs.install_args }}

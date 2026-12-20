@@ -1,0 +1,6 @@
+# CI matrix leg: MISE_ENV=py311
+[tools]
+python = "3.11"
+
+[env]
+UV_PYTHON = "3.11"

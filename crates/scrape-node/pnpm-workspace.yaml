@@ -1,0 +1,10 @@
+# The platform packages are this project's own release output: never needed for a source build, and
+# unpublished during a version bump, which would make --frozen-lockfile fail.
+overrides:
+  "@fast-scrape/node-darwin-arm64": "-"
+  "@fast-scrape/node-darwin-x64": "-"
+  "@fast-scrape/node-linux-arm64-gnu": "-"
+  "@fast-scrape/node-linux-arm64-musl": "-"
+  "@fast-scrape/node-linux-x64-gnu": "-"
+  "@fast-scrape/node-linux-x64-musl": "-"
+  "@fast-scrape/node-win32-x64-msvc": "-"

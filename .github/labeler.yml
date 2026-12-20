@@ -19,7 +19,9 @@ wasm:
 
 ci:
   - changed-files:
-      - any-glob-to-any-file: '.github/**'
+      - any-glob-to-any-file:
+          - '.github/**'
+          - '.config/mise/**'
 
 documentation:
   - changed-files:
