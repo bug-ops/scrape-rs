@@ -8,8 +8,9 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
+
+env:
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
 
 concurrency:
   group: pages
@@ -21,45 +22,49 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
 
       - name: Cache Cargo registry
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/registry/index/
           key: cargo-registry-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: cargo-registry-
 
       - name: Cache Cargo git
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/git/db/
           key: cargo-git-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: cargo-git-
 
       - name: Cache build artifacts
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: target/
           key: cargo-target-docs-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: cargo-target-docs-${{ runner.os }}-
 
-      - name: Install mdBook
-        run: |
-          mkdir -p ~/.cargo/bin
-          curl -L https://github.com/rust-lang/mdBook/releases/download/v0.4.40/mdbook-v0.4.40-x86_64-unknown-linux-gnu.tar.gz | tar xz -C ~/.cargo/bin
+      - name: Set up mise
+        uses: ./.github/actions/setup-mise
+        with:
+          install_args: '"github:rust-lang/mdBook"'
 
       - name: Build rustdoc
-        run: cargo doc --no-deps --all-features --workspace
+        run: mise run docs:api
 
       - name: Test doc examples
-        run: cargo test --doc --all-features --workspace
+        run: mise run test:doc
 
       - name: Build mdBook
-        run: mdbook build docs
+        run: mise run docs
 
       - name: Combine documentation
         run: |
@@ -69,7 +74,7 @@ jobs:
           cp -r target/doc/* public/api/
 
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v5
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: public
 
@@ -78,10 +83,13 @@ jobs:
     if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

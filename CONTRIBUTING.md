@@ -10,10 +10,11 @@ This project adheres to the [Rust Code of Conduct](https://www.rust-lang.org/pol
 
 ### Prerequisites
 
-- Rust 1.88+ (check `rust-toolchain.toml` for MSRV)
-- Python 3.12+ with [uv](https://github.com/astral-sh/uv)
-- Node.js 22+ with [pnpm](https://pnpm.io/)
-- [wasm-pack](https://rustwasm.github.io/wasm-pack/) for WASM builds
+- [rustup](https://rustup.rs/) for Rust (MSRV 1.88, see `rust-version` in `Cargo.toml`)
+- [mise](https://mise.jdx.dev/) for every other tool and for running tasks (CI uses 2026.12.6)
+- Firefox for the WASM browser tests
+
+mise installs the versions pinned in `.config/mise/`: Python 3.12, uv, Node.js 24, pnpm, wasm-pack, mdBook, cargo-nextest, cargo-deny, cargo-llvm-cov and git-cliff. You do not install them yourself.
 
 ### Setup
 
@@ -22,12 +23,21 @@ This project adheres to the [Rust Code of Conduct](https://www.rust-lang.org/pol
 git clone https://github.com/bug-ops/scrape-rs.git
 cd scrape-rs
 
-# Build workspace
-cargo build
+# Add the Rust toolchains and components the tasks use
+rustup toolchain install stable --component clippy,rustfmt,llvm-tools-preview
+rustup toolchain install nightly --component rustfmt
+rustup toolchain install 1.88
+rustup target add wasm32-unknown-unknown
 
-# Run tests
-cargo nextest run
+# Trust the project config and install the pinned tools
+mise trust
+mise install
+
+# Run the Rust tests
+mise run test:rust
 ```
+
+`mise run <task>` puts the pinned tools on `PATH`. To call one of them directly, prefix the command with `mise exec --` or [activate mise](https://mise.jdx.dev/getting-started.html#activate-mise) in your shell.
 
 ## Development Workflow
 
@@ -50,32 +60,52 @@ cargo nextest run
 
 ### Verification Commands
 
-Always run these before submitting a PR:
+Run the full set of CI checks before submitting a PR:
 
 ```bash
-# Rust (core library)
-cargo +nightly fmt --check
-cargo clippy --all-targets --all-features -- -D warnings
-cargo nextest run
-
-# Python bindings
-cd crates/scrape-py
-uv run ruff check .
-uv run ruff format --check .
-uv run maturin develop
-uv run pytest
-
-# Node.js bindings
-cd crates/scrape-node
-pnpm exec biome check .
-pnpm run build
-pnpm test
-
-# WASM bindings
-cd crates/scrape-wasm
-pnpm exec biome check .
-wasm-pack build --target web --release
+mise run ci
 ```
+
+While you work, run only the tasks for the part you changed:
+
+| Area | Tasks |
+|------|-------|
+| Rust | `fmt:check`, `lint:clippy`, `lint:clippy-all`, `test:rust`, `test:rust-all`, `build:cli`, `bench:build`, `msrv`, `deny` |
+| Python bindings | `py:lint`, `py:test` |
+| Node.js bindings | `node:lint`, `node:test` |
+| WASM bindings | `wasm:lint`, `wasm:build`, `wasm:test` |
+| Documentation | `docs` (mdBook), `docs:api` (rustdoc), `test:doc` |
+
+Build and test tasks run their setup steps first: `py:test` builds the extension, and `node:test` installs dependencies and builds the addon. `mise run fmt` rewrites files to fix formatting. `mise tasks ls` lists every task.
+
+`node:build`, which `node:test` and `ci` run, rewrites `crates/scrape-node/index.d.ts`. Do not commit that change ([#276](https://github.com/bug-ops/scrape-rs/issues/276)).
+
+`wasm:test` uses Firefox. Choose another browser with `BROWSER=chrome mise run wasm:test` (or `safari`).
+
+### Other Python and Node.js Versions
+
+CI also tests Python 3.10, 3.11, 3.13 and 3.14, and Node.js 22 and 25. To reproduce one of those jobs, set `MISE_ENV` to `py310`, `py311`, `py313`, `py314`, `node22` or `node25` for both commands:
+
+```bash
+MISE_ENV=py310 mise install
+MISE_ENV=py310 mise run py:test
+```
+
+### Updating Tool Versions
+
+Dependabot does not update the tools that mise manages. To update them:
+
+1. Edit the pins in `.config/mise/config*.toml`.
+2. Refresh the lock files, one for the default config and one for each environment:
+   ```bash
+   mise lock --bump
+   for env in py310 py311 py313 py314 node22 node25; do
+     MISE_ENV=$env mise lock --bump
+   done
+   ```
+3. If you changed wasm-pack, pnpm or git-cliff, set the same version in `.github/workflows/release.yml`.
+
+To update mise itself, change the version and all three checksums in `.github/actions/setup-mise/action.yml`.
 
 ## Code Style
 
@@ -123,13 +153,13 @@ crates/
 
 ```bash
 # Run specific test
-cargo nextest run test_name
+mise exec -- cargo nextest run test_name
 
 # Run benchmarks
 cargo bench
 
-# Run with coverage
-cargo llvm-cov
+# Run with coverage (writes lcov.info)
+mise run coverage
 ```
 
 ## Pull Request Guidelines
@@ -200,10 +230,10 @@ This section is for maintainers who need to publish a new release.
 2. **Update CHANGELOG.md** with release notes:
    ```bash
    # Preview changelog
-   git cliff --unreleased
+   mise exec -- git cliff --unreleased
 
    # Or generate directly
-   git cliff --unreleased >> CHANGELOG.md
+   mise exec -- git cliff --unreleased >> CHANGELOG.md
    ```
 
 3. **Commit and tag**:

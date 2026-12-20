@@ -1,0 +1,193 @@
+# Tool pins and tasks shared by CI and contributors. Rust stays on rustup (rust-toolchain.toml).
+# After changing a pin, refresh the lock files, see CONTRIBUTING.md.
+# wasm-pack, pnpm and git-cliff versions are mirrored in .github/workflows/release.yml.
+
+[settings]
+lockfile = true
+lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64", "windows-x64"]
+
+[tools]
+node = "24"
+pnpm = "10.34.10"
+python = "3.12"
+uv = "0.13"
+"aqua:wasm-bindgen/wasm-pack" = "0.15.1"
+"github:rust-lang/mdBook" = "0.5"
+cargo-nextest = "0.9"
+cargo-deny = "0.22"
+"aqua:taiki-e/cargo-llvm-cov" = "0.9"
+git-cliff = "2"
+
+[env]
+UV_PYTHON = "3.12"
+UV_PYTHON_PREFERENCE = "only-system"
+
+# One command per `run` entry: the Windows task shell does not stop on a failing line.
+
+[tasks.fmt]
+description = "Format Rust code with nightly rustfmt"
+run = "cargo +nightly fmt"
+
+[tasks."fmt:check"]
+description = "CI job: Format"
+run = "cargo +nightly fmt --check"
+
+[tasks."lint:clippy"]
+description = "CI job: Clippy (default features)"
+env = { RUSTFLAGS = "-D warnings" }
+run = "cargo clippy --workspace --all-targets -- -D warnings"
+
+[tasks."lint:clippy-all"]
+description = "CI job: Clippy (all features)"
+env = { RUSTFLAGS = "-D warnings" }
+run = "cargo clippy --workspace --all-targets --all-features -- -D warnings"
+
+[tasks.deny]
+description = "CI job: Security"
+run = "cargo deny check"
+
+[tasks.msrv]
+description = "CI job: MSRV (version read from rust-version in Cargo.toml)"
+env = { RUSTFLAGS = "-D warnings", RUSTUP_TOOLCHAIN = "{{ read_file(path=config_root ~ '/Cargo.toml') | split(pat='rust-version = \"') | nth(n=1) | split(pat='\"') | first }}" }
+run = [
+    "cargo check --workspace",
+    "cargo check --workspace --all-features",
+]
+
+[tasks."test:rust"]
+description = "CI job: Test (default features)"
+env = { RUSTFLAGS = "-D warnings" }
+run = "cargo nextest run --workspace"
+
+[tasks."test:rust-all"]
+description = "CI job: Test (all features)"
+env = { RUSTFLAGS = "-D warnings" }
+run = "cargo nextest run --workspace --all-features"
+
+[tasks."bench:build"]
+description = "CI job: Test (default features), benchmarks compile check (scrape-py has no benches and its release test binary does not link on macOS, #297)"
+env = { RUSTFLAGS = "-D warnings" }
+run = "cargo build --release --benches --workspace --exclude scrape-py"
+
+[tasks."build:cli"]
+description = "CI job: Test (all features), release CLI build"
+env = { RUSTFLAGS = "-D warnings" }
+run = "cargo build -p scrape-cli --release --all-features"
+
+[tasks."py:build"]
+description = "CI job: Python, build the extension"
+dir = "{{ config_root }}/crates/scrape-py"
+env = { RUSTFLAGS = "-D warnings" }
+run = [
+    "uv sync --locked",
+    "uv run --no-sync maturin develop",
+]
+
+[tasks."py:lint"]
+description = "CI job: Python, ruff"
+dir = "{{ config_root }}/crates/scrape-py"
+run = [
+    "uv sync --locked --no-install-project",
+    "uv run --no-sync ruff check .",
+    "uv run --no-sync ruff format --check .",
+]
+
+[tasks."py:test"]
+description = "CI job: Python, pytest"
+dir = "{{ config_root }}/crates/scrape-py"
+depends = ["py:build"]
+run = "uv run --no-sync pytest"
+
+[tasks."node:install"]
+description = "Install Node.js binding dependencies from the lock file"
+dir = "{{ config_root }}/crates/scrape-node"
+run = "pnpm install --frozen-lockfile"
+
+[tasks."node:lint"]
+description = "CI job: Node.js, biome"
+dir = "{{ config_root }}/crates/scrape-node"
+depends = ["node:install"]
+run = "pnpm exec biome check ."
+
+[tasks."node:build"]
+description = "CI job: Node.js, native addon build"
+dir = "{{ config_root }}/crates/scrape-node"
+depends = ["node:install"]
+env = { RUSTFLAGS = "-D warnings" }
+run = "pnpm run build"
+
+[tasks."node:test"]
+description = "CI job: Node.js, tests"
+dir = "{{ config_root }}/crates/scrape-node"
+depends = ["node:build"]
+run = "pnpm test"
+
+[tasks."node:audit"]
+description = "Audit Node.js and WASM JavaScript dependencies (not part of CI)"
+run = [
+    "pnpm -C crates/scrape-node audit",
+    "pnpm -C crates/scrape-wasm audit",
+]
+
+[tasks."wasm:install"]
+description = "Install WASM JavaScript dependencies from the lock file"
+dir = "{{ config_root }}/crates/scrape-wasm"
+run = "pnpm install --frozen-lockfile"
+
+[tasks."wasm:lint"]
+description = "CI job: WASM (chrome), biome"
+dir = "{{ config_root }}/crates/scrape-wasm"
+depends = ["wasm:install"]
+run = "pnpm exec biome check --no-errors-on-unmatched js/"
+
+[tasks."wasm:build"]
+description = "CI job: WASM, release build"
+env = { RUSTFLAGS = "-D warnings" }
+run = "wasm-pack build crates/scrape-wasm --target web --release"
+
+[tasks."wasm:test"]
+description = "CI job: WASM, headless browser tests (BROWSER=firefox|chrome|safari, default firefox)"
+env = { RUSTFLAGS = "-D warnings" }
+run = "wasm-pack test --headless --{{ env.BROWSER | default(value='firefox') }} crates/scrape-wasm"
+
+[tasks.docs]
+description = "Documentation workflow: mdBook"
+run = "mdbook build docs"
+
+[tasks."docs:api"]
+description = "Documentation workflow: rustdoc"
+run = "cargo doc --no-deps --all-features --workspace"
+
+[tasks."test:doc"]
+description = "Documentation workflow: doc tests"
+run = "cargo test --doc --all-features --workspace"
+
+[tasks.coverage]
+description = "CI job: Coverage (all features)"
+env = { RUSTFLAGS = "-D warnings" }
+run = "cargo llvm-cov --workspace --all-features --lcov --output-path lcov.info"
+
+[tasks.ci]
+description = "Run every CI check sequentially (parallel cargo and pnpm installs race)"
+run = [
+    { task = "fmt:check" },
+    { task = "lint:clippy" },
+    { task = "lint:clippy-all" },
+    { task = "deny" },
+    { task = "msrv" },
+    { task = "test:rust" },
+    { task = "test:rust-all" },
+    { task = "bench:build" },
+    { task = "build:cli" },
+    { task = "py:lint" },
+    { task = "py:test" },
+    { task = "node:lint" },
+    { task = "node:test" },
+    { task = "wasm:lint" },
+    { task = "wasm:build" },
+    { task = "wasm:test" },
+    { task = "docs:api" },
+    { task = "test:doc" },
+    { task = "docs" },
+    { task = "coverage" },
+]

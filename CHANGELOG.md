@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CI and local tasks run through mise with locked tool versions; `Makefile.toml` (cargo-make) is removed, use `mise run <task>` (#298)
+
 ### Dependencies
 
 - Bump `ureq` 3.4 → 3.5, `napi` 3.14.2 → 3.15.0, `lol_html` 3.0.1 → 3.0.2 and other Rust lockfile dependencies (#242)
