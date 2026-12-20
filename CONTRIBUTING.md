@@ -228,7 +228,7 @@ This section is for maintainers who need to publish a new release.
 
 1. **Bump version** across all manifests:
    ```bash
-   ./scripts/bump-version.sh 0.2.0
+   ./scripts/bump-version.sh 0.4.0
    # or for minor/patch:
    ./scripts/bump-version.sh minor
    ./scripts/bump-version.sh patch
@@ -246,8 +246,8 @@ This section is for maintainers who need to publish a new release.
 3. **Commit and tag**:
    ```bash
    git add -A
-   git commit -m "chore(release): 0.2.0"
-   git tag v0.2.0
+   git commit -m "chore(release): 0.4.0"
+   git tag v0.4.0
    ```
 
 4. **Push to trigger release**:

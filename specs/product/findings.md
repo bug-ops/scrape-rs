@@ -94,7 +94,7 @@ Severity is the analyst estimate recorded in each digest.
 13. LOW crates/scrape-py/python/scrape_rs/__init__.pyi - lacks Soup/Tag `__str__`; test_stub_parity.py ignores dunders and signatures; PyTagIterator unstubbed.
 14. LOW crates/scrape-node/package.json engines node>=20 but CI matrix is 22/24/25 (.github/workflows/ci.yml:315-319).
 15. LOW crates/scrape-wasm: no test for parseBatch error index, fragment max_depth error, attrs content, error message text; package is ESM-only (exports has only `import`).
-16. LOW docs/src/README.md:12 "Identical API" and "Stable" status (lines 100-103) vs pyproject Alpha classifier, v0.2.14 and the divergences in specs/bindings-python/parity-matrix.md section 8.
+16. LOW docs/src/README.md:12 "Identical API" and "Stable" status (lines 100-103) vs pyproject Alpha classifier, v0.3.0 and the divergences in specs/bindings-python/parity-matrix.md section 8.
 17. INFO Python Tag.attrs / Node attrs / WASM attrs order follows a HashMap (unspecified).
 
 No new GitHub issues filed (read-only task); candidates: findings 1-3 (P2), 4-7 (P3).

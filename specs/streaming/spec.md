@@ -24,7 +24,7 @@ Implementation: `crates/scrape-core/src/streaming/` (`mod.rs`, `parser.rs`, `ele
 - Building or querying a DOM from a stream (use [[../dom/spec]] / `Soup`).
 - Bindings: streaming is not exposed from Python, Node.js, WASM or the CLI (README.md:210 states "Rust only"; `crates/scrape-cli/src` contains no streaming code).
 - Constant (O(1)) memory. Memory is NOT constant; see [[#9. Open Questions]] and NFR-PERF-STRM-001.
-- Comment, doctype, document-end and `<template>`-specific handlers, `Finished::output`, `HtmlRewriter`, `RewriterConfig` (removed in #321, CHANGELOG `[Unreleased]`).
+- Comment, doctype, document-end and `<template>`-specific handlers, `Finished::output`, `HtmlRewriter`, `RewriterConfig` (removed in #321, CHANGELOG `[0.3.0]`).
 - Async I/O: the API is synchronous and push-based.
 
 ## 2. User Stories

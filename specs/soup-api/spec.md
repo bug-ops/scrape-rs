@@ -8,7 +8,7 @@ related: ["[[plan]]", "[[tasks]]", "[[../product/SRS]]", "[[../query/spec]]"]
 # Soup API Specification
 
 > [!note]
-> Reverse-engineered from `crates/scrape-core/src/{soup,tag,serialize,error,utils,lib}.rs` (version 0.2.14, `[Unreleased]` changelog applied). Parser internals, DOM arena and streaming belong to other capabilities; they appear here only as dependencies.
+> Reverse-engineered from `crates/scrape-core/src/{soup,tag,serialize,error,utils,lib}.rs` (version 0.3.0, `[0.3.0]` changelog applied). Parser internals, DOM arena and streaming belong to other capabilities; they appear here only as dependencies.
 
 ## 1. Overview
 
@@ -447,4 +447,4 @@ Warning-free under workspace pedantic/nursery clippy; suppression only through `
 - [[../query/spec]]
 - [[../product/SRS]]
 - `docs/src/user-guide/parsing.md`, `docs/src/user-guide/querying.md`, `docs/src/getting-started/concepts.md`
-- `CHANGELOG.md` `[Unreleased]` (#321, #333, #336)
+- `CHANGELOG.md` `[0.3.0]` (#321, #333, #336)

@@ -24,8 +24,7 @@ bun add @fast-scrape/node
 
 </details>
 
-> [!NOTE]
-> Includes TypeScript definitions. No separate `@types` package needed.
+**Note:** Includes TypeScript definitions. No separate `@types` package needed.
 
 ## Quick start
 
@@ -111,8 +110,7 @@ for (const soup of soups) {
 
 `parseBatch()` throws on the first document that fails to parse and names its index.
 
-> [!TIP]
-> Use `parseBatch()` for multiple documents. Uses all CPU cores via native threads.
+**Tip:** Use `parseBatch()` for multiple documents. Uses all CPU cores via native threads.
 
 </details>
 

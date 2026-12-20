@@ -8,7 +8,7 @@ related: ["[[SRS]]", "[[NFR]]", "[[traceability]]", "[[findings]]", "[[../README
 # BRD: scrape-rs (fast-scrape) HTML Parsing and Querying Toolkit
 
 > [!warning] Provenance
-> This BRD is reverse-engineered from the repository at version 0.2.14 (plus the `[Unreleased]` changes in `CHANGELOG.md`). Business intent is inferred from `README.md`, `CLAUDE.md`, package manifests and the mdBook in `docs/src`. Inferences are marked as assumptions.
+> This BRD is reverse-engineered from the repository at version 0.3.0 (`CHANGELOG.md` `[0.3.0]`). Business intent is inferred from `README.md`, `CLAUDE.md`, package manifests and the mdBook in `docs/src`. Inferences are marked as assumptions.
 
 ## 1. Problem Statement
 
@@ -67,9 +67,9 @@ Out of scope: JavaScript execution, network crawling beyond the CLI's single-URL
 ## 7. Assumptions
 
 > [!warning] Assumptions
-> - A-1: The project is pre-1.0 (0.2.14), so breaking changes are allowed but recorded in `CHANGELOG.md` under Breaking Changes.
+> - A-1: The project is pre-1.0 (0.3.0), so breaking changes are allowed but recorded in `CHANGELOG.md` under Breaking Changes.
 > - A-2: Dual license MIT OR Apache-2.0 applies to every published package.
-> - A-3: Supported toolchain floor is Rust 1.100, Python 3.11+, per the `[Unreleased]` changelog.
+> - A-3: Supported toolchain floor is Rust 1.100, Python 3.11+, per the `[0.3.0]` changelog.
 
 ## 8. Constraints
 

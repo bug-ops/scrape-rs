@@ -33,7 +33,7 @@ AS A maintainer I WANT to push `vX.Y.Z` SO THAT all artifacts are built and publ
 
 ### US-REL-002: Refuse a mismatched tag
 AS A maintainer I WANT a tag that disagrees with `Cargo.toml` to stop the release SO THAT wrong versions are never published.
-- GIVEN tag `v0.3.0` and workspace version `0.2.14`
+- GIVEN tag `v0.3.1` and workspace version `0.3.0`
 - WHEN `validate` runs
 - THEN it exits 1 and no job that `needs: validate` runs.
 
@@ -246,8 +246,8 @@ Jobs declare timeouts of 10 to 45 minutes except `validate`, `build-python-sdist
 
 | Artifact | Name pattern | Origin |
 |----------|--------------|--------|
-| Version source | `[workspace.package].version` = `0.2.14` | `Cargo.toml` |
-| Internal pins | `scrape-core = { version = "0.2.14" }` | `Cargo.toml` `[workspace.dependencies]` |
+| Version source | `[workspace.package].version` = `0.3.0` | `Cargo.toml` |
+| Internal pins | `scrape-core = { version = "0.3.0" }` | `Cargo.toml` `[workspace.dependencies]` |
 | Node manifests | `package.json` + `npm/<platform>/package.json` | `crates/scrape-node` |
 | WASM manifest | `crates/scrape-wasm/package.json` (name `@fast-scrape/wasm`) | version bumped by script, `pkg/package.json` generated at publish |
 | CLI archives | `scrape-<platform>.tar.gz|zip` | `build-cli` |

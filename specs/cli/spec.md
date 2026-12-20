@@ -7,7 +7,7 @@ related: ["[[plan]]", "[[tasks]]", "[[../product/SRS]]", "[[../soup-api/spec]]",
 
 # CLI specification (scrape-cli)
 
-Reverse-engineered from `crates/scrape-cli` at workspace version 0.2.14 (CHANGELOG `[Unreleased]`, PRs #321, #333, #336). Binary name: `scrape`.
+Reverse-engineered from `crates/scrape-cli` at workspace version 0.3.0 (CHANGELOG `[0.3.0]`, PRs #321, #333, #336). Binary name: `scrape`.
 
 ## 1 Overview
 
@@ -504,7 +504,7 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 **Always**
 - Keep exit codes 0/1/2/4 and the stderr/stdout split.
 - Keep URL material out of error text and logs.
-- Document breaking CLI changes in `CHANGELOG.md`; the CLI is pre-1.0 (0.2.14).
+- Document breaking CLI changes in `CHANGELOG.md`; the CLI is pre-1.0 (0.3.0).
 - Run `mise run fmt:check && mise run lint:clippy && mise run test:rust` before a PR; the `url` feature is default, test both.
 
 **Ask first**
@@ -569,4 +569,4 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 
 - [[plan]] and [[tasks]]
 - [[../soup-api/spec]] (`Soup`, `SoupConfig`, parser limits), [[../query/spec]] (`CompiledSelector`, `explain`)
-- `crates/scrape-cli/README.md`, `CHANGELOG.md` `[Unreleased]`, `.claude/rules/continuous-improvement.md`
+- `crates/scrape-cli/README.md`, `CHANGELOG.md` `[0.3.0]`, `.claude/rules/continuous-improvement.md`

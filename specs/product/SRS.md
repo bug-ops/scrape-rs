@@ -12,7 +12,7 @@ Structured after ISO/IEC/IEEE 29148:2018. Requirement statements live in the per
 ## 1. Introduction
 
 ### 1.1 Purpose
-Define the externally observable behaviour of scrape-rs 0.2.14 as implemented.
+Define the externally observable behaviour of scrape-rs 0.3.0 as implemented.
 
 ### 1.2 Scope
 An HTML5 parsing and CSS-selector querying core (Rust), a CLI, and Python, Node.js and WebAssembly bindings. See [[BRD]].

@@ -7,7 +7,7 @@ related: ["[[product/BRD]]", "[[product/SRS]]", "[[product/NFR]]"]
 
 # scrape-rs Specifications (MOC)
 
-Reverse-engineered SDD package for scrape-rs 0.2.14 (main branch). Every requirement is grounded in code with file references; unticked tasks mark gaps and recommended follow-ups. The source code was not changed.
+Reverse-engineered SDD package for scrape-rs 0.3.0 (release/v0.3.0). Every requirement is grounded in code with file references; unticked tasks mark gaps and recommended follow-ups. The source code was not changed.
 
 ## Product level
 

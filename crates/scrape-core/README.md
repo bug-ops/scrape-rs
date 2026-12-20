@@ -11,7 +11,7 @@ High-performance HTML parsing library core. Pure Rust implementation with no FFI
 
 ```toml
 [dependencies]
-scrape-core = "0.2"
+scrape-core = "0.3"
 ```
 
 Or with cargo:
@@ -71,7 +71,7 @@ Enable optional features in `Cargo.toml`:
 
 ```toml
 [dependencies]
-scrape-core = { version = "0.2", features = ["simd", "parallel"] }
+scrape-core = { version = "0.3", features = ["simd", "parallel"] }
 ```
 
 | Feature | Description | Default |

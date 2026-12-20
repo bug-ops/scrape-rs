@@ -35,8 +35,7 @@ const soup = new Soup("<html><body><div class='content'>Hello, World!</div></bod
 console.log(soup.find("div").text);  // Hello, World!
 ```
 
-> [!IMPORTANT]
-> Call `init()` once before using any other functions.
+**Important:** Call `init()` once before using any other functions.
 
 ## Usage
 
@@ -165,8 +164,7 @@ Optimized package under 500 KB:
 | Minified + gzip | **285 KB** |
 | Minified | ~400 KB |
 
-> [!TIP]
-> Zero-copy serialization provides 50-70% memory savings in HTML extraction.
+**Tip:** Zero-copy serialization provides 50-70% memory savings in HTML extraction.
 
 ## Browser support
 

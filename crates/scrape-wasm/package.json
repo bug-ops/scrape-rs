@@ -1,6 +1,6 @@
 {
   "name": "@fast-scrape/wasm",
-  "version": "0.2.14",
+  "version": "0.3.0",
   "description": "High-performance HTML parsing library for browsers (WASM)",
   "type": "module",
   "main": "pkg/scrape_wasm.js",

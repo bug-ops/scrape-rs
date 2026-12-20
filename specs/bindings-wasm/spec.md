@@ -7,7 +7,7 @@ related: ["[[plan]]", "[[tasks]]", "[[../bindings-python/parity-matrix]]", "[[..
 
 # Specification: WebAssembly bindings (`@fast-scrape/wasm`)
 
-Reverse-engineered from `crates/scrape-wasm` at workspace version 0.2.14 (wasm-bindgen 0.2). Cross-binding comparison: [[../bindings-python/parity-matrix]].
+Reverse-engineered from `crates/scrape-wasm` at workspace version 0.3.0 (wasm-bindgen 0.2). Cross-binding comparison: [[../bindings-python/parity-matrix]].
 
 ## 1. Overview
 
