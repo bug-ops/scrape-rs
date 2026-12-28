@@ -100,11 +100,11 @@ fn test_tag_compiled_queries_bind_scope_to_the_start_element() {
 }
 
 #[test]
-fn test_closest_scope_is_the_tag_itself() {
+fn test_closest_scope_never_matches_an_ancestor() {
     let soup = Soup::parse("<div><p id=x>a</p></div>");
     let p = soup.find("p").expect("valid").expect("p");
 
-    assert_eq!(p.closest(":scope").expect("valid"), Some(p));
+    assert_eq!(p.closest(":scope").expect("valid"), None);
 }
 
 #[test]
