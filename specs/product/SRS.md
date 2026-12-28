@@ -380,6 +380,7 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../cli/spec#FR-CLI-050|FR-CLI-050]] `:tree` (should)
 - [[../cli/spec#FR-CLI-051|FR-CLI-051]] `:help` and unknown commands (must)
 - [[../cli/spec#FR-CLI-052|FR-CLI-052]] Feature `url` (must)
+- [[../cli/spec#FR-CLI-053|FR-CLI-053]] Unusable proxies are refused (must)
 
 ### bindings-python
 

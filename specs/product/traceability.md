@@ -17,7 +17,7 @@ Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-fu
 | [[../bindings-python/spec]] | 30 | 30 | 0 | 0 |
 | [[../bindings-wasm/spec]] | 23 | 20 | 1 | 2 |
 | [[../build-ci/spec]] | 33 | 2 | 0 | 31 |
-| [[../cli/spec]] | 52 | 50 | 0 | 2 |
+| [[../cli/spec]] | 53 | 51 | 0 | 2 |
 | [[../dom/spec]] | 33 | 31 | 1 | 1 |
 | [[../parallel/spec]] | 10 | 9 | 0 | 1 |
 | [[../parser/spec]] | 37 | 32 | 0 | 5 |
@@ -213,7 +213,7 @@ Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-fu
 | [[../cli/spec#FR-CLI-050\|FR-CLI-050]] | `:tree` | should | `repl.rs` `cmd_tree`, `label`, `TREE_LINES` | `repl.rs` `test_tree_counts_only_the_elements_past_the_cap`; `acceptance_272.rs` `test_repl_tree_prints_indented_preorder`, `test_repl_tree_is_capped_at_100_lines` | covered |
 | [[../cli/spec#FR-CLI-051\|FR-CLI-051]] | `:help` and unknown commands | must | `repl.rs` `handle_command`, `print_help` | `repl.rs` `test_help_lists_the_commands`, `test_run_stops_at_end_of_input`, `test_run_reads_until_quit` | covered |
 | [[../cli/spec#FR-CLI-052\|FR-CLI-052]] | Feature `url` | must | `crates/scrape-cli/Cargo.toml`; `main.rs`, `args.rs`, `repl.rs` (`cfg(feature = "url")`) | `repl.rs` `test_url_says_that_support_is_not_built_in` (only when built without `url`); default-features builds run everything else | covered |
-| [[../cli/spec#FR-CLI-053\|FR-CLI-053]] | SOCKS proxies are refused | must | `fetch.rs` | `fetch.rs` tests; `accept_batch342_cli.rs`, `acceptance_272.rs` | covered |
+| [[../cli/spec#FR-CLI-053\|FR-CLI-053]] | Unusable proxies are refused | must | `fetch.rs` | `acceptance_272.rs` | covered |
 
 ## dom
 
