@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from scrape_rs import CompiledSelector, Soup, SoupConfig, parse_batch
+from scrape_rs import Soup, SoupConfig, compile_selector, parse_batch
 
 LIST = "<ul><li>1</li><li>2</li><li>3</li></ul>"
 
@@ -47,14 +47,14 @@ def test_matches_and_matches_compiled():
     li = Soup(LIST).find_all("li")[1]
     for selector, expected in [("li", True), ("ul > li:nth-child(2)", True), ("p", False)]:
         assert li.matches(selector) is expected
-        assert li.matches_compiled(CompiledSelector.compile(selector)) is expected
+        assert li.matches_compiled(compile_selector(selector)) is expected
     with pytest.raises(ValueError):
         li.matches("li[")
 
 
 def test_selector_error_has_the_core_text():
     soup = Soup("<p>x</p>")
-    for call in (soup.find, soup.find_all, CompiledSelector.compile, soup.find("p").closest):
+    for call in (soup.find, soup.find_all, compile_selector, soup.find("p").closest):
         with pytest.raises(ValueError) as error:
             call("div[")
         assert str(error.value).startswith("invalid selector at line 1, column 5: ")
