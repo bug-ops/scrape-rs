@@ -9,9 +9,17 @@ import assert from "node:assert";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-import { CompiledSelector, initSync, parseBatch, Soup, SoupConfig } from "../pkg/scrape_wasm.js";
+import {
+	CompiledSelector,
+	initSync,
+	parseBatch,
+	Soup,
+	SoupConfig,
+} from "../pkg/scrape_wasm.js";
 
-initSync({ module: readFileSync(new URL("../pkg/scrape_wasm_bg.wasm", import.meta.url)) });
+initSync({
+	module: readFileSync(new URL("../pkg/scrape_wasm_bg.wasm", import.meta.url)),
+});
 
 const HTML = "<div id=d class=k><p>a</p><p>b</p></div>";
 const NOT_STRINGS = [undefined, null, 5, {}, ["a"], true];
@@ -76,13 +84,26 @@ describe("batch 342", () => {
 			() => soup.find("div").closest("div["),
 			() => CompiledSelector.compile("div["),
 		]) {
-			assert.throws(call, { name: "Error", message: /^invalid selector at line 1, column 5: ./ });
+			assert.throws(call, {
+				name: "Error",
+				message: /^invalid selector at line 1, column 5: ./,
+			});
 		}
 	});
 
 	it("requires an array of strings in parseBatch", () => {
-		for (const documents of ["<p>", undefined, 5, { length: 1, 0: "x" }, [5], ["a", null]]) {
-			assert.throws(() => parseBatch(documents), `parseBatch(${JSON.stringify(documents)})`);
+		for (const documents of [
+			"<p>",
+			undefined,
+			5,
+			{ length: 1, 0: "x" },
+			[5],
+			["a", null],
+		]) {
+			assert.throws(
+				() => parseBatch(documents),
+				`parseBatch(${JSON.stringify(documents)})`,
+			);
 		}
 		assert.deepStrictEqual(
 			parseBatch(["<p>a</p>", "<p>b</p>"]).map((soup) => soup.find("p").text),
@@ -94,7 +115,10 @@ describe("batch 342", () => {
 	it("applies a config in parseBatch", () => {
 		const config = new SoupConfig();
 		config.includeComments = true;
-		assert.match(parseBatch(["<p><!--c--></p>"], config)[0].toHtml(), /<!--c-->/);
+		assert.match(
+			parseBatch(["<p><!--c--></p>"], config)[0].toHtml(),
+			/<!--c-->/,
+		);
 		config.maxDepth = 2;
 		assert.throws(() => parseBatch(["<div><div><div>"], config), /document 0/);
 	});
@@ -115,34 +139,64 @@ describe("batch 342", () => {
 	it("validates the numeric setter", () => {
 		const config = new SoupConfig();
 		config.maxDepth = 7;
-		for (const value of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 32]) {
-			assert.throws(() => (config.maxDepth = value), { name: "RangeError" }, `${value}`);
+		for (const value of [
+			-1,
+			1.5,
+			Number.NaN,
+			Number.POSITIVE_INFINITY,
+			2 ** 32,
+		]) {
+			assert.throws(
+				() => (config.maxDepth = value),
+				{ name: "RangeError" },
+				`${value}`,
+			);
 		}
 		for (const value of [null, undefined, "100", true]) {
-			assert.throws(() => (config.maxDepth = value), { name: "TypeError" }, `${value}`);
+			assert.throws(
+				() => (config.maxDepth = value),
+				{ name: "TypeError" },
+				`${value}`,
+			);
 		}
 		assert.strictEqual(config.maxDepth, 7);
 	});
 
 	it("validates the boolean setters", () => {
 		const config = new SoupConfig();
-		for (const option of ["strictMode", "preserveWhitespace", "includeComments"]) {
+		for (const option of [
+			"strictMode",
+			"preserveWhitespace",
+			"includeComments",
+		]) {
 			for (const value of [null, undefined, 1, "true"]) {
-				assert.throws(() => (config[option] = value), { name: "TypeError" }, `${option} ${value}`);
+				assert.throws(
+					() => (config[option] = value),
+					{ name: "TypeError" },
+					`${option} ${value}`,
+				);
 			}
 		}
 	});
 
 	it("validates a config argument", () => {
 		for (const config of [5, "x", true]) {
-			assert.throws(() => new Soup("<p>", config), { name: "TypeError" }, `${config}`);
+			assert.throws(
+				() => new Soup("<p>", config),
+				{ name: "TypeError" },
+				`${config}`,
+			);
 		}
 		for (const config of [undefined, null]) {
 			new Soup("<p>", config);
 			Soup.parseFragment("<p>", config, config);
 		}
-		assert.throws(() => new Soup("<p>", { maxDepth: -1 }), { name: "RangeError" });
-		assert.throws(() => new Soup("<p>", { maxDepth: null }), { name: "TypeError" });
+		assert.throws(() => new Soup("<p>", { maxDepth: -1 }), {
+			name: "RangeError",
+		});
+		assert.throws(() => new Soup("<p>", { maxDepth: null }), {
+			name: "TypeError",
+		});
 		assert.throws(() => Soup.parseFragment("<p>", 5), { name: "TypeError" });
 		assertStillWorks();
 	});
