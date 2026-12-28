@@ -30,6 +30,7 @@ pipenv install fast-scrape
 
 **Important:** Requires Python 3.11 or later, including 3.15. Wheels use the stable ABI: `abi3` for the standard build, and
 `abi3t` for free-threaded CPython 3.15 and later (`3.15t`). No wheels are published for `3.13t` or `3.14t`.
+Wheels cover Linux (glibc and musl, x86_64 and aarch64), macOS (x86_64 and arm64), and Windows (x86_64 and arm64).
 
 ## Quick start
 
@@ -75,6 +76,52 @@ text = element.text  # Get text content
 html = element.inner_html  # Get inner HTML
 href = element.get("href")  # Get attribute
 ```
+
+</details>
+
+<details>
+<summary><strong>Selectors and text</strong></summary>
+
+```python
+from scrape_rs import Soup
+
+soup = Soup('<ul> <li class="x"><a href="/a">Buy</a></li> <li>Help</li> </ul>')
+
+print(len(soup.find_all("li:has(a)")))  # 1
+print(soup.select_attr('a:-scrape-contains("Buy")', "href"))  # ['/a']
+print(soup.get_text("|", strip=True))  # Buy|Help
+```
+
+</details>
+
+<details>
+<summary><strong>Bytes in any encoding</strong></summary>
+
+```python
+from scrape_rs import Soup
+
+soup = Soup.from_bytes(b"<p>\xcf</p>", "windows-1251")
+print(soup.find("p").text)  # П
+print(soup.encoding.source)  # caller
+```
+
+</details>
+
+<details>
+<summary><strong>Streaming</strong></summary>
+
+```python
+from scrape_rs import StreamingSoup
+
+stream = StreamingSoup()
+stream.on_element("a", lambda el: el.set_attribute("rel", "noopener"))
+
+output = stream.write(b"<a href=/x>L") + stream.write(b"</a>") + stream.end()
+print(output)  # b'<a href=/x rel="noopener">L</a>'
+```
+
+A handler's element is valid only inside the handler. The stream holds at most 64 MiB (`max_memory`), and it matches
+tags as written, not a parsed document. See the [streaming guide](https://github.com/bug-ops/scrape-rs/blob/main/book/src/advanced/streaming.md).
 
 </details>
 

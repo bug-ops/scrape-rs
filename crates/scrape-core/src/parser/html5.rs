@@ -1,7 +1,7 @@
 //! html5ever-based HTML parser implementation.
 
-use super::{ParseConfig, ParseError, ParseResult, Parser, is_html_whitespace, private::Sealed};
-use crate::dom::Document;
+use super::{ParseError, ParseResult, Parser, is_html_whitespace, private::Sealed};
+use crate::{SoupConfig, dom::Document};
 
 /// HTML5 spec-compliant parser using html5ever.
 ///
@@ -24,7 +24,7 @@ pub struct Html5everParser;
 impl Sealed for Html5everParser {}
 
 impl Parser for Html5everParser {
-    fn parse_with_config(&self, html: &str, config: &ParseConfig) -> ParseResult<Document> {
+    fn parse_with_config(&self, html: &str, config: &SoupConfig) -> ParseResult<Document> {
         self.parse_with_config_and_capacity(html, config, 256)
     }
 }
@@ -38,7 +38,7 @@ impl Html5everParser {
     pub fn parse_with_config_and_capacity(
         &self,
         html: &str,
-        config: &ParseConfig,
+        config: &SoupConfig,
         capacity: usize,
     ) -> ParseResult<Document> {
         if is_html_whitespace(html) {

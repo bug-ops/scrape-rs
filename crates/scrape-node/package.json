@@ -18,7 +18,9 @@
       "x86_64-unknown-linux-gnu",
       "x86_64-unknown-linux-musl",
       "aarch64-unknown-linux-gnu",
-      "x86_64-pc-windows-msvc"
+      "aarch64-unknown-linux-musl",
+      "x86_64-pc-windows-msvc",
+      "aarch64-pc-windows-msvc"
     ]
   },
   "files": [
@@ -59,8 +61,10 @@
     "@fast-scrape/node-darwin-arm64": "0.3.0",
     "@fast-scrape/node-darwin-x64": "0.3.0",
     "@fast-scrape/node-linux-arm64-gnu": "0.3.0",
+    "@fast-scrape/node-linux-arm64-musl": "0.3.0",
     "@fast-scrape/node-linux-x64-gnu": "0.3.0",
     "@fast-scrape/node-linux-x64-musl": "0.3.0",
+    "@fast-scrape/node-win32-arm64-msvc": "0.3.0",
     "@fast-scrape/node-win32-x64-msvc": "0.3.0"
   }
 }

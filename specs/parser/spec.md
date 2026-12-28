@@ -30,7 +30,7 @@ Parse full documents and fragments with `html5ever`, build `DocumentImpl<Buildin
 
 - Streaming/`lol_html` parsing (see [[../streaming/spec]]).
 - CSS querying and serialization (see [[../query/spec]], [[../soup-api/spec]]).
-- Non-UTF-8 decoding (input is `&str`; users convert beforehand, `docs/src/user-guide/parsing.md`).
+- Non-UTF-8 decoding inside the parser (input is `&str`; decoding happens in `Soup::parse_bytes`, see [[../soup-api/spec]]).
 - Retrieval of HTML from files/URLs (see [[../soup-api/spec]], [[../cli/spec]]).
 - Parse warnings (removed, #333).
 
@@ -69,13 +69,13 @@ Parse full documents and fragments with `html5ever`, build `DocumentImpl<Buildin
 ## 3. Functional Requirements
 
 ### FR-PARSE-001: Sealed parser trait
-THE SYSTEM SHALL expose a sealed `Parser` trait (`parse`, `parse_with_config`) implemented only by the unit struct `Html5everParser`.
+THE SYSTEM SHALL expose a sealed `Parser` trait (`parse`, `parse_with_config`) implemented only by the unit struct `Html5everParser`; `parse_with_config` takes `&SoupConfig`.
 **Priority**: must
-**Source**: `crates/scrape-core/src/parser/mod.rs` (`Parser`, `private::Sealed`), `parser/html5.rs` (`Html5everParser`)
+**Source**: `crates/scrape-core/src/parser/`
 **Verified by**: `parser/tests.rs` `test_default_parser`, `test_parse_simple_html`
 
 ### FR-PARSE-002: Default parse
-WHEN `Parser::parse(html)` is called THE SYSTEM SHALL parse with `ParseConfig::default()`; WHEN `html` is empty or ASCII-whitespace-only it SHALL return `Err(ParseError::EmptyInput)`.
+WHEN `Parser::parse(html)` is called THE SYSTEM SHALL parse with `SoupConfig::default()`; WHEN `html` is empty or ASCII-whitespace-only it SHALL return `Err(ParseError::EmptyInput)`.
 **Priority**: must
 **Source**: `parser/mod.rs` (`Parser::parse`), `parser/html5.rs`
 **Verified by**: `parser/tests.rs` `test_parse_empty_input`, `test_parse_whitespace_only`
@@ -93,9 +93,9 @@ WHEN `Html5everParser::parse_with_config_and_capacity(html, config, capacity)` i
 **Verified by**: none direct; exercised by every `Soup::parse_with_config` test
 
 ### FR-PARSE-005: Parse configuration
-THE SYSTEM SHALL provide `#[non_exhaustive] ParseConfig { max_depth, preserve_whitespace, include_comments, strict_mode }` with defaults `512`, `false`, `false`, `false`.
+THE SYSTEM SHALL configure parsing with `SoupConfig` only (there is no `ParseConfig`), with defaults `max_depth = 512` and `preserve_whitespace`, `include_comments`, `strict_mode` all `false`.
 **Priority**: must
-**Source**: `parser/mod.rs` (`ParseConfig`, `Default`)
+**Source**: `crates/scrape-core/src/config.rs`
 **Verified by**: `parser/tests.rs` `test_parse_config_default` (does not assert `strict_mode`), `test_parse_config_custom`
 
 ### FR-PARSE-006: HTML whitespace is ASCII
@@ -153,10 +153,10 @@ WHEN html5ever splits one logical text run into chunks at line breaks or charact
 **Verified by**: `tests/issue_322.rs` `test_whitespace_around_character_references_is_kept`, `test_crlf_between_words_is_kept`, `test_foster_parented_text_keeps_its_whitespace`, `test_fragment_text_keeps_its_whitespace`, `test_foster_parented_text_keeps_the_space_before_its_table`
 
 ### FR-PARSE-015: Maximum nesting depth
-WHEN an element or text node would sit deeper than `config.max_depth` THE SYSTEM SHALL record the overflow, not attach that node, and at the end return `Err(ParseError::MaxDepthExceeded { max_depth, span: None })` regardless of `strict_mode`. Depth counts the root `html` element as 1, then `body`, elements and text nodes (`<div><div>x</div></div>` needs exactly 5).
+WHEN an element or text node would sit deeper than `config.max_depth` THE SYSTEM SHALL record the overflow, not attach that node, and at the end return `Err(ParseError::MaxDepthExceeded { max_depth, line })` regardless of `strict_mode`, where `line` is the source line at which the depth was first exceeded.
 **Priority**: must
 **Source**: `parser/sink.rs` (`SinkInner::attach`, `set_depth`, `check`)
-**Verified by**: `tests/parse_regressions.rs` `test_max_depth_boundary_for_appended_nodes`; `tests/acceptance_271.rs` `test_parse_with_config_depth_exceeded_is_an_error_in_both_modes`; `parser/tests.rs` `test_parse_with_max_depth_exceeded`
+**Verified by**: `crates/scrape-core/tests/accept_362.rs`
 
 ### FR-PARSE-016: Depth recalculation on restructuring
 WHEN nodes are moved (foster parenting through `append_before_sibling`, adoption agency, `reparent_children`, filling a detached element, template contents) THE SYSTEM SHALL recompute the depth of the moved subtree under its new parent and apply the limit to it; template contents inherit the template's depth.
@@ -177,10 +177,10 @@ WHEN `max_depth` is `0` THE SYSTEM SHALL fail any non-blank input with `MaxDepth
 **Verified by**: `parser/tests.rs` `test_parse_with_max_depth_zero`
 
 ### FR-PARSE-019: Strict mode
-WHEN `strict_mode` is `true` and html5ever reports at least one parse error THE SYSTEM SHALL return `Err(ParseError::MalformedHtml { message, span: None })` carrying the first reported message only; a full document without `<!DOCTYPE html>` counts as an error. Depth overflow takes precedence over `MalformedHtml`.
+WHEN `strict_mode` is `true` and html5ever reports at least one parse error THE SYSTEM SHALL return `Err(ParseError::MalformedHtml { message, line })` carrying the first reported message and its line.
 **Priority**: must
 **Source**: `parser/sink.rs` (`TreeSink::parse_error`, `SinkInner::check`); CHANGELOG [0.3.0] (#321); `docs/src/user-guide/parsing.md` "Strict Mode"
-**Verified by**: `tests/acceptance_271.rs` `test_parse_with_config_strict_stray_end_tag_is_malformed`, `test_parse_with_config_strict_accepts_well_formed_document`; missing-doctype rejection: none found
+**Verified by**: `crates/scrape-core/tests/accept_362.rs`
 
 ### FR-PARSE-020: Recovery in non-strict mode
 WHEN `strict_mode` is `false` THE SYSTEM SHALL discard html5ever parse errors and recover per the HTML5 algorithm, never panicking on malformed input.
@@ -249,16 +249,16 @@ THE SYSTEM SHALL charge a fragment the same depth as in a document by starting t
 **Verified by**: `tests/issue_327_331.rs` `test_fragment_and_document_share_depth_limit`; `parser/fragment.rs` `test_parse_fragment_max_depth`; `tests/acceptance_271.rs` `test_parse_fragment_with_config_depth_exceeded_is_an_error`
 
 ### FR-PARSE-031: Parse error type
-THE SYSTEM SHALL define `#[non_exhaustive] ParseError` with `MaxDepthExceeded { max_depth, span }`, `EmptyInput`, `EncodingError { message }`, `MalformedHtml { message, span }`, `InternalError(String)` and Display messages `maximum nesting depth of N exceeded[ at line L, column C]`, `empty or whitespace-only input`, `encoding error: ...`, `malformed HTML: ...[ at line L, column C]`, `internal parser error: ...`.
+THE SYSTEM SHALL define `#[non_exhaustive] ParseError` with `MaxDepthExceeded { max_depth, line }`, `EmptyInput`, `MalformedHtml { message, line }` and `InternalError(String)`; the messages of the two located variants end in `at line N`.
 **Priority**: must
-**Source**: `parser/error.rs`
-**Verified by**: `parser/error.rs` tests `test_max_depth_exceeded_display`, `test_empty_input_display`, `test_encoding_error_display`, `test_internal_error_display`, `test_malformed_html_with_span`
+**Source**: `crates/scrape-core/src/parser/error.rs`
+**Verified by**: `parser/error.rs` tests
 
 ### FR-PARSE-032: Error position accessors
-WHEN `span()`, `line()`, `column()` or `span_context(source)` is called on `MaxDepthExceeded` or `MalformedHtml` carrying a span THE SYSTEM SHALL return that span, its 1-based start line/column, or a `SpanContext`; other variants and spanless errors return `None`.
+WHEN `ParseError::line()` is called THE SYSTEM SHALL return the 1-based line of `MaxDepthExceeded` and `MalformedHtml` (counted from the start of a fragment) and `None` otherwise.
 **Priority**: could
-**Source**: `parser/error.rs`
-**Verified by**: `parser/error.rs` tests `test_max_depth_exceeded_with_position`, `test_span_context`, `test_error_without_span`; the parser itself never supplies a span (see Open Questions)
+**Source**: `crates/scrape-core/src/parser/error.rs`
+**Verified by**: `crates/scrape-core/tests/accept_362.rs`
 
 ### FR-PARSE-033: Error wrapping
 WHEN a `ParseError` crosses the high-level API THE SYSTEM SHALL wrap it as `Error::Parse(ParseError)` (via `#[from]`, Display `failed to parse HTML`) keeping it as `source()`.
@@ -285,7 +285,7 @@ WHEN a document contains very long runs of line breaks or text chunks THE SYSTEM
 **Verified by**: `tests/issue_322.rs` `test_long_line_break_runs_parse_in_linear_time` (400 000-character runs, 20 s ceiling)
 
 ### FR-PARSE-037: UTF-8 input only
-THE SYSTEM SHALL accept `&str` input only and map any I/O error from html5ever's reader to `ParseError::InternalError`.
+THE SYSTEM SHALL accept `&str` in the `Parser` trait and map any I/O error from html5ever's reader to `ParseError::InternalError`; bytes of other encodings enter through `Soup::parse_bytes` ([[../soup-api/spec]]).
 **Priority**: should
 **Source**: `parser/sink.rs` (`parse_html_document`, `parse_html_fragment`), `docs/src/user-guide/parsing.md`
 **Verified by**: none found (the error path is practically unreachable for in-memory slices)
@@ -320,7 +320,7 @@ The parser has no platform-specific code and is used unchanged by the Python, No
 
 | Type | Fields | Notes |
 |---|---|---|
-| `ParseConfig` | `max_depth: usize`, `preserve_whitespace: bool`, `include_comments: bool`, `strict_mode: bool` | `#[non_exhaustive]`, built from `SoupConfig::to_parse_config` |
+| `SoupConfig` | `max_depth: usize`, `preserve_whitespace: bool`, `include_comments: bool`, `strict_mode: bool` | `#[non_exhaustive]`, see [[../soup-api/spec]] |
 | `ParseError` | see FR-PARSE-031 | `#[non_exhaustive]`, `thiserror` |
 | `ParseResult<T>` | `Result<T, ParseError>` | |
 | `Html5everParser` | unit struct | `Debug, Default, Clone, Copy` |
@@ -338,7 +338,7 @@ The parser has no platform-specific code and is used unchanged by the Python, No
 | Only NBSP / U+3000 | parsed, text kept | `is_html_whitespace` |
 | `max_depth` exceeded | `MaxDepthExceeded`, in both modes; offending nodes not attached | `sink.rs` |
 | `max_depth = 0` | any content fails | `parser/tests.rs` |
-| Strict + html5ever parse error | `MalformedHtml` with first message, no span | `sink.rs` `check` |
+| Strict + html5ever parse error | `MalformedHtml` with first message and its line | `sink.rs` `check` |
 | Strict + depth exceeded | `MaxDepthExceeded` wins | `check` order |
 | Missing doctype in strict mode | rejected for full documents (per CHANGELOG/docs), not tested | docs |
 | Comment before `<html>` | first child of root, not root | `adopt_document_child` |
@@ -362,11 +362,11 @@ The parser has no platform-specific code and is used unchanged by the Python, No
 **Always**
 - Route every new tree-restructuring callback through depth recalculation (`recalc_subtree_depths`).
 - Keep whitespace handling covered by `tests/issue_322.rs`-style tests for both `preserve_whitespace` values and both `include_comments` values.
-- Keep `Parser` sealed and `ParseConfig`/`ParseError` `#[non_exhaustive]`.
+- Keep `Parser` sealed and `SoupConfig`/`ParseError` `#[non_exhaustive]`.
 
 **Ask first**
 - Changing the definition of blank (ASCII vs Unicode) or the empty-input contract.
-- Populating `span` on errors, or removing the unused `EncodingError`/span APIs.
+- Changing what `ParseError::line()` points at.
 - Changing which html5ever errors strict mode treats as fatal.
 
 **Never**
@@ -375,12 +375,6 @@ The parser has no platform-specific code and is used unchanged by the Python, No
 - Panic on user-controlled input.
 
 ## 9. Open Questions
-
-> [!question] Spans are never populated
-> `ParseError::{MaxDepthExceeded, MalformedHtml}` carry `span: Option<SourceSpan>` and expose `line()`, `column()`, `span_context()`, but the sink always constructs `span: None` (`parser/sink.rs:296-304`). The position API is unreachable from real parses, and `SpanContext` is only used in tests. Docs do not promise positions, but the Display format suggests them.
-
-> [!question] `ParseError::EncodingError` is never constructed
-> Only `error.rs` tests build it; input is `&str`, so it cannot occur. Dead public variant.
 
 > [!question] Strict mode and missing doctype: documented, untested
 > `docs/src/user-guide/parsing.md` and CHANGELOG state a document without `<!DOCTYPE html>` is rejected in strict mode. This relies on html5ever emitting a parse error for the initial insertion mode; no test asserts it, and fragments are not subject to it.
@@ -402,9 +396,6 @@ The parser has no platform-specific code and is used unchanged by the Python, No
 
 > [!question] Module docs examples are not compiled
 > `parser/mod.rs` module and `Parser` trait docs use `rust,ignore` blocks, so drift in them is not caught by `cargo test --doc` (the `Html5everParser` struct doc example is compiled).
-
-> [!question] Crate docs still advertise SIMD
-> `lib.rs` lists "SIMD acceleration" among features although CHANGELOG #333 says READMEs no longer claim SIMD speedups (relates to [[../simd/spec]], not parsing).
 
 ## 10. See Also
 

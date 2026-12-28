@@ -83,6 +83,20 @@ Every JSON match is an object with three keys:
 
 Attributes keep their source order, and whitespace-only text is dropped, just as in the library (`Widget</a><span` has lost its space).
 
+### Separate the pieces of text
+
+When a match contains several elements, their text runs together. `--separator` puts a string between the pieces, and `--strip` trims each piece and leaves out the empty ones:
+
+```bash
+scrape -1 'li.product' page.html
+# Widget$19.99
+
+scrape -1 --separator ' | ' --strip 'li.product' page.html
+# Widget | $19.99
+```
+
+Both apply to text, JSON, and CSV output. They cannot be combined with `-a`, `-o html`, `-i`, or `--explain`.
+
 ## Step 4: extract several fields at once
 
 Name each selector with `-s NAME=SELECTOR` (repeatable). With `-s`, every positional argument is an input file:
@@ -133,6 +147,52 @@ With `-o csv`, all files make one table with a single header, and the file name 
 
 An unreadable file does not stop the others: its error is printed to standard error, the remaining files are processed, and the exit code is `2`.
 
+A result is printed as soon as its file and all files before it are done, so output starts before the last file is read.
+
+## Other encodings
+
+Without an option, files and standard input must be UTF-8. `--encoding` decodes them the way a browser would:
+
+```bash
+printf '<p>caf\351</p>' | scrape --encoding auto p
+# café
+
+scrape --encoding windows-1251 h1 russian.html
+```
+
+With `auto`, a byte order mark or a `meta` declaration decides; otherwise the input is read as UTF-8 if valid and as windows-1252 if not. A label wins over `meta` and loses to a byte order mark, and an unknown label is ignored. Standard output never mentions the encoding; to see it, set `RUST_LOG=scrape=debug` and read standard error.
+
+`--encoding` cannot be combined with `--url` or `-i`.
+
+## Stream attribute values
+
+`--stream` prints an attribute of each matching tag **while the input is read**, without building a document. Use it for very large or endless input:
+
+```bash
+scrape --stream -a href a page.html
+# /widget
+# /gadget
+# /about
+```
+
+It matches tags **as written in the source**, not the parsed document, so only selectors that a single start tag can answer are accepted: type, class, ID, attribute, and `:not()` of those.
+
+| You pass | Result |
+|----------|--------|
+| A combinator (`ul a`) or a pseudo-class that depends on the tree (`:first-child`, `:has()`) | Rejected, exit code `4` |
+| A selector the streaming parser does not support (`a:checked`, `:is(a, area)`) | Rejected, exit code `2` |
+
+Compared with the normal mode:
+
+- Tags inside `<template>` match, elements that HTML implies (such as `tbody`) do not, and repeated or misnested tags count as written.
+- Attribute selectors compare values as written: `[href="?a=1&b=2"]` does not match `href="?a=1&amp;b=2"`.
+- As in the normal mode without `--encoding`, input has to be UTF-8. At the first byte that is not, the input fails with exit code `2`, after the values before it were printed.
+- A charset declared by `meta` still changes how the values after it are decoded, which the normal mode ignores without `--encoding`.
+- Files are read one after another, and `-j` has no effect.
+- The parser holds at most 64 MiB. See [the streaming limits](streaming.md#errors-and-limits).
+
+`--stream` needs `-a` and a positional selector, and prints plain text only. It cannot be combined with `-s`, `-1`, `-o json|csv|html`, `--url`, `--encoding`, `-i`, or `--explain`.
+
 ## Step 6: fetch from a URL
 
 ```bash
@@ -157,7 +217,7 @@ scrape -q h1 maybe-missing.html || echo "no heading"
 scrape -o json -a href a page.html | jq -r '.[].text'
 ```
 
-A closed pipe, as in `scrape a page.html | head -1`, is not an error.
+A closed pipe, as in `scrape a page.html | head -1`, is not an error. With `--stream` it also stops the reading, so endless input ends.
 
 ## Debug a selector
 

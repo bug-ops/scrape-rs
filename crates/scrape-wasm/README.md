@@ -64,6 +64,35 @@ for (const el of soup.select("div.content > p")) {
 </details>
 
 <details>
+<summary><strong>Selectors, text, bytes, and streaming</strong></summary>
+
+```typescript
+import init, { Soup, StreamingSoup } from '@fast-scrape/wasm';
+
+await init();
+
+const soup = new Soup('<ul> <li><a href="/a">Buy</a></li> <li>Help</li> </ul>');
+console.log(soup.findAll('li:has(a)').length);              // 1
+console.log(soup.getText({ separator: '|', strip: true })); // Buy|Help
+
+const decoded = Soup.fromBytes(new Uint8Array([0x3c, 0x70, 0x3e, 0xcf]), { encoding: 'windows-1251' });
+console.log(decoded.encoding?.name); // windows-1251
+
+const stream = new StreamingSoup();
+stream.onElement('a', el => el.setAttribute('rel', 'noopener'));
+const chunks = [stream.write(new TextEncoder().encode('<a href=/x>L</a>')), stream.end()];
+console.log(chunks.map(c => new TextDecoder().decode(c)).join('')); // <a href=/x rel="noopener">L</a>
+```
+
+In a long synchronous loop that creates many streams, yield between documents (for example `await new Promise(resolve => setTimeout(resolve))`), because handler scopes are held until the current job ends.
+
+A handler's element is valid only inside the handler. The stream holds at most 64 MiB (`maxMemory`), and it matches
+tags as written, not a parsed document. See the
+[streaming guide](https://github.com/bug-ops/scrape-rs/blob/main/book/src/advanced/streaming.md).
+
+</details>
+
+<details>
 <summary><strong>Parse errors</strong></summary>
 
 The `Soup` constructor throws when the document nests deeper than 512 elements. Empty input gives an empty
@@ -157,12 +186,12 @@ Native-speed parsing in browsers:
 
 ## Bundle size
 
-Optimized package under 500 KB:
+The `.wasm` file, including the streaming parser and the decoders for every encoding:
 
 | Build | Size |
 |-------|------|
-| Minified + gzip | **285 KB** |
-| Minified | ~400 KB |
+| Gzip | about **530 KB** |
+| Uncompressed | about 1.25 MB |
 
 **Tip:** Zero-copy serialization provides 50-70% memory savings in HTML extraction.
 

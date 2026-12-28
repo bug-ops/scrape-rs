@@ -18,7 +18,7 @@ Python users need BeautifulSoup-like HTML parsing and CSS selection at native sp
 Expose `scrape-core` (`Soup`, `Tag`, `CompiledSelector`, `SoupConfig`, batch parsing) as the PyPI package `fast-scrape`, import name `scrape_rs`, built as a PyO3 extension module `scrape_rs._core` re-exported by `python/scrape_rs/__init__.py`.
 
 ### Out of Scope
-- Streaming parser, mutation APIs and DOM serialization options beyond `to_html()` (not exposed; core only).
+- Mutation of a parsed document and DOM serialization options beyond `to_html()` (not exposed; core only).
 - Async API, pickling, lxml/BeautifulSoup compatibility shims.
 - Parse warnings (removed from core in #333).
 
@@ -221,10 +221,28 @@ WHEN the extension is loaded on a free-threaded interpreter THE SYSTEM SHALL dec
 **Verified by**: `test_free_threading.py::test_import_keeps_gil_disabled` (runs only on a `Py_GIL_DISABLED` build; CI matrix includes `3.15t`)
 
 ### FR-PY-030: Packaging
-WHEN the package is built THE SYSTEM SHALL use maturin (`module-name = "scrape_rs._core"`, `python-source = "python"`), target Python >= 3.11 with `abi3-py311` and `abi3t-py315`, and link `scrape-core` with features `parallel` and `simd`.
+WHEN the package is built THE SYSTEM SHALL use maturin (`module-name = "scrape_rs._core"`, `python-source = "python"`), target Python >= 3.11 with `abi3-py311` and `abi3t-py315`, and link `scrape-core` with features `parallel`, `streaming` and `encoding`.
 **Priority**: must
 **Source**: `crates/scrape-py/pyproject.toml`, `crates/scrape-py/Cargo.toml`
 **Verified by**: CI job `Python` (`.github/workflows/ci.yml`, matrix 3.11-3.15 and 3.15t); no local test
+
+### FR-PY-031: Text options
+WHEN `Soup.get_text(separator="", strip=False)` or `Tag.get_text` is called THE SYSTEM SHALL return what core `text_with` returns.
+**Priority**: must
+**Source**: `crates/scrape-py/src/`
+**Verified by**: `crates/scrape-py/tests/test_accept_365.py`, `tests/shared/io_cases.json`
+
+### FR-PY-032: Byte input
+WHEN `Soup.from_bytes(data, encoding=None, *, fallback=None, config=None)` is called THE SYSTEM SHALL decode and parse as core `parse_bytes`; `Soup.encoding` SHALL be a report with `name`, `source`, `had_replacements`, or `None` for `str` input.
+**Priority**: must
+**Source**: `crates/scrape-py/src/encoding.rs`
+**Verified by**: `crates/scrape-py/tests/test_accept_364.py`, `tests/shared/io_cases.json`
+
+### FR-PY-033: Streaming rewriter
+WHEN `StreamingSoup(max_memory=67108864)` is used THE SYSTEM SHALL register `on_element` and `on_text` handlers before the first `write`, return rewritten bytes from `write` and `end`, and escape inserted content unless `html=True`. A handler exception SHALL propagate unchanged and end the stream; an awaitable returned by a handler raises `TypeError`; late registration, use after `end` or a failure, a re-entrant call or a `StreamingElement` used after its callback raises; a selector the stream rejects raises `ValueError`.
+**Priority**: must
+**Source**: `crates/scrape-py/src/streaming.rs`
+**Verified by**: `crates/scrape-py/tests/test_streaming.py`
 
 ## 4. Non-Functional Requirements
 

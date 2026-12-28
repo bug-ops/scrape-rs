@@ -110,7 +110,7 @@ assert_eq!(bold[0].text(), "2");
 | Parser | Builds a tree | Memory | Use it when |
 |--------|---------------|--------|-------------|
 | `Soup` (DOM) | Yes | Grows with the document | You query, navigate, or read a page more than once (almost always) |
-| `StreamingSoup` | No | Small and bounded by nesting depth | You process a huge document in one pass or rewrite HTML (Rust only) |
+| `StreamingSoup` | No | Small; grows with open elements, capped at 64 MiB | You process a huge document in one pass or rewrite HTML |
 
 Start with `Soup`. The [streaming chapter](../advanced/streaming.md) explains when the other one pays off.
 

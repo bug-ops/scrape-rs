@@ -2,8 +2,6 @@
 
 #![expect(clippy::needless_pass_by_value, reason = "napi extracts arguments by value")]
 
-use std::sync::Arc;
-
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
@@ -37,15 +35,22 @@ pub fn parse_batch(
     #[napi(ts_arg_type = "SoupConfig | undefined | null")] config: Option<Unknown<'_>>,
 ) -> Result<Vec<Soup>> {
     let core_config = SoupConfig::core_from_arg(config)?;
+    let soups = parse_documents(&documents, &core_config)?;
+    Ok(soups.into_iter().map(Soup::from_core).collect())
+}
+
+/// Parses `documents` in parallel, naming the first one that fails.
+pub fn parse_documents(
+    documents: &[String],
+    config: &scrape_core::SoupConfig,
+) -> Result<Vec<scrape_core::Soup>> {
     let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
 
-    scrape_core::parallel::parse_batch_with_config(&documents, &core_config)
+    scrape_core::parallel::parse_batch_with_config(&documents, config)
         .into_iter()
         .enumerate()
         .map(|(index, result)| {
-            result
-                .map(|soup| Soup { inner: Arc::new(soup) })
-                .map_err(|e| Error::new(Status::InvalidArg, format!("document {index}: {e}")))
+            result.map_err(|e| Error::new(Status::InvalidArg, format!("document {index}: {e}")))
         })
         .collect()
 }

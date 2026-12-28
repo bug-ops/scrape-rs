@@ -2,8 +2,6 @@
 //!
 //! This module provides Python bindings for the scrape-core library using PyO3.
 
-use std::sync::Arc;
-
 use pyo3::{
     exceptions::{PyRuntimeError, PyValueError},
     prelude::*,
@@ -12,14 +10,18 @@ use rayon::ThreadPoolBuilder;
 use scrape_core::parallel::parse_batch_with_config;
 
 mod config;
+mod encoding;
 mod error;
 mod selector;
 mod soup;
+mod streaming;
 mod tag;
 
 use config::PySoupConfig;
+use encoding::PyEncodingReport;
 use selector::PyCompiledSelector;
 use soup::PySoup;
+use streaming::{PyStreamingElement, PyStreamingSoup};
 use tag::{PyTag, PyTagIterator};
 
 /// Parse multiple HTML documents in parallel.
@@ -74,7 +76,7 @@ fn parse_batch(
         .enumerate()
         .map(|(index, result)| {
             result
-                .map(|soup| PySoup { inner: Arc::new(soup) })
+                .map(PySoup::from_core)
                 .map_err(|e| PyValueError::new_err(format!("document {index}: {e}")))
         })
         .collect()
@@ -113,6 +115,9 @@ fn core_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyTag>()?;
     m.add_class::<PyTagIterator>()?;
     m.add_class::<PyCompiledSelector>()?;
+    m.add_class::<PyEncodingReport>()?;
+    m.add_class::<PyStreamingSoup>()?;
+    m.add_class::<PyStreamingElement>()?;
     m.add_function(wrap_pyfunction!(parse_batch, m)?)?;
     m.add_function(wrap_pyfunction!(compile_selector, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;

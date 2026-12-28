@@ -281,6 +281,10 @@ url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz"
 checksum = "sha256:a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14"
 url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz"
 
+[tools.node."platforms.windows-arm64"]
+checksum = "sha256:e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f"
+url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-arm64.zip"
+
 [tools.node."platforms.windows-x64"]
 checksum = "sha256:97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc"
 url = "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip"
@@ -306,6 +310,12 @@ provenance = "github-attestations"
 checksum = "sha256:c8163d4856716a7bd40c0048901d6203e139da62bc113339182fdfdeed9270f9"
 url = "https://github.com/pnpm/pnpm/releases/download/v12.31.0/pnpm-darwin-arm64.tar.gz"
 url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/937693178"
+provenance = "github-attestations"
+
+[tools.pnpm."platforms.windows-arm64"]
+checksum = "sha256:b21915725ef8df5018dc24d4ae4bac1763a170a18c8913d18805509a618cac85"
+url = "https://github.com/pnpm/pnpm/releases/download/v12.31.0/pnpm-win32-arm64.zip"
+url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/937693419"
 provenance = "github-attestations"
 
 [tools.pnpm."platforms.windows-x64"]

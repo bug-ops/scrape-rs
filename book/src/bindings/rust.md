@@ -20,6 +20,7 @@ Requirements: Rust 1.100 or later, edition 2024. API reference is on [docs.rs](h
 | `Tag<'a>` | A copyable handle to an element, borrowed from its `Soup` |
 | `SoupConfig` | Parsing options, built with `SoupConfig::builder()` |
 | `CompiledSelector` | A reusable parsed selector |
+| `TextOptions`, `DecodeOptions`, `EncodingReport` | Text joining, and byte input (feature `encoding`) |
 | `QueryError`, `ParseError`, `Error` | Failures; see [Error Handling](../intermediate/errors.md) |
 | `StreamingSoup` | Callback parser (feature `streaming`) |
 | `Document`, `NodeId`, `NodeKind` | Low-level arena access; see [Inside the Document](../advanced/internals.md) |
@@ -130,11 +131,10 @@ assert_eq!(escape_attr(r#"say "hi""#), "say &quot;hi&quot;");
 | `scrape_core::utils` | `escape_text`, `escape_attr`, `is_void_element` |
 | `scrape_core::parallel` | Batch parsing (feature `parallel`) |
 | `scrape_core::streaming` | Streaming parser (feature `streaming`; also re-exported at the root) |
-| `scrape_core::simd` | Byte-scanning helpers (feature `simd`) |
 
 ## Stability
 
-The crate is pre-1.0. `SoupConfig`, `ParseConfig`, and the error enums are `#[non_exhaustive]`, which lets future releases add fields and variants without breaking you, as long as you use builders and keep a wildcard arm in `match`. Read the [changelog](https://github.com/bug-ops/scrape-rs/blob/main/CHANGELOG.md) before upgrading across minor versions.
+The crate is pre-1.0. `SoupConfig` and the error enums are `#[non_exhaustive]`, which lets future releases add fields and variants without breaking you, as long as you use builders and keep a wildcard arm in `match`. Read the [changelog](https://github.com/bug-ops/scrape-rs/blob/main/CHANGELOG.md) before upgrading across minor versions.
 
 ## What's Next
 

@@ -19,19 +19,27 @@
 
 #![deny(clippy::all)]
 
+mod async_parse;
 mod batch;
 mod config;
+mod encoding;
 mod error;
 mod selector;
 mod soup;
+mod streaming;
 mod tag;
+mod text;
 
+pub use async_parse::parse_batch_async;
 pub use batch::parse_batch;
 pub use config::SoupConfig;
+pub use encoding::{DecodeOptions, EncodingReport};
 use napi_derive::napi;
 pub use selector::CompiledSelector;
 pub use soup::Soup;
+pub use streaming::{ContentOptions, StreamingElement, StreamingOptions, StreamingSoup};
 pub use tag::Tag;
+pub use text::TextOptions;
 
 /// Get the library version.
 #[napi]

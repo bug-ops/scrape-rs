@@ -4,8 +4,8 @@ use std::io::{self, ErrorKind, Write};
 
 /// Discards output once the reader has closed the pipe, as `head` does.
 ///
-/// A closed pipe is a normal end of the output, not an error, so the run still finishes and reports
-/// its own status. Any other error is passed on.
+/// A closed pipe is a normal end of the output, not an error, so the run still reports its own
+/// status; [`is_closed`](Self::is_closed) lets it stop early. Any other error is passed on.
 pub struct PipeWriter<W> {
     inner: W,
     closed: bool,
@@ -15,6 +15,11 @@ impl<W: Write> PipeWriter<W> {
     /// Wraps the writer the output goes to.
     pub const fn new(inner: W) -> Self {
         Self { inner, closed: false }
+    }
+
+    /// Whether the reader is gone, so that producing further output is pointless.
+    pub const fn is_closed(&self) -> bool {
+        self.closed
     }
 
     fn absorb<T>(&mut self, result: io::Result<T>, discarded: T) -> io::Result<T> {

@@ -331,8 +331,35 @@ fn bench_compiled_selector_memory(c: &mut Criterion) {
     group.finish();
 }
 
+// ============================================================================
+// Benchmark 5: Relational selectors
+// ============================================================================
+
+fn bench_relational_selectors(c: &mut Criterion) {
+    let mut group = c.benchmark_group("selectors/has");
+    group.sample_size(10);
+
+    let wide = Soup::parse(&"<div><p></p></div>".repeat(5_000));
+    for selector in ["div p", "div:has(p)"] {
+        group.bench_function(BenchmarkId::new("wide", selector), |b| {
+            b.iter(|| wide.find_all(black_box(selector)).unwrap().len());
+        });
+    }
+
+    // Cubic in the number of siblings, so the input stays small.
+    for siblings in [100, 200, 400] {
+        let soup = Soup::parse(&"<i></i>".repeat(siblings));
+        group.bench_function(BenchmarkId::new("sibling_chain", siblings), |b| {
+            b.iter(|| soup.find_all(black_box("i:has(~ i:is(b ~ i ~ i))")).unwrap().len());
+        });
+    }
+
+    group.finish();
+}
+
 criterion_group!(
     benches,
+    bench_relational_selectors,
     bench_compiled_vs_string,
     bench_compiled_selector_reuse,
     bench_text_nodes_vs_text,

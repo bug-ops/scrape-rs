@@ -49,7 +49,7 @@ Out of scope: JavaScript execution, network crawling beyond the CLI's single-URL
 | Selectors and extraction | [[../query/spec]] |
 | Soup/Tag API, serialization, errors | [[../soup-api/spec]] |
 | Streaming parser | [[../streaming/spec]] |
-| SIMD helpers | [[../simd/spec]] |
+| SIMD helpers | [[../simd/spec]] (retired) |
 | Parallel batch parsing | [[../parallel/spec]] |
 | CLI | [[../cli/spec]] |
 | Python, Node.js, WASM bindings | [[../bindings-python/spec]], [[../bindings-node/spec]], [[../bindings-wasm/spec]] |

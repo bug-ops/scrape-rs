@@ -81,12 +81,15 @@ fn test_on_end_tag_fires_for_matching_elements_only() {
 #[test]
 fn test_write_handler_error_is_returned_unchanged_and_poisons_the_stream() {
     let mut streaming = StreamingSoup::new();
-    streaming.on_element("p", |_| Err(Error::not_found("from handler"))).unwrap();
+    streaming.on_element("p", |_| Err(Error::handler_error("from handler"))).unwrap();
     let mut processor = streaming.start();
 
     let error = processor.write(b"<p></p>").unwrap_err();
 
-    assert!(matches!(&error, Error::NotFound { query } if query == "from handler"), "{error:?}");
+    assert!(
+        matches!(&error, Error::HandlerError { message } if message == "from handler"),
+        "{error:?}"
+    );
     assert!(matches!(processor.write(b"<p></p>"), Err(Error::InvalidStreamingState { .. })));
     assert!(matches!(processor.end(), Err(Error::InvalidStreamingState { .. })));
 }
@@ -97,24 +100,15 @@ fn test_on_handlers_reject_invalid_selectors_without_panicking() {
 
     for selector in ["", "div[", ":::"] {
         assert!(
-            matches!(
-                streaming.on_element(selector, |_| Ok(())),
-                Err(Error::StreamingSelectorError { .. })
-            ),
+            matches!(streaming.on_element(selector, |_| Ok(())), Err(Error::Streaming(_))),
             "on_element({selector:?})"
         );
         assert!(
-            matches!(
-                streaming.on_text(selector, |_| Ok(())),
-                Err(Error::StreamingSelectorError { .. })
-            ),
+            matches!(streaming.on_text(selector, |_| Ok(())), Err(Error::Streaming(_))),
             "on_text({selector:?})"
         );
         assert!(
-            matches!(
-                streaming.on_end_tag(selector, |_| Ok(())),
-                Err(Error::StreamingSelectorError { .. })
-            ),
+            matches!(streaming.on_end_tag(selector, |_| Ok(())), Err(Error::Streaming(_))),
             "on_end_tag({selector:?})"
         );
     }

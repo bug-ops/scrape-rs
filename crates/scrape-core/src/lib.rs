@@ -31,7 +31,6 @@
 //! - **Fast parsing**: Built on `html5ever` for spec-compliant HTML5 parsing
 //! - **CSS selectors**: Full CSS selector support via the `selectors` crate
 //! - **Memory efficient**: Arena-based allocation for DOM nodes
-//! - **SIMD acceleration**: Optional SIMD support for faster byte scanning
 //!
 //! ## CSS Selector Support
 //!
@@ -71,38 +70,69 @@
 //!
 //! // Attribute selectors
 //! let with_id = soup.find_all("[id]").unwrap();
+//!
+//! // Relational and logical pseudo-classes
+//! let lists = soup.find_all("ul:has(> li.active)").unwrap();
+//! let second = soup.find_all("li:nth-child(2 of .item)").unwrap();
+//! let either = soup.find_all(":is(ul, ol) > li").unwrap();
+//! ```
+//!
+//! ## Cargo Features
+//!
+//! None is enabled by default; `full` turns on all of them.
+//!
+//! - `encoding`: parsing of bytes in any encoding of the WHATWG Encoding Standard
+//! - `parallel`: batch processing with Rayon
+//! - `streaming`: the streaming parser
+//!
+//! ## Debug Builds
+//!
+//! With debug assertions on, the `selectors` crate recounts sibling positions without its cache,
+//! so `:nth-*` selectors take quadratic time on long lists of siblings. Release builds are not
+//! affected. A profile override in a dependency does not apply to the crates that use it, so add
+//! this to the `Cargo.toml` of your workspace if debug builds are too slow:
+//!
+//! ```toml
+//! [profile.dev.package.selectors]
+//! debug-assertions = false
 //! ```
 
 #![forbid(unsafe_code)]
 
+mod config;
 mod dom;
+#[cfg(feature = "encoding")]
+mod encoding;
 mod error;
 #[cfg(feature = "parallel")]
 pub mod parallel;
 mod parser;
 pub mod query;
 pub mod serialize;
-#[cfg(feature = "simd")]
-pub mod simd;
 mod soup;
 #[cfg(feature = "streaming")]
 pub mod streaming;
 mod tag;
+mod text;
 pub mod utils;
 
-// Error types
+// Configuration
+pub use config::{SoupConfig, SoupConfigBuilder};
 // DOM types
 pub use dom::{
-    AncestorsIter, Attributes, AttributesIter, Building, ChildrenIter, CommentMarker,
-    DescendantsIter, Document, DocumentImpl, DocumentIndex, DocumentState, ElementAncestorsIter,
-    ElementChildrenIter, ElementDescendantsIter, ElementMarker, ElementNextSiblingsIter,
-    ElementPrevSiblingsIter, ElementSiblingsIter, MutableState, Namespace, NextSiblingsIter, Node,
-    NodeId, NodeKind, NodeType, PrevSiblingsIter, Queryable, QueryableState, Sealed, SiblingsIter,
-    TagId, TextMarker,
+    AncestorsIter, Attributes, AttributesIter, Building, ChildrenIter, DescendantsIter, Document,
+    DocumentImpl, DocumentIndex, DocumentState, ElementAncestorsIter, ElementChildrenIter,
+    ElementDescendantsIter, ElementNextSiblingsIter, ElementPrevSiblingsIter, ElementSiblingsIter,
+    MutableState, Namespace, NextSiblingsIter, Node, NodeId, NodeKind, PrevSiblingsIter, Queryable,
+    QueryableState, Sealed, SiblingsIter, TagId,
 };
+// Byte input
+#[cfg(feature = "encoding")]
+pub use encoding::{DecodeOptions, EncodingReport, EncodingSource};
+// Error types
 pub use error::{Error, Result, SourcePosition, SourceSpan, SpanContext};
 // Parser types
-pub use parser::{Html5everParser, ParseConfig, ParseError, ParseResult, Parser};
+pub use parser::{Html5everParser, ParseError, ParseResult, Parser};
 // Query types
 pub use query::{
     CompiledSelector, Filter, OptimizationHint, QueryError, QueryResult, SelectorExplanation,
@@ -111,11 +141,13 @@ pub use query::{
 // Serialization utilities
 pub use serialize::{HtmlSerializer, collect_text, serialize_inner_html, serialize_node};
 // High-level API
-pub use soup::{Soup, SoupConfig};
+pub use soup::Soup;
 #[cfg(feature = "streaming")]
 pub use streaming::{
-    ContentType, StreamingConfig, StreamingElement, StreamingSoup, StreamingStats, state,
+    ContentType, DetachedElement, StreamingConfig, StreamingElement, StreamingFailure,
+    StreamingSoup, StreamingStats, state,
 };
 pub use tag::Tag;
+pub use text::TextOptions;
 // HTML utilities
 pub use utils::{escape_attr, escape_text, is_void_element};

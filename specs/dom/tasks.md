@@ -254,7 +254,7 @@ flowchart LR
 **Context**: Pre-1.0 policy removes obsolete constructs.
 **Spec reference**: [[spec#9. Open Questions]]
 **Acceptance criteria**:
-- [ ] method removed and CHANGELOG breaking note added, or retention justified
+- [x] method removed and CHANGELOG breaking note added, or retention justified
 **Dependencies**: T-DOM-003
 **Files**: `crates/scrape-core/src/dom/node.rs`, `crates/scrape-core/src/dom/document.rs`, `CHANGELOG.md`
 **Complexity**: low

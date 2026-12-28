@@ -63,6 +63,25 @@
 //! | :scope | `:scope > li` | The element a scoped query starts from, else the root |
 //! | :empty | `div:empty` | Elements with no children |
 //! | :not() | `div:not(.hidden)` | Negation |
+//! | :has() | `li:has(> a)` | Elements with a matching relative |
+//! | :is(), :where() | `:is(h1, h2) a` | Any selector of the list; `:where` adds no specificity |
+//! | :nth-child(of S) | `li:nth-child(2 of .a)` | Nth among the siblings matching `S` |
+//! | :link, :any-link | `a:link` | Links |
+//! | :checked, :selected | `input:checked` | Ticked boxes and chosen options; `:selected` is an extension |
+//! | :disabled, :enabled | `input:disabled` | With the rules of `fieldset` and `optgroup` |
+//! | :required, :optional | `input:required` | Form fields |
+//! | :read-only | `input:read-only` | All but writable controls and editable content |
+//! | :lang() | `p:lang(de, en)` | Language of the nearest `lang` or `xml:lang` |
+//! | :-scrape-contains() | `td:-scrape-contains("Price")` | Extension: case-sensitive substring of the text |
+//!
+//! An invalid argument makes the whole selector invalid, and `:has()` cannot be nested. The time
+//! `:has()` takes can grow faster than quadratically, see [`CompiledSelector`].
+//!
+//! States come from the markup alone. Links match in any namespace, the form states and `:lang()`
+//! match HTML elements. `:lang()` compares by the extended
+//! filtering of RFC 4647 and ignores a `content-language` `meta`. `:-scrape-contains()` takes one
+//! quoted, non-empty string and reads the whole subtree of each element it is tried on, so its
+//! cost grows with the number of nodes times the depth.
 
 mod compiled;
 mod error;
@@ -70,6 +89,7 @@ mod explain;
 mod extraction;
 mod filter;
 mod find;
+mod pseudo;
 mod selector;
 mod specificity;
 mod text;

@@ -1,151 +1,175 @@
 //! Parallel batch file processing.
 
-use std::{fs, path::PathBuf};
+use std::{
+    collections::VecDeque,
+    io,
+    path::{Path, PathBuf},
+    sync::mpsc,
+};
 
-use anyhow::Result;
-use rayon::{ThreadPoolBuildError, ThreadPoolBuilder, prelude::*};
-
-use crate::extract::{Extractor, Matches};
+use anyhow::{Context, Result};
+use rayon::ThreadPoolBuilder;
 
 /// Result of processing a single file.
-pub struct FileResult {
+pub struct FileResult<T> {
     /// The filename that was processed.
     pub filename: String,
-    /// What was extracted, or why the file could not be processed.
-    pub result: Result<Matches>,
+    /// What was taken from the file, or why it could not be processed.
+    pub result: Result<T>,
 }
 
-/// Extracts from every file, on a pool scoped to this call if `threads` is set.
+/// Runs `process` over the files on a pool scoped to this call, of `threads` threads if set.
 ///
-/// The results keep the order of `files`.
+/// Each result goes to `emit` on the calling thread, in the order of `files`, as soon as it and
+/// all before it are ready. No more than two files per thread are in work or waiting to be
+/// emitted, so one slow file does not make the rest pile up.
 ///
 /// # Errors
 ///
-/// Returns an error if a pool of `threads` threads cannot be built.
-pub fn process_files(
+/// Returns an error if the pool cannot be built, or the first error of `emit`, after which no
+/// further file is started.
+pub fn process_files<T: Send>(
     files: &[PathBuf],
-    extractor: &Extractor<'_>,
     threads: Option<usize>,
-) -> Result<Vec<FileResult>, ThreadPoolBuildError> {
+    process: impl Fn(&Path) -> Result<T> + Sync,
+    mut emit: impl FnMut(FileResult<T>) -> io::Result<()>,
+) -> Result<()> {
     let _span = tracing::debug_span!("process_files", files = files.len(), ?threads).entered();
-    let run = || {
-        files
-            .par_iter()
-            .map(|path| {
-                let filename = path.display().to_string();
-                let result = fs::read_to_string(path)
-                    .map_err(anyhow::Error::from)
-                    .and_then(|html| Ok(extractor.extract(&html)?));
-                FileResult { filename, result }
-            })
-            .collect()
-    };
+    // Zero threads is rayon's default, one per core.
+    let pool = ThreadPoolBuilder::new().num_threads(threads.unwrap_or(0)).build()?;
+    let window = 2 * pool.current_num_threads();
+    let process = &process;
 
-    Ok(match threads {
-        Some(n) => ThreadPoolBuilder::new().num_threads(n).build()?.install(run),
-        None => run(),
+    pool.in_place_scope_fifo(|scope| {
+        let mut unstarted = files.iter();
+        let mut pending = VecDeque::new();
+        loop {
+            for path in unstarted.by_ref().take(window - pending.len()) {
+                let (sender, receiver) = mpsc::sync_channel(1);
+                scope.spawn_fifo(move |_| {
+                    // Fails only when the run was abandoned and nobody waits for the result.
+                    if sender.send(process(path)).is_err() {
+                        tracing::debug!("discarding a result");
+                    }
+                });
+                pending.push_back((path, receiver));
+            }
+            let Some((path, receiver)) = pending.pop_front() else { return Ok(()) };
+            let result = receiver.recv().context("a worker stopped without a result")?;
+            emit(FileResult { filename: path.display().to_string(), result })?;
+        }
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{fs::File, io::Write};
+    use std::{
+        fs,
+        sync::atomic::{AtomicUsize, Ordering},
+        thread,
+        time::Duration,
+    };
 
     use tempfile::TempDir;
 
     use super::*;
-    use crate::{
-        args::NamedSelector,
-        extract::{Capture, Extraction, Query},
-    };
 
-    fn extractor(query: Query) -> Extractor<'static> {
-        Extractor { query, attribute: None, first_only: false, capture: Capture::Text }
-    }
-
-    fn h1() -> Extractor<'static> {
-        extractor(Query::single("h1").unwrap())
-    }
-
-    fn single(result: &Result<Matches>) -> &[Extraction] {
-        match result {
-            Ok(Matches::Single(extractions)) => extractions,
-            other => panic!("expected single matches, got {other:?}"),
-        }
+    fn numbered(count: usize) -> Vec<PathBuf> {
+        (0..count).map(|i| PathBuf::from(i.to_string())).collect()
     }
 
     #[test]
-    fn test_process_files() {
+    fn test_results_are_emitted_in_the_order_of_the_files() {
+        let mut emitted = Vec::new();
+
+        process_files(
+            &numbered(20),
+            Some(4),
+            |path| {
+                let name = path.display().to_string();
+                if name.ends_with('0') {
+                    thread::sleep(Duration::from_millis(20));
+                }
+                Ok(name)
+            },
+            |file| {
+                assert_eq!(file.result.unwrap(), file.filename);
+                emitted.push(file.filename);
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        assert_eq!(emitted, (0..20).map(|i| i.to_string()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn test_a_slow_file_holds_back_at_most_the_window() {
+        let started = AtomicUsize::new(0);
+        let mut started_at_first_emit = None;
+
+        process_files(
+            &numbered(50),
+            Some(2),
+            |path| {
+                started.fetch_add(1, Ordering::SeqCst);
+                if path == Path::new("0") {
+                    thread::sleep(Duration::from_millis(100));
+                }
+                Ok(())
+            },
+            |_| {
+                started_at_first_emit.get_or_insert_with(|| started.load(Ordering::SeqCst));
+                Ok(())
+            },
+        )
+        .unwrap();
+
+        assert!(started_at_first_emit.unwrap() <= 4, "{started_at_first_emit:?}");
+        assert_eq!(started.into_inner(), 50);
+    }
+
+    #[test]
+    fn test_an_emit_error_stops_the_run() {
+        let started = AtomicUsize::new(0);
+
+        let error = process_files(
+            &numbered(50),
+            Some(2),
+            |_| {
+                started.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            },
+            |_| Err(io::ErrorKind::StorageFull.into()),
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error.downcast_ref::<io::Error>().map(io::Error::kind),
+            Some(io::ErrorKind::StorageFull)
+        );
+        assert!(started.into_inner() <= 4);
+    }
+
+    #[test]
+    fn test_a_failed_file_does_not_stop_the_others() {
         let dir = TempDir::new().unwrap();
-        let path_a = dir.path().join("a.html");
-        let path_b = dir.path().join("b.html");
+        let readable = dir.path().join("a.html");
+        fs::write(&readable, "x").unwrap();
+        let files = vec![PathBuf::from("/nonexistent/file.html"), readable];
+        let mut results = Vec::new();
 
-        let mut f1 = File::create(&path_a).unwrap();
-        writeln!(f1, "<h1>File A</h1>").unwrap();
+        process_files(
+            &files,
+            None,
+            |path| Ok(fs::read_to_string(path)?),
+            |file| {
+                results.push(file.result.ok());
+                Ok(())
+            },
+        )
+        .unwrap();
 
-        let mut f2 = File::create(&path_b).unwrap();
-        writeln!(f2, "<h1>File B</h1>").unwrap();
-
-        let files = vec![path_a, path_b];
-        let results = process_files(&files, &h1(), None).unwrap();
-
-        assert_eq!(results.len(), 2);
-
-        for result in results {
-            let extractions = single(&result.result);
-            assert_eq!(extractions.len(), 1);
-            assert!(
-                matches!(extractions[0].text.as_deref(), Some("File A" | "File B")),
-                "Unexpected text: {:?}",
-                extractions[0].text
-            );
-        }
-    }
-
-    #[test]
-    fn test_process_files_with_error() {
-        let files = vec![PathBuf::from("/nonexistent/file.html")];
-        let results = process_files(&files, &h1(), None).unwrap();
-
-        assert_eq!(results.len(), 1);
-        assert!(results[0].result.is_err());
-    }
-
-    #[test]
-    fn test_process_files_named() {
-        let dir = TempDir::new().unwrap();
-        let file = dir.path().join("test.html");
-
-        let mut f = File::create(&file).unwrap();
-        writeln!(f, "<h1>Title</h1><a href=\"/\">Link</a>").unwrap();
-
-        let files = vec![file];
-        let selectors = [("title", "h1"), ("link", "a")]
-            .map(|(name, selector)| NamedSelector { name: name.into(), selector: selector.into() });
-        let named = extractor(Query::named(&selectors).unwrap());
-        let results = process_files(&files, &named, None).unwrap();
-
-        assert_eq!(results.len(), 1);
-
-        let Ok(Matches::Named(extractions)) = &results[0].result else {
-            panic!("expected named matches")
-        };
-        assert_eq!(extractions[0].1[0].text.as_deref(), Some("Title"));
-        assert_eq!(extractions[1].1[0].text.as_deref(), Some("Link"));
-    }
-
-    #[test]
-    fn test_process_files_with_threads() {
-        let dir = TempDir::new().unwrap();
-        let file = dir.path().join("test.html");
-
-        let mut f = File::create(&file).unwrap();
-        writeln!(f, "<h1>Test</h1>").unwrap();
-
-        let files = vec![file];
-        let results = process_files(&files, &h1(), Some(2)).unwrap();
-
-        assert_eq!(results.len(), 1);
-        assert!(results[0].result.is_ok());
+        assert_eq!(results, [None, Some("x".into())]);
     }
 }

@@ -105,7 +105,7 @@ graph LR
 ### T-SOUP-012: Crate export surface
 **Spec**: [[spec#FR-SOUP-042]]
 - [x] Root re-exports as listed in the spec
-- [ ] Decide on exporting `SoupConfigBuilder` (T-SOUP-036)
+- [x] Decide on exporting `SoupConfigBuilder` (T-SOUP-036)
 **Dependencies**: all. **Files**: `lib.rs`. **Complexity**: low
 
 ### T-SOUP-013: Shared fixtures
@@ -154,5 +154,5 @@ graph LR
 **Dependencies**: none. **Files**: `lib.rs`, `tag.rs`, `soup.rs`. **Complexity**: low
 
 ### T-SOUP-036: Export `SoupConfigBuilder`
-- [ ] Re-export `SoupConfigBuilder` from the crate root (or return an opaque type) so `SoupConfig::builder()` is nameable
+- [x] Re-export `SoupConfigBuilder` from the crate root (or return an opaque type) so `SoupConfig::builder()` is nameable
 **Dependencies**: T-SOUP-012. **Files**: `lib.rs`. **Complexity**: low

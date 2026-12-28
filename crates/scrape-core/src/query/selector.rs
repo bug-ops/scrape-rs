@@ -23,6 +23,7 @@ use selectors::{
 use super::{
     error::{QueryError, QueryResult},
     filter::lists_class,
+    pseudo::{NonTSPseudoClass, is_link},
 };
 use crate::{
     SourcePosition, SourceSpan,
@@ -99,40 +100,6 @@ css_newtype!(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScrapeSelector;
 
-/// Pseudo-class variants (non-tree-structural).
-///
-/// We only support a minimal set of pseudo-classes that can be evaluated
-/// statically without browser state.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NonTSPseudoClass {
-    /// The `:link` pseudo-class (matches `<a>` with href).
-    Link,
-    /// The `:any-link` pseudo-class.
-    AnyLink,
-}
-
-impl selectors::parser::NonTSPseudoClass for NonTSPseudoClass {
-    fn is_active_or_hover(&self) -> bool {
-        false
-    }
-
-    fn is_user_action_state(&self) -> bool {
-        false
-    }
-}
-
-impl ToCss for NonTSPseudoClass {
-    fn to_css<W>(&self, dest: &mut W) -> fmt::Result
-    where
-        W: fmt::Write,
-    {
-        match self {
-            Self::Link => dest.write_str(":link"),
-            Self::AnyLink => dest.write_str(":any-link"),
-        }
-    }
-}
-
 /// Pseudo-element variants (not supported for matching).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PseudoElement(!);
@@ -168,18 +135,57 @@ impl Parser<'_> for SelectorParser {
     type Impl = ScrapeSelector;
     type Error = SelectorParseErrorKind;
 
+    fn parse_nth_child_of(&self) -> bool {
+        true
+    }
+
+    fn parse_is_and_where(&self) -> bool {
+        true
+    }
+
+    fn parse_has(&self) -> bool {
+        true
+    }
+
+    // A forgiving list drops what it cannot parse, so a typo would read as "no match".
+    fn allow_forgiving_selectors(&self) -> bool {
+        false
+    }
+
     fn parse_non_ts_pseudo_class(
         &self,
         name: &str,
     ) -> Result<NonTSPseudoClass, cssparser::ParseError<Self::Error>> {
-        match name {
-            "link" => Ok(NonTSPseudoClass::Link),
-            "any-link" => Ok(NonTSPseudoClass::AnyLink),
-            _ => Err(cssparser::ParseError::custom(
-                SelectorParseErrorKind::UnsupportedPseudoClassOrElement,
-            )),
+        NonTSPseudoClass::plain(&name.to_ascii_lowercase()).ok_or_else(unsupported)
+    }
+
+    fn parse_non_ts_functional_pseudo_class(
+        &self,
+        name: &str,
+        parser: &mut cssparser::Parser<'_>,
+        _after_part: bool,
+    ) -> Result<NonTSPseudoClass, cssparser::ParseError<Self::Error>> {
+        if name.eq_ignore_ascii_case("lang") {
+            let ranges = parser.parse_comma_separated(|input| {
+                Ok::<_, cssparser::ParseError<Self::Error>>(
+                    input.expect_ident_or_string()?.as_ref().to_owned(),
+                )
+            })?;
+            Ok(NonTSPseudoClass::Lang(ranges.into()))
+        } else if name.eq_ignore_ascii_case("-scrape-contains") {
+            let needle = parser.expect_string()?;
+            if needle.is_empty() {
+                return Err(unsupported());
+            }
+            Ok(NonTSPseudoClass::Contains(needle.as_ref().into()))
+        } else {
+            Err(unsupported())
         }
     }
+}
+
+fn unsupported() -> cssparser::ParseError<SelectorParseErrorKind> {
+    cssparser::ParseError::custom(SelectorParseErrorKind::UnsupportedPseudoClassOrElement)
 }
 
 /// Parses a CSS selector string into a compiled selector list.
@@ -399,16 +405,7 @@ impl Element for ElementWrapper<'_> {
         pc: &NonTSPseudoClass,
         _context: &mut MatchingContext<Self::Impl>,
     ) -> bool {
-        match pc {
-            NonTSPseudoClass::Link | NonTSPseudoClass::AnyLink => {
-                // Match <a>, <area>, or <link> elements with href
-                let Some(node) = self.doc.get(self.id) else { return false };
-                let Some(tag_name) = node.kind.tag_name() else { return false };
-                let Some(attrs) = node.kind.attributes() else { return false };
-
-                matches!(tag_name, "a" | "area" | "link") && attrs.contains_key("href")
-            }
-        }
+        pc.matches(self.doc, self.id)
     }
 
     fn match_pseudo_element(
@@ -421,11 +418,7 @@ impl Element for ElementWrapper<'_> {
     }
 
     fn is_link(&self) -> bool {
-        let Some(node) = self.doc.get(self.id) else { return false };
-        let Some(tag_name) = node.kind.tag_name() else { return false };
-        let Some(attrs) = node.kind.attributes() else { return false };
-
-        matches!(tag_name, "a" | "area" | "link") && attrs.contains_key("href")
+        is_link(self.doc, self.id)
     }
 
     fn is_html_slot_element(&self) -> bool {

@@ -18,7 +18,8 @@ BeautifulSoup is friendly and flexible; scrape-rs is stricter and smaller. The c
 | `soup.select("li > a")` | `soup.select("li > a")` or `find_all` |
 | `soup.select_one("li a")` | `soup.find("li a")` |
 | `tag.get_text()`, `tag.text` | `tag.text` |
-| `tag.get_text(strip=True)` | `tag.text.strip()` |
+| `tag.get_text(strip=True)` | `tag.get_text(strip=True)` |
+| `tag.get_text(" ", strip=True)` | `tag.get_text(" ", strip=True)` |
 | `tag.get("href")` | `tag.get("href")` |
 | `tag["href"]` | `tag["href"]` (raises `KeyError` if missing) |
 | `tag.has_attr("x")` | `tag.has_attr("x")` |
@@ -56,7 +57,7 @@ from scrape_rs import Soup
 soup = Soup(html)
 for li in soup.find_all("li.product"):
     a = li.find("a")
-    print(a.text.strip(), a.get("href"), li["data-id"])
+    print(a.get_text(strip=True), a.get("href"), li["data-id"])
 ```
 
 With `html` holding `<li class="product" data-id="1"><a href="/widget">Widget</a></li>`, both print `Widget /widget 1`.
@@ -65,13 +66,13 @@ With `html` holding `<li class="product" data-id="1"><a href="/widget">Widget</a
 
 ### Text and whitespace
 
-`get_text()` in BeautifulSoup keeps whitespace-only strings, so `<a>Widget</a> <span>$19.99</span>` gives `Widget $19.99`. scrape-rs drops that text by default and gives `Widget$19.99`. Use `text_nodes()` to rebuild the separator, similar to `get_text(" ")`:
+`get_text()` in BeautifulSoup keeps whitespace-only strings, so `<a>Widget</a> <span>$19.99</span>` gives `Widget $19.99`. scrape-rs drops that text by default and gives `Widget$19.99`. Ask `get_text` for a separator:
 
 ```python
 li = Soup('<li><a>Widget</a> <span>$19.99</span></li>').find("li")
 
 print(li.text)                    # Widget$19.99
-print(" ".join(li.text_nodes()))  # Widget $19.99
+print(li.get_text(" "))           # Widget $19.99
 ```
 
 Or keep the original whitespace with `SoupConfig(preserve_whitespace=True)` ([Configuration](../intermediate/configuration.md)).
@@ -130,7 +131,7 @@ Or select it directly with the adjacent-sibling combinator: `soup.find("dt + dd"
 - Modifying the tree: `append`, `insert`, `decompose`, `replace_with`, `.string = ...`. The tree is read-only.
 - `prettify()` and `NavigableString` objects. `text_nodes()` gives plain `str`.
 - Choosing a parser (`lxml`, `html5lib`). scrape-rs has exactly one.
-- Input as `bytes` or file objects: pass `str`, or use `Soup.from_file(path)`.
+- File objects as input: pass `str`, use `Soup.from_bytes(data)` for bytes, or `Soup.from_file(path)`.
 
 ## What's Next
 

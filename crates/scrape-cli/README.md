@@ -125,6 +125,30 @@ scrape --select title='h1' page.html
 </details>
 
 <details>
+<summary><strong>Text separators, encodings, and streaming</strong></summary>
+
+```bash
+# Put a separator between the pieces of text, and trim each piece
+printf '<ul><li> <b>a</b> <i>b</i> </li></ul>' | scrape --separator ' | ' --strip li
+# Output: a | b
+
+# Input that is not UTF-8: detect it, or name the encoding
+printf '<p>caf\351</p>' | scrape --encoding auto p
+# Output: café
+
+# Print an attribute of each tag while the input is read, without building a document
+scrape --stream -a href 'a' huge.html
+```
+
+`--stream` matches tags as written in the source, so it accepts only selectors a single tag can answer (no combinators
+or positional pseudo-classes), needs `-a`, and prints plain text.
+
+Selectors support `:has()`, `:is()`, `:where()`, form states such as `:checked`, `:lang()`, and
+`:-scrape-contains("text")`.
+
+</details>
+
+<details>
 <summary><strong>Batch processing</strong></summary>
 
 ```bash
@@ -239,6 +263,10 @@ A URL fetch logs the host only, never the full URL.
 | `--output FORMAT` | `-o` | Output format: text, json, html, csv |
 | `--select NAME=SEL` | `-s` | Named selector extraction |
 | `--attribute ATTR` | `-a` | Extract attribute instead of text |
+| `--separator S` | | Put `S` between the pieces of text of a match |
+| `--strip` | | Trim each piece of text and drop empty ones |
+| `--encoding LABEL\|auto` | | Decode files and stdin like a browser |
+| `--stream` | | Print attribute values while reading (needs `-a`) |
 | `--first` | `-1` | Return only first match |
 | `--pretty` | `-p` | Pretty-print JSON output |
 | `--null` | `-0` | NUL delimiter for text and HTML (for xargs) |
@@ -268,8 +296,8 @@ Performance improvements:
 |------|---------|
 | 0 | Success, matches found |
 | 1 | No matches found, or no matched element has the `-a` attribute |
-| 2 | Runtime error: an invalid selector, an input that cannot be read or fetched, or a document nested deeper than 512 elements. Also conflicting options |
-| 4 | Argument validation error, such as a repeated `--select` name |
+| 2 | Runtime error: an invalid selector, one `--stream` does not support, an input that cannot be read or fetched, or a document nested deeper than 512 elements. Also conflicting options |
+| 4 | Argument validation error, such as a repeated `--select` name or a tree-dependent selector with `--stream` |
 
 With several files, one that cannot be read or exceeds the nesting limit makes the exit code 2, even if other files
 matched. The matches from those other files are still printed.

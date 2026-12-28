@@ -8,10 +8,10 @@ All features are off by default: `default = []`.
 
 | Feature | Enables | Pulls in |
 |---------|---------|----------|
+| `encoding` | `Soup::parse_bytes`, `DecodeOptions`, `EncodingReport`, `EncodingSource` | `encoding_rs` |
 | `parallel` | `scrape_core::parallel::parse_batch_with_config` | `rayon`, `tracing` |
-| `streaming` | `StreamingSoup`, `StreamingConfig`, `StreamingElement`, `ContentType` | `lol_html` |
-| `simd` | `scrape_core::simd` byte-scanning helpers (no effect on parsing or queries) | none (`memchr` is always present) |
-| `full` | `streaming` + `simd` + `parallel` | all of the above |
+| `streaming` | `StreamingSoup`, `StreamingConfig`, `StreamingElement`, `DetachedElement`, `ContentType` | `lol_html` |
+| `full` | `encoding` + `parallel` + `streaming` | all of the above |
 
 ```toml
 [dependencies]
@@ -28,6 +28,8 @@ scrape-core = { version = "0.3", features = ["full"] }
 Without a feature, the matching items do not exist: `use scrape_core::parallel::parse_batch_with_config;` fails to compile unless `parallel` is on.
 
 ### Removed features
+
+The `simd` feature and the `scrape_core::simd` byte-scanning module were removed. They did not speed up parsing or queries; remove the feature from your `Cargo.toml`, and use the [`memchr`](https://crates.io/crates/memchr) crate directly if you called the helpers.
 
 The `mmap` feature (memory-mapped file parsing) was removed in 0.3.0. Read the file yourself and pass the text to `Soup::parse`, or use `Soup::from_file`.
 
@@ -48,11 +50,11 @@ cargo install scrape-cli --no-default-features
 | Package | Features of `scrape-core` |
 |---------|---------------------------|
 | `scrape-cli` | `full` |
-| `fast-scrape` (Python) | `parallel`, `simd` |
-| `@fast-scrape/node` | `parallel`, `simd` |
-| `@fast-scrape/wasm` | none (single-threaded, no streaming) |
+| `fast-scrape` (Python) | `encoding`, `parallel`, `streaming` |
+| `@fast-scrape/node` | `encoding`, `parallel`, `streaming` |
+| `@fast-scrape/wasm` | `encoding`, `streaming` (single-threaded) |
 
-The streaming parser is therefore a Rust-only capability, and WebAssembly's `parseBatch` is sequential.
+WebAssembly's `parseBatch` is sequential.
 
 ## Check which features are active
 

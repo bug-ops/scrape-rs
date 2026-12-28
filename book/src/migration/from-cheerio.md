@@ -98,13 +98,12 @@ console.log(kept.find('li').text);    // Widget $19.99
 
 ### Selector extensions
 
-Cheerio supports jQuery-style extras through `css-select`. These are not CSS and are rejected by scrape-rs with an `InvalidArg` error:
+Cheerio supports jQuery-style extras through `css-select`. These are not CSS, and scrape-rs rejects them with an `InvalidArg` error. `:has()` and `:is()` work as they are:
 
 | Cheerio | Replace with |
 |---------|--------------|
-| `a:contains("Gadget")` | `findAll('a').filter(a => a.text.includes('Gadget'))` |
+| `a:contains("Gadget")` | `a:-scrape-contains("Gadget")` |
 | `li:eq(1)`, `li:first`, `li:last` | `findAll('li')[1]`, `find('li')`, `findAll('li').at(-1)` |
-| `:has(...)`, `:is(...)` | Find candidates, then test each with `find` |
 
 Plain CSS positional selectors such as `li:first-child`, `li:last-child`, and `li:nth-child(2)` work (see [CSS Selector Support](../intermediate/selectors.md)).
 

@@ -81,6 +81,8 @@ console.log(products);
 | Absent value | `undefined` (Node.js uses `null`) |
 | Files | No `fromFile`: fetch the text and pass it in |
 | `parseBatch` | Sequential |
+| Async parsing | None: no `parseAsync`, `fromFileAsync`, or `parseBatchAsync` |
+| Binary data | `Uint8Array` where Node.js uses `Buffer` |
 | `SoupConfig` | A class: `new SoupConfig()` and property setters |
 | Module format | ES module only |
 
@@ -123,15 +125,23 @@ try {
 try {
   new Soup('<div>'.repeat(1000));
 } catch (error) {
-  console.log(error.message); // maximum nesting depth of 512 exceeded
+  console.log(error.message); // maximum nesting depth of 512 exceeded at line 1
 }
 ```
+
+## Bytes and streaming
+
+`Soup.fromBytes(new Uint8Array(await response.arrayBuffer()), { encoding })` decodes pages that are not UTF-8 ([Parse bytes](../basics/parsing.md#parse-bytes)), and `StreamingSoup` processes HTML chunk by chunk ([Streaming Parser](../advanced/streaming.md#python-nodejs-and-webassembly)). `getText({ separator, strip })` works as in Node.js.
 
 ## Parallelism and memory
 
 WebAssembly in this package is single-threaded. To parse many documents on several cores, start one Web Worker per core, call `init()` in each, and split the documents between them.
 
 Objects returned by the module live in WebAssembly memory. Modern runtimes release them automatically when the JavaScript object is garbage collected; you can also call `soup.free()` to release one at once, after which the object must not be used.
+
+## Bundle size
+
+The `.wasm` file is about 1.25 MB, about 530 KB with gzip; it includes the streaming parser and the decoders for every encoding.
 
 ## Browser support
 

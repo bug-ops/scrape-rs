@@ -60,6 +60,16 @@ fuzz_target!(|selector: &str| {
     let _ = soup.find_all(selector);
     let _ = soup.select(selector);
 
+    // The selector as an argument of the pseudo-classes that nest selectors
+    for wrapped in [
+        format!(":is({selector})"),
+        format!(":where({selector})"),
+        format!("*:has({selector})"),
+        format!("*:nth-child(2n of {selector})"),
+    ] {
+        let _ = soup.find_all(&wrapped);
+    }
+
     // Also test scoped queries
     if let Ok(Some(main)) = soup.find("main") {
         let _ = main.find(selector);

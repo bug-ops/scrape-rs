@@ -18,6 +18,10 @@ scrape [OPTIONS] [SELECTOR] [FILES]...
 | `--select` | `-s` | `NAME=SELECTOR` | Named extraction. Repeatable, with unique names. Replaces the positional selector |
 | `--output` | `-o` | `text`, `json`, `html`, `csv` | Output format. Default `text`. `csv` requires `--select` |
 | `--attribute` | `-a` | `ATTR` | Extract an attribute value instead of text. Elements without the attribute have no value |
+| `--separator` | | `S` | Put `S` between the pieces of text of a match. Not with `-a`, `-o html`, `-i`, `--explain` |
+| `--strip` | | | Trim each piece of text and leave out empty ones. Same restrictions as `--separator` |
+| `--encoding` | | `LABEL` or `auto` | Decode files and stdin like a browser instead of requiring UTF-8. Not with `--url` or `-i` |
+| `--stream` | | | Print an attribute of each matching tag while reading, without a document. Needs `-a` and a positional selector without combinators or tree-dependent pseudo-classes. Not with `-s`, `-1`, `-o json\|csv\|html`, `--url`, `--encoding`, `-i`, `--explain` |
 | `--first` | `-1` | | Return only the first match |
 | `--pretty` | `-p` | | Indent JSON output |
 | `--null` | `-0` | | End each text or HTML result with a NUL byte instead of a newline |
@@ -67,7 +71,7 @@ The outer HTML of each match, one per line. With `-a ATTR`, elements without the
 
 Requires `--select`. The first row holds the names in the order given; row *n* holds the *n*th match of every selector, with an empty cell where a selector has fewer matches or the element lacks the `-a` attribute.
 
-Several files make one table with one header. When the file name is shown it is the first column, `file`, and no selector may have that name.
+Several files make one table with one header, written as the files finish, in input order. When the file name is shown it is the first column, `file`, and no selector may have that name.
 
 ## Exit codes
 
@@ -75,8 +79,8 @@ Several files make one table with one header. When the file name is shown it is 
 |------|---------|
 | `0` | Success, at least one match |
 | `1` | No matches, or no matched element has the `-a` attribute |
-| `2` | Runtime error: invalid selector, unreadable or invalid input file, failed fetch, document nested deeper than 512 elements, conflicting options |
-| `4` | Argument validation error: no selector, CSV without `--select`, a `--select` value without `=` or with a repeated name, a selector named `file` next to the CSV file column, or `-i` with more than one input |
+| `2` | Runtime error: invalid selector, a selector `--stream` does not support, unreadable or invalid input file, failed fetch, document nested deeper than 512 elements, conflicting options |
+| `4` | Argument validation error: no selector, a tree-dependent selector with `--stream`, CSV without `--select`, a `--select` value without `=` or with a repeated name, a selector named `file` next to the CSV file column, or `-i` with more than one input |
 
 With several files, a file that cannot be read or parsed makes the exit code `2` even if the others matched; their results are still printed. A closed output pipe (`scrape ... | head`) does not change the exit code.
 
@@ -85,7 +89,10 @@ With several files, a file that cannot be read or parsed makes the exit code `2`
 - The fetch fails with exit code `2` on an HTTP status of 400 or above, on timeout, or when the response body exceeds 10 MiB.
 - An `https` URL stays on `https`: a redirect to `http` is refused.
 - HTTP and HTTPS proxies from the environment are used. SOCKS proxies are not supported: with a SOCKS or unparsable proxy value the fetch fails unless `NO_PROXY` excludes the host, and then its redirects are refused.
-- Input must be valid UTF-8 for files and standard input.
+
+## Input encoding
+
+Files and standard input must be valid UTF-8 unless `--encoding` is given; see [Other encodings](../advanced/cli.md#other-encodings).
 
 ## Interactive commands
 
@@ -106,4 +113,4 @@ Any other input is run as a selector against the loaded document.
 
 | Variable | Effect |
 |----------|--------|
-| `RUST_LOG` | Enables logging to standard error, for example `RUST_LOG=debug` |
+| `RUST_LOG` | Enables logging to standard error, for example `RUST_LOG=debug`. `RUST_LOG=scrape=debug` also reports the encoding of each input with `--encoding` |

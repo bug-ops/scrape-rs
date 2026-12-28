@@ -49,7 +49,7 @@ graph LR
 **Spec**: [[spec#FR-QRY-005]], [[spec#FR-QRY-006]]
 - [x] Unknown pseudo-class rejected (`test_invalid_pseudo_class`)
 - [x] `:link`/`:any-link` implemented in code
-- [ ] `:link`/`:any-link`/`:is`/`:where`/`:has` behavior covered by tests (see T-QRY-030)
+- [x] `:link`/`:any-link`/`:is`/`:where`/`:has` behavior covered by tests (see T-QRY-030)
 **Dependencies**: T-QRY-001. **Files**: `query/selector.rs`. **Complexity**: low
 
 ### T-QRY-004: Case-sensitivity rules
@@ -155,7 +155,7 @@ graph LR
 
 ### T-QRY-032: Dead `OptimizationHint` variants
 **Context**: `UseIdSelector` and `PreferChildCombinator` are never emitted.
-- [ ] Emit them or remove them (breaking change entry in `CHANGELOG.md` if removed)
+- [x] Emit them or remove them (breaking change entry in `CHANGELOG.md` if removed)
 **Dependencies**: T-QRY-009. **Files**: `query/explain.rs`. **Complexity**: low
 
 ### T-QRY-033: Document and test scoped-search semantics

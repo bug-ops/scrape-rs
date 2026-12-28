@@ -18,7 +18,7 @@ Node.js users need a fast, typed HTML parser with CSS selectors that does not re
 Expose `scrape-core` through a napi-rs native addon published as `@fast-scrape/node` plus six prebuilt platform packages, with a generated loader (`index.js`) and generated TypeScript declarations (`index.d.ts`).
 
 ### Out of Scope
-- Streaming parser, DOM mutation, async/Promise APIs.
+- DOM mutation outside streaming handlers.
 - Worker-thread tuning (batch parallelism is internal to Rust).
 - Browser use (see [[../bindings-wasm/spec]]).
 
@@ -49,10 +49,10 @@ WHEN the package is required or imported THE SYSTEM SHALL resolve `index.js` (Co
 **Verified by**: `crates/scrape-node/scripts/verify-package.sh` (requires and imports the packed tarball; run in the release workflow `.github/workflows/release.yml`); `tests/basic.test.js` (native binary exists)
 
 ### FR-NODE-002: Platform loader and binary packages
-WHEN the loader starts THE SYSTEM SHALL load the native binding for the current platform from the matching optional dependency (darwin-arm64, darwin-x64, linux-arm64-gnu, linux-x64-gnu, linux-x64-musl, win32-x64-msvc), honour `NAPI_RS_NATIVE_LIBRARY_PATH`, and throw a load error listing the attempts if none loads.
+WHEN the loader starts THE SYSTEM SHALL load the native binding for the current platform from the matching optional dependency (darwin-arm64, darwin-x64, linux-arm64-gnu, linux-arm64-musl, linux-x64-gnu, linux-x64-musl, win32-arm64-msvc, win32-x64-msvc); musl addons SHALL be linked against musl.
 **Priority**: must
-**Source**: `index.js`, `package.json` (`napi.targets`, `optionalDependencies`), `npm/*/package.json`
-**Verified by**: `scripts/verify-package.sh` (offline install of main + one platform tarball)
+**Source**: `crates/scrape-node/index.js`, `package.json`
+**Verified by**: `scripts/verify-package.sh`, `verify-package-alpine.sh` in CI and release
 
 ### FR-NODE-003: SoupConfig as options object
 WHEN a config object `{ maxDepth?, strictMode?, preserveWhitespace?, includeComments? }` is supplied THE SYSTEM SHALL map absent fields to the defaults (512, false, false, false) and convert to the core config; unknown keys are ignored and `maxDepth` is a `u32`.
@@ -185,6 +185,30 @@ WHEN `pnpm test` runs THE SYSTEM SHALL discover `tests/**/*.test.js`, fail if no
 **Priority**: should
 **Source**: `scripts/run-tests.mjs`
 **Verified by**: none (script is the check)
+
+### FR-NODE-025: Text options
+WHEN `getText({ separator?, strip? })` is called on `Soup` or `Tag` THE SYSTEM SHALL return what core `text_with` returns.
+**Priority**: must
+**Source**: `crates/scrape-node/src/text.rs`
+**Verified by**: `tests/shared/io_cases.json` runner
+
+### FR-NODE-026: Byte input
+WHEN `Soup.fromBytes(buffer, { encoding?, fallback? }, config?)` is called THE SYSTEM SHALL read the options, copy the buffer and parse as core `parse_bytes`; the `encoding` getter SHALL be `{ name, source, hadReplacements }` or `null` for string input.
+**Priority**: must
+**Source**: `crates/scrape-node/src/encoding.rs`, `soup.rs`
+**Verified by**: `crates/scrape-node/tests/from_bytes.test.js`
+
+### FR-NODE-027: Streaming rewriter
+WHEN `new StreamingSoup({ maxMemory? })` is used THE SYSTEM SHALL register `onElement` and `onText` handlers before the first `write`, return rewritten bytes from `write` and `end`, and escape inserted content unless `{ html: true }`. A thrown value SHALL propagate unchanged and end the stream; a returned promise or thenable raises `TypeError`; late registration, use after `end` or a failure, a re-entrant call or an element used after its callback throws. A stream dropped without `end()` SHALL be collectable with its handlers. A rejected selector throws with code `InvalidArg`.
+**Priority**: must
+**Source**: `crates/scrape-node/src/streaming.rs`
+**Verified by**: `crates/scrape-node/tests/` streaming and `streaming_gc.test.js`
+
+### FR-NODE-028: Asynchronous parsing
+WHEN `Soup.parseAsync`, `Soup.fromFileAsync` or `parseBatchAsync` is called (each with an optional `AbortSignal`) THE SYSTEM SHALL resolve to what the synchronous call returns, throw synchronously for wrong argument types, reject for parse and file errors, and reject with the napi abort error when aborted before it runs; a running parse finishes.
+**Priority**: must
+**Source**: `crates/scrape-node/src/async_parse.rs`
+**Verified by**: `crates/scrape-node/tests/` async tests
 
 ## 4. Non-Functional Requirements
 

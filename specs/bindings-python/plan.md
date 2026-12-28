@@ -27,7 +27,7 @@ flowchart LR
     Batch --> Par["scrape_core::parallel::parse_batch_with_config + rayon"]
 ```
 
-`scrape-py` depends only on `scrape-core` (features `parallel`, `simd`) and `rayon`; it never depends on sibling binding crates.
+`scrape-py` depends only on `scrape-core` (features `parallel`, `streaming`, `encoding`) and `rayon`; it never depends on sibling binding crates.
 
 ## Key Design Decisions
 
@@ -48,7 +48,7 @@ flowchart LR
 
 ```
 crates/scrape-py/
-  Cargo.toml                 cdylib scrape_rs, pyo3 abi3-py311 + abi3t-py315, rayon, scrape-core[parallel,simd]
+  Cargo.toml                 cdylib scrape_rs, pyo3 abi3-py311 + abi3t-py315, rayon, scrape-core[parallel,streaming,encoding]
   pyproject.toml             maturin, name fast-scrape, requires-python >=3.11, ruff, pytest
   python/scrape_rs/__init__.py   re-exports
   python/scrape_rs/__init__.pyi  type stubs (hand-written)

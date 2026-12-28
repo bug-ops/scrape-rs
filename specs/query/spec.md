@@ -33,7 +33,7 @@ Provide in `scrape_core::query`:
 - The high-level `Soup`/`Tag` wrappers (see [[../soup-api/spec]]).
 - DOM arena, index construction and typestate (`dom/`), HTML parsing (`parser/`).
 - Streaming selectors (`streaming/`, `lol_html`), batch processing (`parallel/`).
-- Pseudo-elements, `:is()`, `:where()`, `:has()`, `:nth-child(... of S)` (rejected by the parser, see FR-QRY-006).
+- Pseudo-elements and nested `:has()` (rejected, see FR-QRY-006).
 - Selector mutation or DOM mutation.
 
 ## 2. User Stories
@@ -88,10 +88,10 @@ WHEN a caller reads `CompiledSelector::source()`, THE SYSTEM SHALL return the ex
 **Verified by**: `compiled.rs::test_clone`; `soup.rs::test_compiled_selector_reuse`
 
 ### FR-QRY-004: Supported selector grammar
-WHEN a selector uses type, universal, class, id, attribute (`[a]`, `=`, `~=`, `|=`, `^=`, `$=`, `*=`, with the `i` flag), descendant/child/adjacent/general-sibling combinators, selector lists, structural pseudo-classes (`:first-child`, `:last-child`, `:nth-child()`, `:empty`, and the other structural pseudo-classes the `selectors` crate parses without extension hooks) or `:not()`, THE SYSTEM SHALL parse and match it per the `selectors` crate semantics against the arena DOM.
+WHEN a selector uses type, universal, class, id or attribute selectors (with the `i` flag), the four combinators, selector lists, structural pseudo-classes, `:scope`, `:link`, `:any-link`, `:not()`, `:has()`, `:is()`, `:where()`, `:nth-child(.. of S)`, `:nth-last-child(.. of S)`, the form-state pseudo-classes, `:lang()` or `:-scrape-contains()`, THE SYSTEM SHALL compile and match it, with the same result in Rust, the CLI and all bindings.
 **Priority**: must
-**Source**: `query/selector.rs` (`ElementWrapper`, `SelectorParser`, `matches_selector_with_caches`)
-**Verified by**: `selector.rs` tests `test_match_*` (tag, class, id, compound, attribute exists/equals/prefix/suffix/contains/word/lang, nth-child even/2n+1, last-child, adjacent/general sibling, not); `tests/phase19_edge_cases.rs::test_complex_combinators`, `test_pseudo_class_combinations`
+**Source**: `crates/scrape-core/src/query/`
+**Verified by**: `crates/scrape-core/tests/accept_363.rs`, `accept_370.rs`, `accept_371.rs`, `tests/shared/test_cases.json`
 
 ### FR-QRY-005: `:link` and `:any-link`
 WHEN a selector contains `:link` or `:any-link`, THE SYSTEM SHALL match only `a`, `area` or `link` elements that carry an `href` attribute.
@@ -100,9 +100,9 @@ WHEN a selector contains `:link` or `:any-link`, THE SYSTEM SHALL match only `a`
 **Verified by**: none found
 
 ### FR-QRY-006: Reject unsupported extensions
-WHEN a selector uses an unknown pseudo-class (any name except `link`, `any-link`), any pseudo-element, or the `selectors` extensions `:is()`, `:where()`, `:has()`, `:nth-child(.. of ..)`, `::slotted`, `::part`, THE SYSTEM SHALL fail with `InvalidSelector`.
+WHEN a selector uses an unknown pseudo-class, any pseudo-element, `::slotted`, `::part`, a nested `:has()` or an invalid argument inside `:has()`, `:is()`, `:where()` or `of S` (the lists are not forgiving), THE SYSTEM SHALL fail with `QueryError::InvalidSelector`.
 **Priority**: must
-**Source**: `query/selector.rs` (`SelectorParser::parse_non_ts_pseudo_class`; `PseudoElement(!)` is uninhabited; `selectors::parser::Parser` defaults for `parse_is_and_where`/`parse_has` return `false`)
+**Source**: `crates/scrape-core/src/query/selector.rs`
 **Verified by**: `tests/phase19_edge_cases.rs::test_invalid_pseudo_class` (unknown name only). `:is/:where/:has` rejection: none found (derived from `selectors` 0.44 trait defaults).
 
 ### FR-QRY-007: Type names match case-insensitively
@@ -262,9 +262,9 @@ WHEN a selector list consists solely of one `#id` or one `.class`, THE SYSTEM SH
 **Verified by**: `explain.rs::test_description_generation`, `test_sibling_combinators_are_described`; `tests/acceptance_274.rs::test_explain_whitespace_in_attribute_value_is_not_a_descendant_selector`
 
 ### FR-QRY-033: Performance hints
-WHEN a selector is analyzed, THE SYSTEM SHALL emit: `AvoidUniversalSelector` if an explicit `*` is present; `TooBroad` plus a "Deep descendant chain" note if more than 3 compounds in the longest complex selector; `Optimal` plus an "ID selector" or "Class selector" note only when the selector is a lone `#id` or `.class` that the index fast path serves; `CacheSelector` if the source is longer than 30 bytes or depth > 2; a descendant-combinator note if descendant combinators exist and no child combinator exists.
+WHEN a selector is analyzed, THE SYSTEM SHALL emit `AvoidUniversalSelector` if an explicit `*` is present, `TooBroad` plus a "Deep descendant chain" note if more than 3 compounds are in the longest complex selector, and `Optimal` only for selectors without `:has()`, `:is()`, `:where()` or `of S`, looking into nested lists. `OptimizationHint` has no `UseIdSelector` or `PreferChildCombinator` variants.
 **Priority**: could
-**Source**: `query/explain.rs` (`analyze_performance`)
+**Source**: `crates/scrape-core/src/query/explain.rs`
 **Verified by**: `explain.rs::test_explain_performance_hint_universal`, `test_explain_id_selector_optimal`, `test_explain_class_selector_optimal`, `test_explain_deep_nesting`, `test_explain_cache_suggestion`, `test_sibling_chain_depth_drives_hints`, `test_escaped_id_is_not_reported_as_indexed`; `tests/acceptance_274.rs::test_explain_asterisk_in_attribute_value_is_not_universal`, `test_explain_compound_id_class_is_not_optimal`
 
 ### FR-QRY-034: Explanation formatting
@@ -302,6 +302,36 @@ WHEN `Tag::matches(selector)` or `Tag::matches_compiled(selector)` is called, TH
 **Priority**: must
 **Source**: `tag.rs` (`matches`, `matches_compiled`)
 **Verified by**: `tests/accept_batch342_tag_api.rs`
+
+### FR-QRY-040: Relational and list pseudo-classes
+WHEN `:has()`, `:is()`, `:where()` or `:nth-child(.. of S)` is matched THE SYSTEM SHALL follow CSS semantics and specificity, and the indexed fast path SHALL NOT take an id or class from a nested list. The cost of `:has()` is documented in the `CompiledSelector` rustdoc.
+**Priority**: must
+**Source**: `crates/scrape-core/src/query/selector.rs`, `query/compiled.rs`
+**Verified by**: `crates/scrape-core/tests/accept_363.rs`
+
+### FR-QRY-041: Form-state pseudo-classes
+WHEN `:checked`, `:selected` (extension: `option[selected]`), `:disabled`, `:enabled`, `:required`, `:optional` or `:read-only` is matched THE SYSTEM SHALL derive the state from the markup alone, for HTML elements, honoring disabled `fieldset` (except its first `legend`) and `optgroup` and the nearest valid `contenteditable`.
+**Priority**: must
+**Source**: `crates/scrape-core/src/query/pseudo.rs`
+**Verified by**: `crates/scrape-core/tests/accept_371.rs`, `query/pseudo.rs` tests
+
+### FR-QRY-042: Language pseudo-class
+WHEN `:lang(list)` is matched THE SYSTEM SHALL compare, by RFC 4647 extended filtering, the language of the nearest `lang` or `xml:lang` (HTML elements read `lang` first, SVG and MathML elements `xml:lang` first) for HTML elements, ignoring a `content-language` `meta`.
+**Priority**: must
+**Source**: `crates/scrape-core/src/query/pseudo.rs`
+**Verified by**: `query/pseudo.rs` tests, `crates/scrape-core/tests/accept_371.rs`
+
+### FR-QRY-043: Text-containment pseudo-class
+WHEN `:-scrape-contains("text")` is matched THE SYSTEM SHALL require exactly one quoted, non-empty string and match elements whose subtree text contains it case-sensitively.
+**Priority**: must
+**Source**: `crates/scrape-core/src/query/pseudo.rs`
+**Verified by**: `crates/scrape-core/tests/accept_370.rs`
+
+### FR-QRY-044: Tree dependence of a compiled selector
+WHEN `CompiledSelector::depends_on_tree()` is called THE SYSTEM SHALL return `true` iff the selector has a combinator or a tree-structural pseudo-class (positional, `:root`, `:empty`, `:scope`, `:has`) at any nesting level.
+**Priority**: must
+**Source**: `crates/scrape-core/src/query/compiled.rs`
+**Verified by**: `scrape-cli` `--stream` rejection tests
 
 ## 4. Non-Functional Requirements
 
@@ -347,7 +377,7 @@ The module SHALL compile warning-free under workspace pedantic and nursery clipp
 | `QueryError::InvalidSelector { message: String, span: Option<SourceSpan> }` | enum | pub, non_exhaustive | |
 | `Filter { tag: Option<String>, classes: Vec<String>, id: Option<String>, attrs: HashMap<String, Option<String>> }` | struct | pub | fields private |
 | `SelectorExplanation { source, specificity, description, performance_notes, hints, estimated_matches }` | struct | pub fields | |
-| `OptimizationHint { Optimal, UseIdSelector{..}, TooBroad{..}, PreferChildCombinator{..}, AvoidUniversalSelector, CacheSelector }` | enum | pub, non_exhaustive | `UseIdSelector`, `PreferChildCombinator` never produced |
+| `OptimizationHint { Optimal, TooBroad{..}, AvoidUniversalSelector, CacheSelector }` | enum | pub, non_exhaustive | |
 | `Specificity { ids: u32, classes: u32, elements: u32 }` | struct | pub fields | `Copy`, `Ord`, `Default` |
 | `TextNodesIter<'a> { doc, stack: Vec<NodeId> }` | struct | pub | `Iterator<Item = &'a str>` |
 
@@ -365,7 +395,7 @@ The module SHALL compile warning-free under workspace pedantic and nursery clipp
 | Empty document | `find` None, `find_all` empty, filters empty | `find::test_find_empty_document`, `filter::test_find_by_filter_empty_document` |
 | Content of `<template>` | not matched, not in text | `acceptance_274`, `issue_327_331` |
 | `a[href` (unclosed attr) | parser-dependent, result unasserted | `phase19_edge_cases::test_unclosed_attribute_selector` |
-| Selector `:is(..)`, `:has(..)`, `::before` | `InvalidSelector` | derived from code |
+| Nested `:has()`, `::before`, invalid argument of `:is()`/`:has()` | `InvalidSelector` | `accept_363.rs` |
 | Scope = text node or invalid id | descendants iterator yields nothing -> `None`/empty | derived |
 | Uppercase `DIV` selector vs `<div>` | matches | derived (FR-QRY-007) |
 | `Filter` class `"Item"` vs `class="item"` | no match (case-sensitive) | `filter.rs` logic |
@@ -387,7 +417,7 @@ The module SHALL compile warning-free under workspace pedantic and nursery clipp
 - Return `QueryError` for invalid selectors; never `unwrap` outside tests.
 
 **Ask first**
-- Enabling `:is`, `:where`, `:has` or other `selectors` extensions (changes the accepted grammar and the specificity rules).
+- Enabling further `selectors` extensions or forgiving selector lists (changes the accepted grammar).
 - Changing `:empty` whitespace semantics or `closest`/scope semantics.
 - Adding variants to `QueryError` or `OptimizationHint` (both `non_exhaustive`, but bindings map them).
 
@@ -398,14 +428,8 @@ The module SHALL compile warning-free under workspace pedantic and nursery clipp
 
 ## 9. Open Questions
 
-> [!question] Dead hint variants
-> `OptimizationHint::UseIdSelector` and `PreferChildCombinator` are public but never emitted (`query/explain.rs`). Either implement or document as reserved. Severity: low.
-
 > [!question] `Filter` ignores case and index
 > `Filter` attribute names and values are case-sensitive and lookups bypass the index, unlike CSS attribute names (FR-QRY-008). `Filter` is exported from the crate root but `find_by_filter` is only reachable as `scrape_core::query::find_by_filter`; `Soup`/`Tag` have no filter method. Severity: low.
-
-> [!question] Docs: pseudo-class list is incomplete and over-narrow
-> `docs/src/getting-started/quick-start.md` lists only `:first-child`, `:last-child`, `:nth-child(2n)`; `query/mod.rs` table omits `:link`, `:any-link`, `:root`, `:nth-last-child`, `:only-child`, `*-of-type` (available through `selectors`). No test covers `:link`, `:any-link`, `:root`, `*-of-type`, `:only-child`, or the `i` attribute flag shown in `querying.md`. Severity: low.
 
 > [!question] Timing-based tests
 > `test_explain_under_1ms` and `test_explain_performance_is_fast`/`test_query_large_document_performance` assert wall-clock bounds and can flake on slow CI runners. Severity: low.

@@ -44,9 +44,14 @@ Legend: **Yes** works as in CSS. **Rejected** raises an invalid-selector error.
 | `:not(...)` | Yes, including complex selectors as arguments |
 | `:nth-child(n)`, `:nth-last-child(n)` | Yes |
 | `:first-of-type`, `:last-of-type`, `:only-of-type`, `:nth-of-type(n)`, `:nth-last-of-type(n)` | Yes |
-| `:nth-child(n of S)` | Rejected |
-| `:has()`, `:is()`, `:where()` | Rejected |
-| `:hover`, `:focus`, `:active`, `:checked`, `:disabled`, `:visited`, and other state classes | Rejected |
+| `:nth-child(n of S)`, `:nth-last-child(n of S)` | Yes |
+| `:has(...)` | Yes (strict list; `:has()` cannot be nested) |
+| `:is(...)`, `:where(...)` | Yes (strict lists) |
+| `:checked`, `:disabled`, `:enabled`, `:required`, `:optional`, `:read-only` | Yes, from the markup, HTML elements only |
+| `:selected` | Yes (extension: `option[selected]`) |
+| `:lang(...)` | Yes (HTML elements only) |
+| `:-scrape-contains("text")` | Yes (extension: case-sensitive substring of the text) |
+| `:hover`, `:focus`, `:active`, `:visited` | Rejected |
 | `:contains()`, `:eq()`, `:first`, `:last` (jQuery) | Rejected |
 
 ## Pseudo-elements
@@ -55,7 +60,7 @@ Legend: **Yes** works as in CSS. **Rejected** raises an invalid-selector error.
 
 ## Streaming parser selectors
 
-`StreamingSoup` handlers use a different, smaller matcher: it rejects `+` and `~`, and pseudo-classes such as `:empty` and `:last-child`. See [Streaming Parser](../advanced/streaming.md#selectors-in-streaming-mode).
+`StreamingSoup` handlers use a different, smaller matcher: it rejects `+` and `~`, pseudo-classes such as `:empty` and `:last-child`, and `:has()`, `:is()`, form states, and `:-scrape-contains()`. It matches tags as written and compares attribute values undecoded. See [Streaming Parser](../advanced/streaming.md#selectors-in-streaming-mode).
 
 ## `explain` specificity
 

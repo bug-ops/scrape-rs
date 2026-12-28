@@ -101,6 +101,18 @@ let err = CompiledSelector::compile("li::before").unwrap_err();
 assert!(matches!(err, QueryError::InvalidSelector { .. }));
 ```
 
+## Ask whether a selector needs the tree (Rust)
+
+`depends_on_tree()` is `true` when matching looks beyond an element's own name and attributes: a combinator, or a pseudo-class such as `:first-child` or `:has()`, at any level. When it is `false`, a start tag alone decides the match, which is the rule `scrape --stream` applies.
+
+```rust
+use scrape_core::CompiledSelector;
+
+assert!(!CompiledSelector::compile("a[href]:not(.local)")?.depends_on_tree());
+assert!(CompiledSelector::compile("ul > li")?.depends_on_tree());
+# Ok::<(), scrape_core::QueryError>(())
+```
+
 ## Explain a selector (Rust and CLI)
 
 `explain` analyzes a selector without running it. It reports specificity (the CSS rule that decides which style wins) and performance hints.

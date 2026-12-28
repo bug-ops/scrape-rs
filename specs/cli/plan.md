@@ -93,7 +93,7 @@ Gaps: `--select` without `=` (exit 4), `-c always`, `-0` with named text, HTML c
 - Parallelism only across files (rayon); one document is parsed single-threaded.
 - Outer HTML and attribute maps are materialized only for JSON/HTML.
 - Output goes through a `BufWriter` around `PipeWriter` over a locked stdout, so large outputs are block buffered (#425).
-- Memory: whole file or body read into a `String`; no streaming path.
+- Memory: whole file or body read into a `String`; `--stream` (`stream.rs`) reads in chunks instead.
 
 ## Security
 
