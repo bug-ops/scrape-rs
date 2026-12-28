@@ -259,7 +259,7 @@ flowchart LR
 **Spec reference**: [[spec#FR-PARSE-009]], [[spec#FR-PARSE-010]], [[spec#FR-PARSE-035]]
 **Acceptance criteria**:
 - [ ] `<html a=1><html a=2 b=3>` yields `a=1 b=3`
-- [ ] SVG `xlink:href` attribute key asserted
+- [x] SVG `xlink:href` attribute key asserted
 - [ ] `<math><annotation-xml encoding="text/html"><div>` keeps HTML parsing inside
 **Dependencies**: T-PARSE-004
 **Files**: `crates/scrape-core/tests/parse_regressions.rs`

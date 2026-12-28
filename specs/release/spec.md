@@ -64,28 +64,28 @@ AS A security researcher I WANT a documented private channel and response timeli
 ## 3. Functional Requirements
 
 ### FR-REL-001: Tag trigger
-WHEN a tag matching `v*.*.*` is pushed THE release workflow SHALL start, never cancel an in-progress run of the same ref (`cancel-in-progress: false`), with default permissions `contents: write` and `id-token: write`.
+WHEN a tag matching `v*.*.*` is pushed THE release workflow SHALL start, never cancel an in-progress run of the same ref (`cancel-in-progress: false`), with default permissions `contents: read`. Only publish and attestation jobs SHALL request `id-token: write`, and only `github-release` `contents: write`. Checkouts SHALL use `persist-credentials: false`, and no job SHALL restore a build cache.
 **Priority**: must
 **Source**: `.github/workflows/release.yml` (`on`, `concurrency`, `permissions`)
 **Verified by**: none found
 
 ### FR-REL-002: Tag and manifest agreement
-WHEN `validate` runs THE workflow SHALL derive `version` by stripping `v` from `github.ref_name`, read the first `version = ` line of `Cargo.toml`, and fail when they differ; downstream jobs SHALL consume `needs.validate.outputs.version`.
+WHEN `validate` runs THE workflow SHALL reject a ref name that does not match `^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$`, derive `version` by stripping `v`, read the first `version = ` line of `Cargo.toml`, and fail when they differ; downstream jobs SHALL consume `needs.validate.outputs.version`. Ref-derived values SHALL reach shell scripts only through `env:`.
 **Priority**: must
 **Source**: `release.yml` job `validate`
 **Verified by**: none found
 
 ### FR-REL-003: crates.io publication through OIDC
-WHEN `validate` succeeded THE workflow SHALL run `cargo test -p scrape-core --all-features`, `cargo test -p scrape-cli`, clippy with `-D warnings` for both, obtain a token through `rust-lang/crates-io-auth-action` and publish with `katyo/publish-crates` (`ignore-unpublished-changes: true`, `publish-delay: 10000`). Only `scrape-core` and `scrape-cli` have `publish = true`; the workspace default and the binding crates are `publish = false`.
+WHEN all build and verification jobs (`validate`, `verify-crates`, `build-cli`, `smoke-cli`, `build-python`, `build-python-sdist`, `build-node`, `pack-npm`, `build-wasm`) succeeded THE workflow SHALL, in environment `crates-io`, obtain a token through `rust-lang/crates-io-auth-action` and publish with `katyo/publish-crates` (`args: --no-verify`, `ignore-unpublished-changes: true`, `publish-delay: 10000`). `verify-crates`, without an OIDC token, SHALL run tests and clippy for `scrape-core` and `scrape-cli` and `cargo package` for both. Only these two crates have `publish = true`.
 **Priority**: must
-**Source**: `release.yml` job `publish-crates`; `Cargo.toml` (`publish = false`); `crates/scrape-core/Cargo.toml`, `crates/scrape-cli/Cargo.toml` (`publish = true`)
+**Source**: `release.yml` jobs `verify-crates`, `publish-crates`; `Cargo.toml` (`publish = false`); `crates/scrape-core/Cargo.toml`, `crates/scrape-cli/Cargo.toml` (`publish = true`)
 **Verified by**: none found
 
 ### FR-REL-004: CLI binaries for five platforms
-WHEN `validate` succeeded THE workflow SHALL build `scrape` in release mode for linux-x86_64, linux-aarch64 (cross linker `aarch64-linux-gnu-gcc`), darwin-x86_64 (macos-14), darwin-aarch64, windows-x86_64 and archive as `scrape-<name>.tar.gz` (unix) or `.zip` (windows), retention 7 days.
+WHEN `validate` succeeded THE workflow SHALL build `scrape` in release mode for linux-x86_64 and linux-aarch64 (`cargo zigbuild`, glibc 2.28 floor, checked by `scripts/check-glibc-floor.sh`), darwin-x86_64, darwin-aarch64 and windows-x86_64 and archive as `scrape-<name>.tar.gz` (unix) or `.zip` (windows), retention 7 days. `smoke-cli` SHALL run both Linux archives in `debian:12-slim` on a runner of the same architecture.
 **Priority**: must
-**Source**: `release.yml` job `build-cli`
-**Verified by**: none found (no smoke run of the built binary)
+**Source**: `release.yml` jobs `build-cli`, `smoke-cli`
+**Verified by**: `smoke-cli` (Linux archives only)
 
 ### FR-REL-005: Python wheels, two stable ABIs per platform
 WHEN `validate` succeeded THE workflow SHALL, for each of linux-x86_64, linux-aarch64, macos-x86_64, macos-aarch64, windows-x86_64, build one `abi3` wheel (`cp311-abi3`) and one free-threaded `abi3t` wheel (`cp315-abi3.abi3t`) with maturin and SHALL fail if the output does not contain exactly one of each.
@@ -100,25 +100,31 @@ WHEN `validate` succeeded THE workflow SHALL build an sdist with `maturin sdist 
 **Verified by**: none found
 
 ### FR-REL-007: PyPI trusted publishing
-WHEN all wheels and the sdist are built THE workflow SHALL download every `wheels-*` artifact into `dist/` and publish with `pypa/gh-action-pypi-publish` using OIDC in environment `pypi`, `skip-existing: true`.
+WHEN all build and verification jobs (`validate`, `verify-crates`, `build-cli`, `smoke-cli`, `build-python`, `build-python-sdist`, `build-node`, `pack-npm`, `build-wasm`, `collect`) succeeded THE workflow SHALL download the `release-python` artifact into `dist/` and publish with `pypa/gh-action-pypi-publish` using OIDC in environment `pypi`, `skip-existing: true`.
 **Priority**: must
 **Source**: `release.yml` job `publish-pypi`
 **Verified by**: none found
 
+### FR-REL-026: Release file check
+WHEN the CLI, wheel and sdist builds succeeded THE workflow SHALL, in `collect` (no identity), check that each `cli-*` and `wheels-*` artifact holds exactly its expected files and that no other file exists, and only then upload `release-cli` and `release-python`. `publish-pypi`, `attest-cli` and `github-release` SHALL take their files from these two artifacts only.
+**Priority**: must
+**Source**: `release.yml` job `collect`, `scripts/check-release-files.sh`
+**Verified by**: none found
+
 ### FR-REL-008: Node.js native builds for six platforms
-WHEN `validate` succeeded THE workflow SHALL build `scrape-node` for linux-x64-gnu, linux-x64-musl, linux-arm64-gnu, darwin-x64, darwin-arm64, win32-x64-msvc with `pnpm run build --target <triple>` and upload `crates/scrape-node/*.node`.
+WHEN `validate` succeeded THE workflow SHALL build `scrape-node` for linux-x64-gnu, linux-x64-musl, linux-arm64-gnu, darwin-x64, darwin-arm64, win32-x64-msvc and upload `crates/scrape-node/*.node`. The two gnu addons SHALL be cross-compiled with zig against glibc 2.28 and checked by `scripts/check-glibc-floor.sh`.
 **Priority**: must
 **Source**: `release.yml` job `build-node`
 **Verified by**: none found
 
 ### FR-REL-009: npm platform-package consistency
-WHEN `publish-npm` prepares packages THE workflow SHALL assert that the main package version equals the tag version and that, for every `optionalDependencies` entry, the platform manifest name, version and pinned dependency version all equal the tag version, then copy `scrape-rs.<platform>.node` into `npm/<platform>/`.
+WHEN `pack-npm` prepares packages THE workflow SHALL assert that the main package version equals the tag version and that, for every `optionalDependencies` entry, the platform manifest name, version and pinned dependency version all equal the tag version, then copy `scrape-rs.<platform>.node` into `npm/<platform>/`.
 **Priority**: must
-**Source**: `release.yml` job `publish-npm` step "Prepare platform packages"; `crates/scrape-node/package.json`, `crates/scrape-node/npm/*/package.json`
+**Source**: `release.yml` job `pack-npm` step "Prepare platform packages"; `crates/scrape-node/package.json`, `crates/scrape-node/npm/*/package.json`
 **Verified by**: the node assertions inside the step
 
 ### FR-REL-010: Package verification before publishing
-WHEN platform packages are prepared THE workflow SHALL run `scripts/verify-package.sh linux-x64-gnu <dir>`, which packs the main and platform tarballs, requires `index.js`, `index.d.ts`, `package.json` and the `.node` file in them, installs both offline into an empty consumer (unreachable registry), loads via `require` and ESM `import`, and asserts `new Soup("<p>x</p>").find("p").text === "x"`; the same tarballs SHALL be published.
+WHEN platform packages are prepared THE `pack-npm` job (no OIDC token) SHALL run `scripts/verify-package.sh linux-x64-gnu <dir>`, which packs the main and platform tarballs, requires `index.js`, `index.d.ts`, `package.json` and the `.node` file in them, installs both offline into an empty consumer (unreachable registry), loads via `require` and ESM `import`, and asserts `new Soup("<p>x</p>").find("p").text === "x"`, then pack the other platform packages; `publish-npm` SHALL publish exactly the uploaded tarballs.
 **Priority**: must
 **Source**: `crates/scrape-node/scripts/verify-package.sh`; `release.yml`
 **Verified by**: the script (self-checking); CHANGELOG #321 "ships its loader and type files"
@@ -130,25 +136,25 @@ WHEN publishing to npm THE workflow SHALL publish `@fast-scrape/node-linux-x64-g
 **Verified by**: none found; CHANGELOG #333 "Release stops when an npm platform package is missing or fails to publish"
 
 ### FR-REL-012: WASM package publication
-WHEN `validate` succeeded THE workflow SHALL build `wasm-pack build crates/scrape-wasm --target web --release --scope fast-scrape` with wasm-pack 0.15.1, force the package name `@fast-scrape/wasm`, print the `.wasm` size (warn above 512000 bytes, never fail) and publish with provenance via the same idempotent `publish_once`.
+WHEN `validate` succeeded THE workflow SHALL, in `build-wasm`, run `wasm-pack build crates/scrape-wasm --target web --release --scope fast-scrape` with wasm-pack 0.15.2, force the package name `@fast-scrape/wasm`, print the `.wasm` size (warn above 512000 bytes, never fail), `npm pack --ignore-scripts` `pkg/` and upload the tarball; `publish-wasm`, after all build and verification jobs (`validate`, `verify-crates`, `build-cli`, `smoke-cli`, `build-python`, `build-python-sdist`, `build-node`, `pack-npm`, `build-wasm`, `collect`), SHALL publish that tarball with provenance and `--ignore-scripts` via the same idempotent `publish_once`.
 **Priority**: must
-**Source**: `release.yml` job `publish-wasm`
+**Source**: `release.yml` jobs `build-wasm`, `publish-wasm`
 **Verified by**: none found
 
 ### FR-REL-013: GitHub Release
-WHEN `publish-crates`, `publish-pypi`, `publish-npm`, `publish-wasm` and `build-cli` succeeded THE workflow SHALL generate notes with `git cliff --latest --strip header` (or `--unreleased` when no previous tag), append install snippets for Cargo, pip, npm, WASM and registry links, and create a GitHub Release named `Release vX.Y.Z` with `release-artifacts/python/*.whl`, `cli/*.tar.gz` and `cli/*.zip`, marking it prerelease when the ref contains `alpha`, `beta` or `rc`.
+WHEN the four publish jobs, `attest-cli` and `build-cli` succeeded THE workflow SHALL generate notes with `git cliff --latest --strip header` (or `--unreleased` when no previous tag), append install snippets for Cargo, pip, npm, WASM and registry links, and create a GitHub Release named `Release vX.Y.Z` with `release-artifacts/python/*.whl`, `cli/*.tar.gz` and `cli/*.zip`, marking it prerelease when the ref contains `alpha`, `beta` or `rc`. `attest-cli` SHALL attest the CLI archives with `actions/attest-build-provenance` (a classical signature, see issue #428).
 **Priority**: must
-**Source**: `release.yml` job `github-release`
+**Source**: `release.yml` jobs `attest-cli`, `github-release`
 **Verified by**: none found
 
 ### FR-REL-014: Aggregated result
-WHEN the workflow ends THE `release-success` job SHALL fail unless `publish-crates`, `publish-pypi`, `publish-npm`, `publish-wasm`, `build-cli` and `github-release` all concluded `success`.
+WHEN the workflow ends THE `release-success` job SHALL fail unless every other job concluded `success`.
 **Priority**: should
 **Source**: `release.yml` job `release-success`
 **Verified by**: none found
 
 ### FR-REL-015: Pinned release tooling
-WHEN release jobs install tools THE workflow SHALL pin actions by SHA, wasm-pack `0.15.1`, pnpm `10.34.10`, git-cliff `2.14.2` and Node 24, mirroring the mise pins (CONTRIBUTING requires manual sync).
+WHEN release jobs install tools THE workflow SHALL pin actions by SHA, wasm-pack `0.15.2`, git-cliff `2.14.2` and Node 24, mirroring the mise pins (CONTRIBUTING requires manual sync); `build-node`, and the Linux legs of `build-cli`, SHALL take their tools from the mise lock file through `setup-mise`.
 **Priority**: should
 **Source**: `release.yml`; `.config/mise/config.toml` header comment
 **Verified by**: none found
@@ -196,7 +202,7 @@ WHEN `main` is updated THE docs workflow SHALL deploy mdBook plus rustdoc to Git
 **Verified by**: none found; see [[../build-ci/spec#FR-CI-027]]
 
 ### FR-REL-023: Security policy
-WHEN a vulnerability is reported THE project SHALL follow `.github/SECURITY.md`: private report (no public issue), acknowledgment within 48 hours, assessment within 7 days, resolution targets Critical 7 / High 14 / Medium 30 / Low 90 days, coordinated disclosure via GitHub Security Advisories; supported version `0.2.x`.
+WHEN a vulnerability is reported THE project SHALL follow `.github/SECURITY.md`: GitHub private vulnerability reporting (no public issue), acknowledgment within 48 hours, assessment within 7 days, resolution targets Critical 7 / High 14 / Medium 30 / Low 90 days, coordinated disclosure via GitHub Security Advisories; supported version `0.3.x`.
 **Priority**: should
 **Source**: `.github/SECURITY.md`
 **Verified by**: none found
@@ -216,10 +222,10 @@ THE release SHALL publish these names: crates `scrape-core`, `scrape-cli` (binar
 ## 4. Non-Functional Requirements
 
 ### NFR-SEC-REL-001: No long-lived publishing credentials
-crates.io, PyPI and npm use OIDC trusted publishing; npm and PyPI jobs run in GitHub environments `npm` and `pypi`. Source: `release.yml`. (CONTRIBUTING contradicts, see section 9.)
+crates.io, PyPI and npm use OIDC trusted publishing; the publish jobs run in GitHub environments `crates-io`, `npm` and `pypi` and build nothing. Source: `release.yml`. (CONTRIBUTING contradicts, see section 9.)
 
 ### NFR-SEC-REL-002: Provenance
-npm packages are published with `--provenance`. Source: `release.yml`.
+npm packages are published with `--provenance`; CLI archives carry a build provenance attestation (`gh attestation verify`). Source: `release.yml`.
 
 ### NFR-SEC-REL-003: Pinned actions
 Every action SHA-pinned. Source: `release.yml`.
@@ -291,14 +297,14 @@ Jobs declare timeouts of 10 to 45 minutes except `validate`, `build-python-sdist
 > [!question] CONTRIBUTING "Releasing" is wrong in three places
 > (1) Prerequisites list `CARGO_REGISTRY_TOKEN` and `NPM_TOKEN`; `release.yml` uses OIDC for all three registries. (2) "Dry Run" documents `gh workflow run release.yml -f dry_run=true`; the workflow has no `workflow_dispatch` trigger or `dry_run` input. (3) Step 2 says `git cliff --unreleased >> CHANGELOG.md`; no `cliff.toml` exists, so git-cliff uses its built-in conventional-commit template, which does not match the hand-written Keep a Changelog layout. The troubleshooting text also mentions `NPM_TOKEN`.
 
-> [!question] Crates are published before binary builds finish
-> `publish-crates` needs only `validate`, so crates.io (irreversible) can publish while `build-python`, `build-node` or `build-cli` later fail. Consider gating publication on all build jobs. Related: no CI-green requirement on the tagged commit.
+> [!question] No CI-green requirement on the tagged commit
+> Publication waits for every build job, but the workflow does not require CI to have passed for the tag.
 
 > [!question] Release assets exclude sdist and Node binaries
 > `github-release` downloads `wheels-*` (including the sdist `.tar.gz`) but attaches only `*.whl`, CLI `*.tar.gz` and `*.zip`. The sdist is on PyPI; `.node` files are inside npm packages. Confirm intent.
 
 > [!question] Release does not smoke-test wheels or the CLI binary
-> Only Node packages are installed and loaded before publishing (`verify-package.sh`, linux-x64-gnu only). Wheels (including `abi3t` for 3.15t) and CLI archives are never executed in the release workflow.
+> Node packages (`verify-package.sh`, linux-x64-gnu only) and the Linux CLI archives (`smoke-cli`) are executed before publishing. Wheels (including `abi3t` for 3.15t) and the macOS and Windows archives are never executed in the release workflow.
 
 > [!question] Pre-release handling
 > `bump-version.sh` accepts `1.0.0-rc.1`; release marks the GitHub Release prerelease but `npm publish` has no `--tag`, `contains(github.ref, 'rc')` also matches any tag containing those letters, and PyPI normalization of the version is untested.

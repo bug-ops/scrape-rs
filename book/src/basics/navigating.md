@@ -30,6 +30,7 @@ All navigation methods work on **elements only**. Text and comment nodes are ski
 | Every nested element | `descendants()` | `descendants` | `descendants` |
 | Ancestors, nearest first | `ancestors()`, `parents()` | `ancestors`, `parents` | `ancestors`, `parents` |
 | Nearest matching ancestor | `closest(sel)` | `closest(sel)` | `closest(sel)` |
+| Does this element match? | `matches(sel)` | `matches(sel)` | `matches(sel)` |
 
 In Rust the multi-element methods return lazy iterators; in the other languages they return lists. In Python `children`, `siblings`, and the rest are properties, not method calls.
 
@@ -104,6 +105,22 @@ assert!(hot.closest("dd")?.is_none());
 ```
 
 > **Note.** Unlike the DOM method `Element.closest()` in browsers, `closest` here does not consider the element itself.
+
+## Test an element
+
+`matches` answers whether a query over the whole document would return this element, which helps when you branch while walking children. Each call counts siblings afresh, so with `:nth-child` and other counting pseudo-classes, pick many elements with one `select_compiled` query instead:
+
+```rust
+use scrape_core::Soup;
+# let html = r#"<dl id="specs"><dt>Weight</dt><dd>2 kg</dd><dt>Color</dt><dd class="hot">Red</dd><dt>Size</dt><dd>Large</dd></dl>"#;
+
+let soup = Soup::parse(html);
+let hot = soup.find("dd.hot")?.expect("a hot value");
+
+assert!(hot.matches("#specs > dd")?);
+assert!(!hot.matches("dt")?);
+# Ok::<(), scrape_core::Error>(())
+```
 
 ## Walk down: children and descendants
 

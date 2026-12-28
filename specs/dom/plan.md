@@ -89,7 +89,7 @@ Gaps: direct tests for `insert_before`, `remove_from_parent`, `reparent_children
 - Navigation O(1) per step; `descendants` keeps a `Vec` stack bounded by tree width.
 - `build_index` is a single O(n) pass; id/class lookup is a hash lookup.
 - `TagId` is 1 byte (`test_tag_id_memory_size`).
-- Note: `NodeKind::Element` keeps `name: String` and a `HashMap` per element, so the arena is not fully allocation-free per element.
+- Note: `NodeKind::Element` keeps `name: String` and an `Attributes` vector per element, so the arena is not fully allocation-free per element.
 
 ## 7. Security
 

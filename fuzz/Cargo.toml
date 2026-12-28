@@ -1,15 +1,19 @@
+# A workspace of its own: cargo-fuzz builds it with nightly and sanitizer flags.
+[workspace]
+
 [package]
 name = "scrape-fuzz"
 version = "0.0.0"
 publish = false
-edition = "2021"
+license = "MIT OR Apache-2.0"
+edition = "2024"
 
 [package.metadata]
 cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-scrape-core = { path = "../crates/scrape-core" }
+scrape-core = { path = "../crates/scrape-core", features = ["full"] }
 
 [[bin]]
 name = "parse_fuzzer"
@@ -21,6 +25,34 @@ bench = false
 [[bin]]
 name = "selector_fuzzer"
 path = "fuzz_targets/selector.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fragment_fuzzer"
+path = "fuzz_targets/fragment.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "streaming_fuzzer"
+path = "fuzz_targets/streaming.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "round_trip_fuzzer"
+path = "fuzz_targets/round_trip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "compiled_fuzzer"
+path = "fuzz_targets/compiled.rs"
 test = false
 doc = false
 bench = false

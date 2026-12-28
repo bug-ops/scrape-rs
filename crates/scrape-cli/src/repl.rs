@@ -2,7 +2,7 @@
 
 use std::io::{self, BufRead, Write};
 
-use scrape_core::{Soup, SoupConfig, Tag, query::explain};
+use scrape_core::{ParseError, Soup, SoupConfig, Tag, query::explain};
 
 #[cfg(feature = "url")]
 use crate::fetch::{FetchConfig, fetch_url};
@@ -45,6 +45,16 @@ impl Repl {
         self
     }
 
+    /// Parses `html` and makes it the current document.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`ParseError`] if the HTML exceeds the parser limits; the document is kept.
+    pub fn set_document(&mut self, html: &str) -> Result<(), ParseError> {
+        self.soup = Some(Soup::parse_with_config(html, SoupConfig::default())?);
+        Ok(())
+    }
+
     /// Loads HTML into the REPL.
     ///
     /// HTML that exceeds the parser limits is reported on `out` and the document is kept.
@@ -53,11 +63,8 @@ impl Repl {
     ///
     /// Returns an I/O error if writing the confirmation fails.
     pub fn load(&mut self, html: &str, out: &mut impl Write) -> io::Result<()> {
-        match Soup::parse_with_config(html, SoupConfig::default()) {
-            Ok(soup) => {
-                self.soup = Some(soup);
-                writeln!(out, "Loaded {} bytes of HTML", html.len())
-            }
+        match self.set_document(html) {
+            Ok(()) => writeln!(out, "Loaded {} bytes of HTML", html.len()),
             Err(e) => writeln!(out, "Error parsing HTML: {e}"),
         }
     }

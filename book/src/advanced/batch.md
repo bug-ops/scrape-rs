@@ -14,13 +14,14 @@ Results come back in the same order as the input.
 **Rust**
 
 ```rust
-use scrape_core::parallel::parse_batch;
+use scrape_core::{SoupConfig, parallel::parse_batch_with_config};
 
 let pages = ["<h1>One</h1>", "<h1>Two</h1>", "<h1>Three</h1>"];
-let soups = parse_batch(&pages);
+let results = parse_batch_with_config(&pages, &SoupConfig::default());
 
-let titles: Vec<String> = soups
-    .iter()
+let titles: Vec<String> = results
+    .into_iter()
+    .filter_map(Result::ok)
     .map(|soup| soup.find("h1").ok().flatten().map(|h| h.text()).unwrap_or_default())
     .collect();
 assert_eq!(titles, ["One", "Two", "Three"]);
@@ -50,15 +51,9 @@ parseBatch(pages, { maxDepth: 64 }); // the optional second argument is a SoupCo
 
 The call blocks until every document is parsed. The returned `Soup` values are ordinary documents that you query as usual.
 
-## Rust: three functions
+## Rust: one result per document
 
-| Function | Input | Returns | A failing page |
-|----------|-------|---------|----------------|
-| `parse_batch(&[&str])` | borrowed strings | `Vec<Soup>` | becomes an **empty** document |
-| `parse_batch_owned(&[String])` | owned strings | `Vec<Soup>` | becomes an **empty** document |
-| `parse_batch_with_config(&[&str], &SoupConfig)` | borrowed strings and a config | `Vec<ParseResult<Soup>>` | an `Err` in that slot |
-
-The first two share the forgiving behavior of `Soup::parse`: a page nested too deeply silently turns into an empty document. When you need to know which pages were rejected, use `parse_batch_with_config`, which reports one result per input:
+`parse_batch_with_config(&[&str], &SoupConfig)` returns a `Vec<ParseResult<Soup>>` with one entry per input, so a failing page does not affect the others:
 
 ```rust
 use scrape_core::{ParseError, SoupConfig, parallel::parse_batch_with_config};
@@ -74,7 +69,7 @@ assert!(matches!(results[1], Err(ParseError::MaxDepthExceeded { .. })));
 
 ## Errors in Python, Node.js, and WebAssembly
 
-These bindings return a list of `Soup` and raise one error if any document fails. The message names the first failing index:
+The bindings take the same configuration as the constructor (`config=` in Python, a second argument in JavaScript). They return a list of `Soup` and raise one error if any document fails. The message names the first failing index:
 
 ```python
 try:
@@ -96,7 +91,7 @@ To tolerate bad pages, parse them one by one inside your own `try`, or pre-filte
 
 ## WebAssembly: no threads
 
-The WebAssembly build parses a batch **sequentially**: `parseBatch(documents)` exists for API parity but gains no speed, and it takes no configuration argument. To use several cores in a browser, run one instance per Web Worker and give each worker a slice of the documents.
+The WebAssembly build parses a batch **sequentially**: `parseBatch(documents, config?)` exists for API parity but gains no speed. To use several cores in a browser, run one instance per Web Worker and give each worker a slice of the documents.
 
 ## Querying in parallel
 

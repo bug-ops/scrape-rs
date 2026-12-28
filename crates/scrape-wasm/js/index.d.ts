@@ -1,6 +1,8 @@
 /**
  * scrape-rs - High-performance HTML parsing library for browsers (WASM)
  *
+ * Arguments are checked at run time: a value of the wrong type throws a `TypeError`.
+ *
  * @module @fast-scrape/wasm
  */
 
@@ -20,7 +22,12 @@ export declare class CompiledSelector {
 	readonly source: string;
 }
 
-/** Configuration options for HTML parsing. */
+/**
+ * Configuration options for HTML parsing.
+ *
+ * A setter throws a `TypeError` for a value of the wrong type, and `maxDepth` a `RangeError`
+ * for a number that is not an integer from 0 to 4294967295.
+ */
 export declare class SoupConfig {
 	constructor();
 
@@ -138,6 +145,20 @@ export declare class Tag {
 	 */
 	closest(selector: string): Tag | undefined;
 
+	/**
+	 * Check whether this element matches a CSS selector, matched against the whole document.
+	 * `:scope` is this element.
+	 * @param selector - CSS selector string
+	 * @throws Error if the selector syntax is invalid
+	 */
+	matches(selector: string): boolean;
+
+	/**
+	 * Check whether this element matches a compiled selector.
+	 * @param selector - Compiled selector
+	 */
+	matchesCompiled(selector: CompiledSelector): boolean;
+
 	/** Get all following sibling elements. */
 	readonly nextSiblings: Tag[];
 
@@ -192,6 +213,13 @@ export declare class Tag {
 
 	/** Get the number of direct child elements. */
 	readonly length: number;
+
+	/**
+	 * Check whether another tag refers to the same element of the same parsed document.
+	 * Every lookup returns a new object, so `===` cannot answer this.
+	 * @param other - The tag to compare with
+	 */
+	equals(other: Tag): boolean;
 }
 
 /** A parsed HTML document. */
@@ -295,7 +323,9 @@ export declare class Soup {
  * For parallel processing in browsers, use Web Workers with separate WASM instances.
  *
  * @param documents - Array of HTML strings to parse
+ * @param config - Optional configuration options
  * @returns Array of Soup documents
+ * @throws TypeError unless `documents` is an array of strings
  * @throws Error naming the index of the first document that fails to parse
  *
  * @example
@@ -304,7 +334,10 @@ export declare class Soup {
  * console.log(soups.length); // 2
  * ```
  */
-export declare function parseBatch(documents: string[]): Soup[];
+export declare function parseBatch(
+	documents: string[],
+	config?: SoupConfig | null,
+): Soup[];
 
 /**
  * Get the library version.

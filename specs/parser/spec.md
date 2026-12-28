@@ -117,10 +117,10 @@ THE SYSTEM SHALL parse via `html5ever::parse_document(...).from_utf8().read_from
 **Verified by**: `parser/tests.rs` `test_parse_simple_html`, `test_parse_sibling_relationships`; `tests/parse_regressions.rs`
 
 ### FR-PARSE-009: Element names and attributes
-WHEN an element is created THE SYSTEM SHALL store the html5ever local name (lowercase for HTML) and all attributes as `String` pairs; attributes in a namespace SHALL be keyed `"{ns}:{local}"`.
+WHEN an element is created THE SYSTEM SHALL store the html5ever local name (lowercase for HTML) and all attributes as `String` pairs; attributes with a namespace prefix SHALL be keyed `"{prefix}:{local}"` (`xlink:href`, `xml:lang`), in source order; the element namespace (HTML, SVG or `MathML`) is stored on the node.
 **Priority**: must
 **Source**: `parser/sink.rs` (`SinkInner::make_element`)
-**Verified by**: `parser/tests.rs` `test_parse_tag_names_lowercase`, `test_parse_preserves_attributes`; namespaced key form: none found
+**Verified by**: `parser/tests.rs` `test_parse_tag_names_lowercase`, `test_parse_preserves_attributes`, `test_parse_records_element_namespaces`; `tests/accept_batch342_dom.rs` `test_get_namespaced_attribute_by_its_source_name`
 
 ### FR-PARSE-010: Attribute merging
 WHEN html5ever asks to add attributes to an existing element (`add_attrs_if_missing`, for example a second `<html>` or `<body>` tag) THE SYSTEM SHALL add only attributes not already present.

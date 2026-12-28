@@ -3,13 +3,14 @@
 //! The [`Tag`] struct represents a reference to an element in the DOM tree,
 //! providing navigation and content extraction methods.
 
-use std::collections::HashMap;
+use selectors::{attr::CaseSensitivity, context::SelectorCaches};
 
 use crate::{
-    dom::{Document, NodeId},
+    dom::{Attributes, Document, NodeId},
     query::{
         CompiledSelector, QueryResult, TextNodesIter, find_all_within, find_all_within_compiled,
-        find_within, find_within_compiled, select_attr_within, select_text_within,
+        find_within, find_within_compiled, lists_class, matches_selector,
+        matches_selector_with_caches, parse_selector, select_attr_within, select_text_within,
     },
     serialize::{collect_text, serialize_inner_html, serialize_node},
 };
@@ -112,11 +113,13 @@ impl<'a> Tag<'a> {
     /// ```
     #[inline]
     #[must_use]
-    pub fn name(&self) -> Option<&str> {
+    pub fn name(&self) -> Option<&'a str> {
         self.doc.get(self.id).and_then(|n| n.kind.tag_name())
     }
 
     /// Returns the value of an attribute, if present.
+    ///
+    /// The value borrows from the document, so it can outlive this `Tag`.
     ///
     /// # Examples
     ///
@@ -131,11 +134,8 @@ impl<'a> Tag<'a> {
     /// ```
     #[inline]
     #[must_use]
-    pub fn get(&self, attr: &str) -> Option<&str> {
-        self.doc
-            .get(self.id)
-            .and_then(|n| n.kind.attributes())
-            .and_then(|attrs| attrs.get(attr).map(String::as_str))
+    pub fn get(&self, attr: &str) -> Option<&'a str> {
+        self.doc.get(self.id).and_then(|n| n.kind.attributes()).and_then(|attrs| attrs.get(attr))
     }
 
     /// Checks if this element has the specified attribute.
@@ -160,11 +160,11 @@ impl<'a> Tag<'a> {
             .is_some_and(|attrs| attrs.contains_key(attr))
     }
 
-    /// Returns all attributes on this element.
+    /// Returns all attributes on this element, in source order.
     ///
     /// Returns `None` if this is not an element node.
     #[must_use]
-    pub fn attrs(&self) -> Option<&HashMap<String, String>> {
+    pub fn attrs(&self) -> Option<&'a Attributes> {
         self.doc.get(self.id).and_then(|n| n.kind.attributes())
     }
 
@@ -185,16 +185,8 @@ impl<'a> Tag<'a> {
     #[inline]
     #[must_use]
     pub fn has_class(&self, class: &str) -> bool {
-        self.get("class").is_some_and(|classes| {
-            #[cfg(feature = "simd")]
-            {
-                crate::simd::contains_class(classes, class)
-            }
-            #[cfg(not(feature = "simd"))]
-            {
-                classes.split_ascii_whitespace().any(|c| c == class)
-            }
-        })
+        self.get("class")
+            .is_some_and(|classes| lists_class(classes, class, CaseSensitivity::CaseSensitive))
     }
 
     /// Returns all classes on this element.
@@ -210,7 +202,7 @@ impl<'a> Tag<'a> {
     ///     assert_eq!(classes, vec!["foo", "bar", "baz"]);
     /// }
     /// ```
-    pub fn classes(&self) -> impl Iterator<Item = &str> {
+    pub fn classes(&self) -> impl Iterator<Item = &'a str> + use<'a> {
         self.get("class").map(|s| s.split_ascii_whitespace()).into_iter().flatten()
     }
 
@@ -342,10 +334,7 @@ impl<'a> Tag<'a> {
     /// ```
     pub fn children(&self) -> impl Iterator<Item = Tag<'a>> {
         let doc = self.doc;
-        self.doc
-            .children(self.id)
-            .filter(move |id| doc.get(*id).is_some_and(|n| n.kind.is_element()))
-            .map(move |id| Tag::new(doc, id))
+        doc.children(self.id).elements().map(move |id| Tag::new(doc, id))
     }
 
     /// Returns the next sibling element.
@@ -382,10 +371,7 @@ impl<'a> Tag<'a> {
     /// Only element nodes are included (text and comments are skipped).
     pub fn descendants(&self) -> impl Iterator<Item = Tag<'a>> {
         let doc = self.doc;
-        self.doc
-            .descendants(self.id)
-            .filter(move |id| doc.get(*id).is_some_and(|n| n.kind.is_element()))
-            .map(move |id| Tag::new(doc, id))
+        doc.descendants(self.id).elements().map(move |id| Tag::new(doc, id))
     }
 
     /// Returns an iterator over all ancestor elements.
@@ -411,10 +397,7 @@ impl<'a> Tag<'a> {
     /// ```
     pub fn parents(&self) -> impl Iterator<Item = Tag<'a>> {
         let doc = self.doc;
-        self.doc
-            .ancestors(self.id)
-            .filter(move |id| doc.get(*id).is_some_and(|n| n.kind.is_element()))
-            .map(move |id| Tag::new(doc, id))
+        doc.ancestors(self.id).elements().map(move |id| Tag::new(doc, id))
     }
 
     /// Returns an iterator over all ancestor elements.
@@ -428,6 +411,7 @@ impl<'a> Tag<'a> {
     ///
     /// Iterates from parent toward root, returning the first match.
     /// Returns `Ok(None)` if no ancestor matches. Does not match the element itself.
+    /// `:scope` in the selector stands for this element.
     ///
     /// # Complexity
     ///
@@ -459,27 +443,68 @@ impl<'a> Tag<'a> {
     /// }
     /// ```
     pub fn closest(&self, selector: &str) -> QueryResult<Option<Self>> {
-        use crate::query::{matches_selector, parse_selector};
+        let selectors = parse_selector(selector)?;
+        let mut caches = SelectorCaches::default();
 
-        // Parse selector
-        let selector_list = parse_selector(selector)?;
+        let ancestor = self.doc.ancestors(self.id).elements().find(|&id| {
+            matches_selector_with_caches(self.doc, id, &selectors, Some(self.id), &mut caches)
+        });
+        Ok(ancestor.map(|id| Tag::new(self.doc, id)))
+    }
 
-        // Iterate ancestors and test each
-        for ancestor_id in self.doc.ancestors(self.id) {
-            let Some(node) = self.doc.get(ancestor_id) else {
-                continue;
-            };
-            if !node.kind.is_element() {
-                continue;
-            }
+    // ==================== Matching ====================
 
-            // Test if ancestor matches selector
-            if matches_selector(self.doc, ancestor_id, &selector_list) {
-                return Ok(Some(Tag::new(self.doc, ancestor_id)));
-            }
-        }
+    /// Tests whether this element matches the CSS selector.
+    ///
+    /// This is true when a document-wide query for the selector would return the element, so
+    /// combinators and counting pseudo-classes look at its ancestors and siblings. The one
+    /// difference: `:scope` stands for this element, not for the root.
+    ///
+    /// Each call counts siblings afresh, so `:nth-child` and the other counting pseudo-classes
+    /// cost time in proportion to the number of siblings. To pick many elements, use
+    /// [`select_compiled`](Self::select_compiled), which does that counting once.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`QueryError::InvalidSelector`](crate::QueryError::InvalidSelector) if the selector
+    /// syntax is invalid.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use scrape_core::Soup;
+    ///
+    /// let soup = Soup::parse("<ul><li class=\"a\">1</li><li>2</li></ul>");
+    /// let first = soup.find("li").unwrap().unwrap();
+    ///
+    /// assert!(first.matches("ul > li.a:first-child").unwrap());
+    /// assert!(!first.matches("li + li").unwrap());
+    /// ```
+    pub fn matches(&self, selector: &str) -> QueryResult<bool> {
+        let selectors = parse_selector(selector)?;
+        Ok(self.name().is_some() && matches_selector(self.doc, self.id, &selectors))
+    }
 
-        Ok(None)
+    /// Tests whether this element matches a pre-compiled selector.
+    ///
+    /// The compiled form of [`matches`](Self::matches): the selector is parsed only once. The
+    /// cost of counting pseudo-classes stays the same per call, so to pick many elements use
+    /// [`select_compiled`](Self::select_compiled).
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use scrape_core::{Soup, query::CompiledSelector};
+    ///
+    /// let selector = CompiledSelector::compile("ul > li.done").unwrap();
+    /// let soup = Soup::parse("<ul><li class=\"done\">1</li><li>2</li></ul>");
+    /// let first = soup.find("li").unwrap().unwrap();
+    ///
+    /// assert!(first.matches_compiled(&selector));
+    /// ```
+    #[must_use]
+    pub fn matches_compiled(&self, selector: &CompiledSelector) -> bool {
+        self.name().is_some() && matches_selector(self.doc, self.id, selector.selector_list())
     }
 
     /// Returns an iterator over following sibling elements.
@@ -505,10 +530,7 @@ impl<'a> Tag<'a> {
     /// ```
     pub fn next_siblings(&self) -> impl Iterator<Item = Tag<'a>> {
         let doc = self.doc;
-        self.doc
-            .next_siblings(self.id)
-            .filter(move |id| doc.get(*id).is_some_and(|n| n.kind.is_element()))
-            .map(move |id| Tag::new(doc, id))
+        doc.next_siblings(self.id).elements().map(move |id| Tag::new(doc, id))
     }
 
     /// Returns an iterator over preceding sibling elements.
@@ -535,10 +557,7 @@ impl<'a> Tag<'a> {
     /// ```
     pub fn prev_siblings(&self) -> impl Iterator<Item = Tag<'a>> {
         let doc = self.doc;
-        self.doc
-            .prev_siblings(self.id)
-            .filter(move |id| doc.get(*id).is_some_and(|n| n.kind.is_element()))
-            .map(move |id| Tag::new(doc, id))
+        doc.prev_siblings(self.id).elements().map(move |id| Tag::new(doc, id))
     }
 
     /// Returns an iterator over all sibling elements (excluding self).
@@ -564,15 +583,15 @@ impl<'a> Tag<'a> {
     /// ```
     pub fn siblings(&self) -> impl Iterator<Item = Tag<'a>> {
         let doc = self.doc;
-        self.doc
-            .siblings(self.id)
-            .filter(move |id| doc.get(*id).is_some_and(|n| n.kind.is_element()))
-            .map(move |id| Tag::new(doc, id))
+        doc.siblings(self.id).elements().map(move |id| Tag::new(doc, id))
     }
 
     // ==================== Scoped Queries ====================
 
     /// Finds the first descendant matching the selector.
+    ///
+    /// `:scope` in the selector stands for this element, so `:scope > li` selects its direct
+    /// children. This holds for every scoped query on `Tag`, compiled selectors included.
     ///
     /// # Errors
     ///
@@ -784,19 +803,10 @@ impl<'a> Tag<'a> {
     /// ```
     pub fn children_by_class(&self, class: &'a str) -> impl Iterator<Item = Tag<'a>> + 'a {
         let doc = self.doc;
-        let id = self.id;
-        doc.children(id).filter_map(move |child_id| {
-            let node = doc.get(child_id)?;
-            let attrs = node.kind.attributes()?;
-            let classes = attrs.get("class")?;
-
-            #[cfg(feature = "simd")]
-            let matches = crate::simd::contains_class(classes, class);
-            #[cfg(not(feature = "simd"))]
-            let matches = classes.split_ascii_whitespace().any(|c| c == class);
-
-            if matches { Some(Tag::new(doc, child_id)) } else { None }
-        })
+        doc.children(self.id)
+            .elements()
+            .map(move |id| Tag::new(doc, id))
+            .filter(move |child| child.has_class(class))
     }
 }
 
@@ -998,9 +1008,9 @@ mod tests {
             Soup::parse("<div id=\"main\" class=\"container\" data-value=\"123\">text</div>");
         let div = soup.find("div").unwrap().unwrap();
         let attrs = div.attrs().unwrap();
-        assert_eq!(attrs.get("id"), Some(&"main".to_string()));
-        assert_eq!(attrs.get("class"), Some(&"container".to_string()));
-        assert_eq!(attrs.get("data-value"), Some(&"123".to_string()));
+        assert_eq!(attrs.get("id"), Some("main"));
+        assert_eq!(attrs.get("class"), Some("container"));
+        assert_eq!(attrs.get("data-value"), Some("123"));
     }
 
     #[test]

@@ -13,12 +13,7 @@ pub trait IntoPyErr {
 
 impl IntoPyErr for QueryError {
     fn into_py_err(self) -> PyErr {
-        match self {
-            Self::InvalidSelector { message, .. } => {
-                PyValueError::new_err(format!("Invalid CSS selector: {message}"))
-            }
-            other => PyValueError::new_err(other.to_string()),
-        }
+        PyValueError::new_err(self.to_string())
     }
 }
 

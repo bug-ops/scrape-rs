@@ -22,4 +22,4 @@
 mod batch;
 
 #[cfg(feature = "parallel")]
-pub use batch::{parse_batch, parse_batch_owned, parse_batch_with_config};
+pub use batch::parse_batch_with_config;

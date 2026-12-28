@@ -1,8 +1,6 @@
 //! DOM node types and identifiers.
 
-use std::collections::HashMap;
-
-use super::tag_id::TagId;
+use super::{attributes::Attributes, tag_id::TagId};
 
 /// A node ID in the DOM tree.
 ///
@@ -26,6 +24,33 @@ impl NodeId {
     }
 }
 
+/// The namespace of an element, which decides how its content is parsed and serialized.
+///
+/// HTML places every element in one of these three: inline `<svg>` and `<math>` switch the
+/// namespace of their subtree.
+///
+/// # Examples
+///
+/// ```
+/// use scrape_core::{Namespace, NodeKind, Soup};
+///
+/// let soup = Soup::parse("<svg><circle></circle></svg>");
+/// let circle = soup.find("circle")?.expect("the input has a circle");
+/// let node = soup.document().get(circle.node_id()).expect("the tag belongs to the document");
+///
+/// assert!(matches!(node.kind(), NodeKind::Element { namespace: Namespace::Svg, .. }));
+/// # Ok::<(), scrape_core::Error>(())
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Namespace {
+    /// An HTML element.
+    Html,
+    /// An element of inline SVG.
+    Svg,
+    /// An element of inline `MathML`.
+    MathMl,
+}
+
 /// Types of nodes in the DOM tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NodeKind {
@@ -35,8 +60,10 @@ pub enum NodeKind {
         tag_id: TagId,
         /// Tag name (lowercase).
         name: String,
-        /// Element attributes.
-        attributes: HashMap<String, String>,
+        /// Namespace the element belongs to.
+        namespace: Namespace,
+        /// Element attributes, in source order.
+        attributes: Attributes,
     },
     /// Text node.
     Text {
@@ -79,7 +106,7 @@ impl NodeKind {
 
     /// Returns the attributes if this is an element node.
     #[must_use]
-    pub fn attributes(&self) -> Option<&HashMap<String, String>> {
+    pub fn attributes(&self) -> Option<&Attributes> {
         match self {
             Self::Element { attributes, .. } => Some(attributes),
             _ => None,
@@ -177,11 +204,15 @@ impl Node {
 
     /// Creates a new element node.
     #[must_use]
-    pub(crate) fn element(name: impl Into<String>, attributes: HashMap<String, String>) -> Self {
+    pub(crate) fn element(
+        namespace: Namespace,
+        name: impl Into<String>,
+        attributes: Attributes,
+    ) -> Self {
         let name = name.into();
         let tag_id = TagId::from_name(&name);
         Self {
-            kind: NodeKind::Element { tag_id, name, attributes },
+            kind: NodeKind::Element { tag_id, name, namespace, attributes },
             parent: None,
             first_child: None,
             last_child: None,
@@ -235,7 +266,8 @@ mod tests {
         let kind = NodeKind::Element {
             tag_id: TagId::Div,
             name: "div".into(),
-            attributes: HashMap::new(),
+            namespace: Namespace::Html,
+            attributes: Attributes::default(),
         };
         assert!(kind.is_element());
         assert!(!kind.is_text());
@@ -264,7 +296,7 @@ mod tests {
 
     #[test]
     fn node_element_constructor() {
-        let node = Node::element("div", HashMap::new());
+        let node = Node::element(Namespace::Html, "div", Attributes::default());
         assert!(node.kind.is_element());
         assert!(node.parent.is_none());
         assert!(node.first_child.is_none());

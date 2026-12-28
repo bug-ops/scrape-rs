@@ -1,5 +1,7 @@
 //! scrape - High-performance HTML extraction CLI.
 
+#![forbid(unsafe_code)]
+
 mod args;
 mod batch;
 mod extract;
@@ -11,15 +13,19 @@ mod repl;
 #[cfg(feature = "url")]
 use std::time::Duration;
 use std::{
-    io::{self, Read, Write},
+    fs,
+    io::{self, BufWriter, IsTerminal, Read, Write},
     process::ExitCode,
 };
 
 use anyhow::Context;
 use args::{Args, ColorMode, OutputFormat};
-use extract::{Capture, Extractor, Matches, Query};
-use is_terminal::IsTerminal;
-use output::{CsvOutput, HtmlOutput, JsonOutput, Output, PipeWriter, TextOutput};
+// Only the integration tests use it; without this a `--lib --bins` test build reports it as
+// unused.
+#[cfg(test)]
+use assert_cmd as _;
+use extract::{Capture, Extractor, Query};
+use output::{CsvOutput, HtmlOutput, JsonOutput, Output, OutputContext, PipeWriter, TextOutput};
 use scrape_core::query::explain;
 use tracing_subscriber::{EnvFilter, filter::LevelFilter};
 
@@ -92,14 +98,15 @@ fn run(args: &Args) -> anyhow::Result<Status> {
         return run_repl(args);
     }
 
-    let mut writer = PipeWriter::new(io::stdout().lock());
+    // Stdout alone is line buffered: one write call for every match.
+    let mut writer = BufWriter::new(PipeWriter::new(io::stdout().lock()));
 
     let status = if args.explain {
         run_explain(args.selector.as_deref(), &mut writer)?
     } else {
         let query = match args.selector {
             Some(ref selector) => Query::single(selector)?,
-            None => Query::named(&args.parse_selects())?,
+            None => Query::named(&args.named)?,
         };
         let extractor = Extractor {
             query,
@@ -120,12 +127,15 @@ fn run(args: &Args) -> anyhow::Result<Status> {
     Ok(status)
 }
 
-#[cfg_attr(not(feature = "url"), expect(unused_variables, reason = "only `--url` needs the args"))]
 fn run_repl(args: &Args) -> anyhow::Result<Status> {
     let repl = repl::Repl::new();
     #[cfg(feature = "url")]
     let repl = repl.with_fetch_config(fetch_config(args));
     let mut repl = repl;
+
+    if let Some(html) = initial_document(args)? {
+        repl.set_document(&html)?;
+    }
 
     // The session ends with its reader, rather than going on to read commands nobody sees.
     match repl.run(io::stdin().lock(), &mut io::stdout()) {
@@ -134,9 +144,22 @@ fn run_repl(args: &Args) -> anyhow::Result<Status> {
     }
 }
 
+/// The document given by `--url` or as a file, for a session to start with.
+fn initial_document(args: &Args) -> anyhow::Result<Option<String>> {
+    #[cfg(feature = "url")]
+    if let Some(ref url) = args.url {
+        return Ok(Some(fetch::fetch_url(url, &fetch_config(args))?));
+    }
+
+    args.files
+        .first()
+        .map(|path| fs::read_to_string(path).with_context(|| path.display().to_string()))
+        .transpose()
+}
+
 fn run_explain(selector: Option<&str>, writer: &mut dyn Write) -> anyhow::Result<Status> {
     let selector = selector.context("--explain requires a selector")?;
-    let explanation = explain(selector).map_err(|e| anyhow::anyhow!("Invalid selector: {e}"))?;
+    let explanation = explain(selector)?;
     writeln!(writer, "{}", explanation.format())?;
     Ok(Status::Matched)
 }
@@ -147,12 +170,10 @@ fn make_output(args: &Args) -> Box<dyn Output> {
         ColorMode::Never => false,
         ColorMode::Auto => io::stdout().is_terminal(),
     };
-    let delimiter = if args.null { b'\0' } else { b'\n' };
-
     match args.output {
-        OutputFormat::Text => Box::new(TextOutput { delimiter, color: use_color }),
+        OutputFormat::Text => Box::new(TextOutput { color: use_color }),
         OutputFormat::Json => Box::new(JsonOutput { pretty: args.pretty }),
-        OutputFormat::Html => Box::new(HtmlOutput { delimiter }),
+        OutputFormat::Html => Box::new(HtmlOutput),
         OutputFormat::Csv => Box::new(CsvOutput),
     }
 }
@@ -186,8 +207,10 @@ fn run_single(
     writer: &mut dyn Write,
 ) -> anyhow::Result<Status> {
     let matches = extractor.extract(&read_input(args)?)?;
-    output.format(writer, &matches, None)?;
-    Ok(Status::of_matches(!matches.is_empty()))
+    let context =
+        OutputContext { filename: None, delimiter: args.delimiter(), first_document: true };
+    output.format(writer, &matches, &context)?;
+    Ok(Status::of_matches(matches.has_value()))
 }
 
 fn run_files(
@@ -198,20 +221,26 @@ fn run_files(
 ) -> anyhow::Result<Status> {
     let mut found = false;
     let mut failed = false;
+    let mut first_document = true;
 
     for file_result in batch::process_files(&args.files, extractor, args.parallel)? {
         match file_result.result {
             Ok(matches) => {
-                found |= !matches.is_empty();
-                // Named results are written even when empty, so every file keeps its columns.
-                if matches!(matches, Matches::Named(_)) || !matches.is_empty() {
-                    let filename = args.show_filename().then_some(file_result.filename.as_str());
-                    output.format(writer, &matches, filename)?;
-                }
+                found |= matches.has_value();
+                // Empty results are formatted too: they are a JSON document and a CSV header.
+                let context = OutputContext {
+                    filename: args.show_filename().then_some(file_result.filename.as_str()),
+                    delimiter: args.delimiter(),
+                    first_document,
+                };
+                output.format(writer, &matches, &context)?;
+                first_document = false;
             }
             Err(e) => {
                 failed = true;
                 if !args.quiet {
+                    // Keeps the diagnostic after the results that precede it.
+                    writer.flush()?;
                     eprintln!("{}: {e}", file_result.filename);
                 }
             }

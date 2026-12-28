@@ -80,7 +80,7 @@ flowchart TD
 **Acceptance criteria**:
 - [x] name/text/innerHTML/outerHTML
 - [x] get/attr/hasAttr/hasClass/classes
-- [ ] `attrs` object contents asserted (T-WASM-014)
+- [x] `attrs` object contents asserted (T-WASM-014)
 **Dependencies**: T-WASM-003
 **Files**: `crates/scrape-wasm/src/tag.rs`
 **Complexity**: low
@@ -111,7 +111,7 @@ flowchart TD
 **Acceptance criteria**:
 - [x] ordered sequential batch, empty batch
 - [x] `version()` tested
-- [ ] failing-index message tested (T-WASM-012)
+- [x] failing-index message tested (T-WASM-012)
 **Dependencies**: T-WASM-003
 **Files**: `crates/scrape-wasm/src/lib.rs`, `tests/web.rs`
 **Complexity**: low
@@ -126,18 +126,20 @@ flowchart TD
 **Complexity**: low
 
 ### T-WASM-011 (gap): Resolve SoupConfig move semantics
+**Status**: resolved by #391.
 **Context**: `Option<SoupConfig>` by value consumes the JS object.
 **Acceptance criteria**:
-- [ ] test reusing one config for two `Soup` constructions
-- [ ] signature changed to a borrow, or the move documented in README and d.ts
+- [x] test reusing one config for two `Soup` constructions
+- [x] signature changed to a borrow, or the move documented in README and d.ts
 **Dependencies**: T-WASM-002
 **Files**: `crates/scrape-wasm/src/soup.rs`, `config.rs`, `tests/web.rs`
 **Complexity**: medium
 
 ### T-WASM-012 (gap): Test `parseBatch` errors
+**Status**: resolved by #390 and #410.
 **Acceptance criteria**:
-- [ ] failing index named in the message
-- [ ] decide on optional `config` parameter (parity with Node, [[../bindings-python/parity-matrix]] G-01)
+- [x] failing index named in the message
+- [x] decide on optional `config` parameter (parity with Node, [[../bindings-python/parity-matrix]] G-01)
 **Dependencies**: T-WASM-009
 **Files**: `crates/scrape-wasm/src/lib.rs`, `tests/acceptance.rs`
 **Complexity**: low
@@ -152,7 +154,7 @@ flowchart TD
 
 ### T-WASM-014 (gap): Assert `attrs` contents and error handling
 **Acceptance criteria**:
-- [ ] test that `attrs` object holds every attribute
+- [x] test that `attrs` object holds every attribute
 - [ ] `Reflect::set` failure handled instead of ignored
 **Dependencies**: T-WASM-006
 **Files**: `crates/scrape-wasm/src/tag.rs`, `tests/web.rs`
@@ -168,7 +170,7 @@ flowchart TD
 ### T-WASM-016 (gap): Test fragment depth error and error text
 **Acceptance criteria**:
 - [ ] `parseFragment` with small `maxDepth` errors
-- [ ] selector error message text asserted; prefix decision aligned with Python/Node (G-05)
+- [x] selector error message text asserted; prefix decision aligned with Python/Node (G-05)
 **Dependencies**: T-WASM-003
 **Files**: `crates/scrape-wasm/tests/acceptance.rs`
 **Complexity**: low

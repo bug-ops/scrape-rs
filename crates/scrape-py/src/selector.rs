@@ -16,7 +16,7 @@ use crate::error::IntoPyErr;
 ///     >>> items = soup.select_compiled(selector)
 ///     >>> len(items)
 ///     2
-#[pyclass(name = "CompiledSelector")]
+#[pyclass(name = "CompiledSelector", frozen)]
 pub struct PyCompiledSelector {
     pub(crate) inner: CompiledSelector,
 }

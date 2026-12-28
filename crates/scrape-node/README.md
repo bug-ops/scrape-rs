@@ -131,7 +131,7 @@ function extractLinks(soup: Soup): string[] {
 
 ## Requirements
 
-- Node.js >= 20
+- Node.js >= 22
 - Platforms: macOS (arm64, x64), Linux (x64 glibc and musl, arm64 glibc), Windows (x64)
 
 ## Performance

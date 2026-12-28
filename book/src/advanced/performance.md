@@ -54,7 +54,7 @@ assert!(!report.hints.is_empty());
 
 ## 5. Bare `#id` and `.class` selectors are indexed
 
-When a document is finished, an index of IDs and classes is built. A query that is **exactly** `#name` or `.name` (nothing else in the selector) is answered from the index without matching the tree. Compound selectors such as `div.name` or `#a .b` go through the general matcher, which is still fast. If one class uniquely identifies your target, `.name` alone is the cheapest form.
+When a document is finished, an index of IDs and classes is built. A document-wide query that is **exactly** `#name` or `.name` (nothing else in the selector), as a string or a compiled selector, is answered from the index without matching the tree. A query on a `Tag` walks its subtree. Compound selectors such as `div.name` or `#a .b` go through the general matcher, which is still fast. If one class uniquely identifies your target, `.name` alone is the cheapest form.
 
 ## 6. Compile selectors you reuse
 

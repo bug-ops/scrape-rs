@@ -14,7 +14,7 @@ We take security vulnerabilities seriously. If you discover a security issue, pl
 ### How to Report
 
 1. **Do NOT** open a public GitHub issue for security vulnerabilities
-2. Email security concerns to the maintainers privately
+2. Report it privately through [GitHub private vulnerability reporting](https://github.com/bug-ops/scrape-rs/security/advisories/new)
 3. Include as much detail as possible:
    - Description of the vulnerability
    - Steps to reproduce
@@ -48,20 +48,34 @@ We use `cargo-deny` to audit dependencies for:
 
 ### Code Security
 
-- No unsafe code in core library (enforced via `#![forbid(unsafe_code)]` where applicable)
+- `scrape-core` and `scrape-cli` contain no unsafe code, enforced by `#![forbid(unsafe_code)]`
+- The binding crates rely on the unsafe code that PyO3, napi-rs and wasm-bindgen generate; their own sources contain none
+- The parser and the selector engine are fuzzed on pull requests and weekly
 - All PRs require passing security audit
 - Dependencies are regularly updated
 
 ### CI/CD Security
 
 - Trusted publishing for releases (no stored credentials)
-- Minimal permissions in GitHub Actions workflows
-- Dependency caching does not include sensitive data
+- Workflows read the repository only, unless a job needs more; in the release workflow only publish and attestation jobs can request an OIDC token, and they build nothing
+- Release artifacts are built without restored caches
+- Dependabot version updates wait seven days (security updates and manual updates do not), and updates of GitHub Actions are merged by a person
+
+### Verifying release downloads
+
+The CLI archives on the GitHub release page carry a build provenance attestation:
+
+```bash
+gh attestation verify scrape-linux-x86_64.tar.gz --repo bug-ops/scrape-rs
+```
+
+The attestation is signed with a classical (not post-quantum) algorithm; see [#428](https://github.com/bug-ops/scrape-rs/issues/428).
 
 ## Scope
 
 This security policy applies to:
 - `scrape-core` (Rust library)
+- `scrape-cli` (the `scrape` command)
 - `scrape-py` (Python bindings)
 - `@fast-scrape/node` (Node.js bindings)
 - `@fast-scrape/wasm` (WebAssembly bindings)

@@ -1,5 +1,6 @@
 //! Streaming element wrapper for `lol_html` Element.
 
+use super::attribute_value;
 use crate::{Error, Result};
 
 /// Content type for element manipulation.
@@ -64,7 +65,9 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
 
     /// Gets the value of an attribute by name.
     ///
-    /// Returns `None` if the attribute does not exist.
+    /// Character references are decoded, so the value equals the one `Soup` reports for the same
+    /// input: escape it before putting it into HTML. Returns `None` if the attribute does not
+    /// exist.
     ///
     /// # Examples
     ///
@@ -75,12 +78,13 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// ```
     #[must_use]
     pub fn get_attribute(&self, name: &str) -> Option<String> {
-        self.inner.get_attribute(name)
+        self.inner.get_attribute(name).map(attribute_value::decode)
     }
 
     /// Returns an iterator over all attributes of this element.
     ///
-    /// Each item is a tuple of (name, value).
+    /// Each item is a tuple of (name, value), with character references in the value decoded:
+    /// escape a value before putting it into HTML.
     ///
     /// # Examples
     ///
@@ -90,12 +94,16 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// }
     /// ```
     pub fn attributes(&self) -> impl Iterator<Item = (String, String)> + '_ {
-        self.inner.attributes().iter().map(|attr| (attr.name(), attr.value()))
+        self.inner
+            .attributes()
+            .iter()
+            .map(|attr| (attr.name(), attribute_value::decode(attr.value())))
     }
 
     /// Sets an attribute on this element.
     ///
-    /// If the attribute already exists, its value is updated.
+    /// If the attribute already exists, its value is updated. `value` is plain text: it is escaped
+    /// in the output, and reading the attribute gives it back unchanged.
     ///
     /// # Errors
     ///
@@ -108,7 +116,7 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// ```
     pub fn set_attribute(&mut self, name: &str, value: &str) -> Result<()> {
         self.inner
-            .set_attribute(name, value)
+            .set_attribute(name, &attribute_value::encode(value))
             .map_err(|e| Error::handler_error(format!("failed to set attribute: {e}")))?;
         Ok(())
     }

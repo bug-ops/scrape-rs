@@ -336,11 +336,15 @@ fn text_handler(
 fn end_tag_handler(handler: super::handlers::EndTagFn) -> ContentHandlers {
     let handler = Arc::new(Mutex::new(handler));
     ContentHandlers::default().element(move |el: &mut Element<'_, '_>| {
+        let element_name = el.tag_name();
         if let Some(end_tag_handlers) = el.end_tag_handlers() {
             let handler = Arc::clone(&handler);
             end_tag_handlers.push(Box::new(move |end_tag| {
                 let name = end_tag.name();
-                (handler.lock().unwrap_or_else(PoisonError::into_inner))(&name)?;
+                // `lol_html` also runs this on the end tag of an ancestor that closes the element.
+                if name == element_name {
+                    (handler.lock().unwrap_or_else(PoisonError::into_inner))(&name)?;
+                }
                 Ok(())
             }));
         }

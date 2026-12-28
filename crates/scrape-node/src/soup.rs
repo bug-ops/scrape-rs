@@ -36,12 +36,11 @@ impl Soup {
     ///
     /// Returns an error if the document fails to parse.
     #[napi(constructor)]
-    pub fn new(html: String, config: Option<SoupConfig>) -> Result<Self> {
-        let core_config = config.map_or_default(|c| c.to_core());
-
-        let soup = CoreSoup::parse_with_config(&html, core_config)
-            .map_err(IntoNapiError::into_napi_error)?;
-        Ok(Self { inner: Arc::new(soup) })
+    pub fn new(
+        html: String,
+        #[napi(ts_arg_type = "SoupConfig | undefined | null")] config: Option<Unknown<'_>>,
+    ) -> Result<Self> {
+        Self::parse(&html, SoupConfig::core_from_arg(config)?)
     }
 
     /// Parse HTML from a file.
@@ -55,9 +54,13 @@ impl Soup {
     ///
     /// Returns an error if the file cannot be read or fails to parse.
     #[napi(factory)]
-    pub fn from_file(path: String, config: Option<SoupConfig>) -> Result<Self> {
+    pub fn from_file(
+        path: String,
+        #[napi(ts_arg_type = "SoupConfig | undefined | null")] config: Option<Unknown<'_>>,
+    ) -> Result<Self> {
+        let core_config = SoupConfig::core_from_arg(config)?;
         let html = std::fs::read_to_string(&path).map_err(IntoNapiError::into_napi_error)?;
-        Self::new(html, config)
+        Self::parse(&html, core_config)
     }
 
     /// Find the first element matching a CSS selector.
@@ -199,9 +202,9 @@ impl Soup {
     pub fn parse_fragment(
         html: String,
         context: Option<String>,
-        config: Option<SoupConfig>,
+        #[napi(ts_arg_type = "SoupConfig | undefined | null")] config: Option<Unknown<'_>>,
     ) -> Result<Self> {
-        let core_config = config.map_or_default(|c| c.to_core());
+        let core_config = SoupConfig::core_from_arg(config)?;
         let ctx = context.as_deref().unwrap_or("body");
 
         let soup = CoreSoup::parse_fragment_with_config(&html, ctx, core_config)
@@ -252,5 +255,13 @@ impl Soup {
     #[napi(js_name = "selectAttr")]
     pub fn select_attr(&self, selector: String, attr: String) -> Result<Vec<Option<String>>> {
         self.inner.select_attr(&selector, &attr).map_err(IntoNapiError::into_napi_error)
+    }
+}
+
+impl Soup {
+    fn parse(html: &str, config: scrape_core::SoupConfig) -> Result<Self> {
+        let soup =
+            CoreSoup::parse_with_config(html, config).map_err(IntoNapiError::into_napi_error)?;
+        Ok(Self { inner: Arc::new(soup) })
     }
 }

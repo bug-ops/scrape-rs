@@ -15,9 +15,8 @@ fn batch_span(documents: usize) -> tracing::span::EnteredSpan {
 
 /// Parses multiple HTML documents in parallel.
 ///
-/// Uses Rayon's work-stealing scheduler for efficient parallel execution.
-/// Each document is parsed independently, making this highly parallelizable.
-/// Results are returned in the same order as the input.
+/// Uses Rayon's work-stealing scheduler. Every input gets its own result, in input order, so a
+/// document that fails to parse is reported as such and does not affect the others.
 ///
 /// # Performance
 ///
@@ -30,44 +29,16 @@ fn batch_span(documents: usize) -> tracing::span::EnteredSpan {
 /// ```rust
 /// # #[cfg(feature = "parallel")]
 /// # fn example() {
-/// use scrape_core::parallel::parse_batch;
-///
-/// let documents = vec![
-///     "<html><body><div>Doc 1</div></body></html>",
-///     "<html><body><div>Doc 2</div></body></html>",
-///     "<html><body><div>Doc 3</div></body></html>",
-/// ];
-///
-/// let soups = parse_batch(&documents);
-/// assert_eq!(soups.len(), 3);
-///
-/// for soup in &soups {
-///     let div = soup.find("div").unwrap().unwrap();
-///     assert!(div.text().starts_with("Doc"));
-/// }
-/// # }
-/// ```
-#[must_use]
-pub fn parse_batch(documents: &[&str]) -> Vec<Soup> {
-    let _span = batch_span(documents.len());
-    documents.par_iter().map(|html| Soup::parse(html)).collect()
-}
-
-/// Parses multiple HTML documents in parallel with custom configuration.
-///
-/// # Examples
-///
-/// ```rust
-/// # #[cfg(feature = "parallel")]
-/// # fn example() {
 /// use scrape_core::{SoupConfig, parallel::parse_batch_with_config};
 ///
-/// let config = SoupConfig::builder().max_depth(100).preserve_whitespace(true).build();
+/// let config = SoupConfig::builder().max_depth(4).build();
+/// let documents = ["<div>Doc 1</div>", "<div><div><div><div>too deep</div></div></div></div>"];
 ///
-/// let documents = vec!["<div>  Whitespace  </div>", "<div>  Preserved  </div>"];
+/// let results = parse_batch_with_config(&documents, &config);
 ///
-/// let soups = parse_batch_with_config(&documents, &config);
-/// assert_eq!(soups.len(), 2);
+/// assert_eq!(results.len(), 2);
+/// assert!(results[0].is_ok());
+/// assert!(results[1].is_err());
 /// # }
 /// ```
 #[must_use]
@@ -76,43 +47,22 @@ pub fn parse_batch_with_config(documents: &[&str], config: &SoupConfig) -> Vec<P
     documents.par_iter().map(|html| Soup::parse_with_config(html, config.clone())).collect()
 }
 
-/// Parses owned HTML strings in parallel.
-///
-/// This function works with owned strings without consuming them, avoiding
-/// unnecessary cloning when you already have a vector of owned strings.
-///
-/// # Examples
-///
-/// ```rust
-/// # #[cfg(feature = "parallel")]
-/// # fn example() {
-/// use scrape_core::parallel::parse_batch_owned;
-///
-/// let documents = vec![
-///     String::from("<div>One</div>"),
-///     String::from("<div>Two</div>"),
-///     String::from("<div>Three</div>"),
-/// ];
-///
-/// let soups = parse_batch_owned(&documents);
-/// assert_eq!(soups.len(), 3);
-/// # }
-/// ```
-#[must_use]
-pub fn parse_batch_owned(documents: &[String]) -> Vec<Soup> {
-    let _span = batch_span(documents.len());
-    documents.par_iter().map(|html| Soup::parse(html)).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse_all(documents: &[&str]) -> Vec<Soup> {
+        parse_batch_with_config(documents, &SoupConfig::default())
+            .into_iter()
+            .map(Result::unwrap)
+            .collect()
+    }
 
     #[test]
     fn test_parse_batch_basic() {
         let docs = vec!["<div>A</div>", "<div>B</div>", "<div>C</div>"];
 
-        let results = parse_batch(&docs);
+        let results = parse_all(&docs);
         assert_eq!(results.len(), 3);
 
         let texts: Vec<_> =
@@ -126,7 +76,7 @@ mod tests {
         let docs: Vec<_> = (0..100).map(|i| format!("<div>{i}</div>")).collect();
         let refs: Vec<_> = docs.iter().map(String::as_str).collect();
 
-        let results = parse_batch(&refs);
+        let results = parse_all(&refs);
         assert_eq!(results.len(), 100);
 
         for (i, soup) in results.iter().enumerate() {
@@ -161,33 +111,16 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_batch_owned() {
-        let docs = vec![
-            String::from("<div>One</div>"),
-            String::from("<div>Two</div>"),
-            String::from("<div>Three</div>"),
-        ];
-
-        let results = parse_batch_owned(&docs);
-        assert_eq!(results.len(), 3);
-
-        let texts: Vec<_> =
-            results.iter().map(|soup| soup.find("div").unwrap().unwrap().text()).collect();
-
-        assert_eq!(texts, vec!["One", "Two", "Three"]);
-    }
-
-    #[test]
     fn test_parse_batch_empty() {
         let docs: Vec<&str> = vec![];
-        let results = parse_batch(&docs);
+        let results = parse_all(&docs);
         assert!(results.is_empty());
     }
 
     #[test]
     fn test_parse_batch_single_document() {
         let docs = vec!["<div>Single</div>"];
-        let results = parse_batch(&docs);
+        let results = parse_all(&docs);
         assert_eq!(results.len(), 1);
 
         let text = results[0].find("div").unwrap().unwrap().text();
@@ -202,7 +135,7 @@ mod tests {
             r#"<html><head><title>Page 3</title></head><body><div id="content">Content 3</div></body></html>"#,
         ];
 
-        let results = parse_batch(&docs);
+        let results = parse_all(&docs);
         assert_eq!(results.len(), 3);
 
         for (i, soup) in results.iter().enumerate() {
@@ -219,7 +152,7 @@ mod tests {
         let docs: Vec<_> = (0..1000).map(|i| format!("<div id='item-{i}'>{i}</div>")).collect();
         let refs: Vec<_> = docs.iter().map(String::as_str).collect();
 
-        let results = parse_batch(&refs);
+        let results = parse_all(&refs);
         assert_eq!(results.len(), 1000);
 
         for (i, soup) in results.iter().enumerate() {
@@ -239,7 +172,7 @@ mod tests {
             "",
         ];
 
-        let results = parse_batch(&docs);
+        let results = parse_all(&docs);
         assert_eq!(results.len(), 5);
 
         assert!(results[0].find("div").unwrap().is_some());
@@ -253,7 +186,7 @@ mod tests {
         let large_doc = format!("<div>{}</div>", "x".repeat(100_000));
         let docs: Vec<_> = (0..100).map(|_| large_doc.as_str()).collect();
 
-        let results = parse_batch(&docs);
+        let results = parse_all(&docs);
         assert_eq!(results.len(), 100);
 
         for soup in &results {
@@ -271,7 +204,7 @@ mod tests {
         let handles: Vec<_> = (0..4)
             .map(|_| {
                 let docs_clone = Arc::clone(&docs);
-                thread::spawn(move || parse_batch(&docs_clone))
+                thread::spawn(move || parse_all(&docs_clone))
             })
             .collect();
 
@@ -290,7 +223,7 @@ mod tests {
             "<div>🌍🌎🌏</div>",
         ];
 
-        let results = parse_batch(&docs);
+        let results = parse_all(&docs);
         assert_eq!(results.len(), 4);
 
         assert_eq!(results[0].find("div").unwrap().unwrap().text(), "Hello 世界");
@@ -308,7 +241,7 @@ mod tests {
 
         let docs = vec![small, medium.as_str(), large.as_str(), tiny];
 
-        let results = parse_batch(&docs);
+        let results = parse_all(&docs);
         assert_eq!(results.len(), 4);
 
         assert_eq!(results[0].find("div").unwrap().unwrap().text(), "Small");

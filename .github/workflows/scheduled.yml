@@ -1,0 +1,61 @@
+name: Scheduled
+
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    name: Fuzz (long)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: nightly
+      - uses: ./.github/actions/setup-mise
+        with:
+          install_args: "cargo:cargo-fuzz"
+      - run: mise run fuzz
+        env:
+          FUZZ_SECONDS: 600
+
+  tool-pins:
+    name: Tool pins
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+      # `mise outdated` compares against what is installed.
+      - name: Install the locked tools
+        run: mise install --locked
+        env:
+          MISE_GITHUB_TOKEN: ${{ github.token }}
+      - name: Report newer releases
+        env:
+          MISE_GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          report=$(mise outdated --bump)
+          if [[ -n "$report" ]]; then
+            echo "::warning title=Tool pins::newer releases are available, see the job summary"
+            printf '~~~\n%s\n~~~\n' "$report" >> "$GITHUB_STEP_SUMMARY"
+          fi

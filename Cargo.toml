@@ -21,7 +21,6 @@ criterion = { version = "0.8", default-features = false }
 csv = "1.4"
 cssparser = "0.38"
 html5ever = "0.40"
-is-terminal = "0.4"
 js-sys = "0.3"
 lol_html = "3.0"
 markup5ever = "0.40"
@@ -71,6 +70,11 @@ missing_const_for_fn = "allow"
 module_name_repetitions = "allow"
 # marking every getter adds noise without catching real mistakes
 must_use_candidate = "allow"
+
+# selectors re-counts every nth-index without its cache in a debug assertion, which makes debug
+# builds quadratic (#342).
+[profile.dev.package.selectors]
+debug-assertions = false
 
 [profile.release]
 lto = true

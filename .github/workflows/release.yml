@@ -12,9 +12,9 @@ env:
   RUST_BACKTRACE: short
   RUSTUP_MAX_RETRIES: 10
 
+# Jobs that need more declare it: only publish jobs get an OIDC token.
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -31,19 +31,27 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Extract version from tag
         id: version
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          TAG="${{ github.ref_name }}"
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::not a release tag: $TAG"
+            exit 1
+          fi
           VERSION="${TAG#v}"
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Releasing version: $VERSION"
 
       - name: Verify version matches Cargo.toml
+        env:
+          TAG_VERSION: ${{ steps.version.outputs.version }}
         run: |
           CARGO_VERSION=$(grep -m 1 '^version = ' Cargo.toml | sed 's/version = "\(.*\)"/\1/')
-          TAG_VERSION="${{ steps.version.outputs.version }}"
           if [ "$CARGO_VERSION" != "$TAG_VERSION" ]; then
             echo "Error: Cargo.toml version ($CARGO_VERSION) does not match tag version ($TAG_VERSION)"
             exit 1
@@ -51,30 +59,23 @@ jobs:
           echo "Version validation successful: $TAG_VERSION"
 
   # ==========================================================================
-  # Publish to crates.io using Trusted Publishing (OIDC)
-  # Setup: https://doc.rust-lang.org/cargo/reference/registry-authentication.html#trusted-publishing
+  # Test and package the crates. No publishing identity: this compiles third-party code.
   # ==========================================================================
-  publish-crates:
-    name: Publish to crates.io
+  verify-crates:
+    name: Verify crates
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
           components: clippy
-
-      - name: Cache Cargo dependencies
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: release
 
       - name: Run tests
         run: |
@@ -86,14 +87,45 @@ jobs:
           cargo clippy -p scrape-core --all-features -- -D warnings
           cargo clippy -p scrape-cli -- -D warnings
 
+      # publish-crates skips this build, so the packaged crates are compiled here.
+      - name: Verify the packages
+        run: cargo package -p scrape-core -p scrape-cli
+
+  # ==========================================================================
+  # Publish to crates.io using Trusted Publishing (OIDC)
+  # Setup: https://doc.rust-lang.org/cargo/reference/registry-authentication.html#trusted-publishing
+  # ==========================================================================
+  publish-crates:
+    name: Publish to crates.io
+    needs: [validate, verify-crates, build-cli, smoke-cli, build-python, build-python-sdist, build-node, pack-npm, build-wasm, collect]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/scrape-core
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+
       - name: Authenticate with crates.io (Trusted Publishing)
         id: crates-io-auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
 
+      # `args`, not the `no-verify` input: that one also drops the dependency ordering.
       - name: Publish to crates.io
         uses: katyo/publish-crates@02cc2f1ad653fb25c7d1ff9eb590a8a50d06186b # v2
         with:
           registry-token: ${{ steps.crates-io-auth.outputs.token }}
+          args: --no-verify
           ignore-unpublished-changes: true
           publish-delay: 10000
 
@@ -136,24 +168,31 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
           targets: ${{ matrix.platform.target }}
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install zig and cargo-zigbuild
+        if: contains(matrix.platform.name, 'linux')
+        uses: ./.github/actions/setup-mise
         with:
-          shared-key: cli-${{ matrix.platform.name }}
+          install_args: aqua:ziglang/zig cargo-zigbuild
 
-      - name: Setup cross-compilation (Linux ARM64)
-        if: matrix.platform.name == 'linux-aarch64'
+      # Linking against an old glibc keeps the binary usable on older distributions.
+      - name: Build CLI (Linux, glibc 2.28)
+        if: contains(matrix.platform.name, 'linux')
+        env:
+          TARGET: ${{ matrix.platform.target }}
         run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu
-          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> $GITHUB_ENV
+          cargo zigbuild -p scrape-cli --release --target "$TARGET.2.28"
+          scripts/check-glibc-floor.sh 2.28 "target/$TARGET/release/scrape"
 
       - name: Build CLI
+        if: ${{ !contains(matrix.platform.name, 'linux') }}
         run: cargo build -p scrape-cli --release --target ${{ matrix.platform.target }}
 
       - name: Create archive (Unix)
@@ -180,6 +219,39 @@ jobs:
           name: cli-${{ matrix.platform.name }}
           path: dist/scrape-*
           retention-days: 7
+
+  # ==========================================================================
+  # Run the Linux archives on an old distribution
+  # ==========================================================================
+  smoke-cli:
+    name: Smoke test CLI (${{ matrix.platform.name }})
+    needs: build-cli
+    runs-on: ${{ matrix.platform.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - name: linux-x86_64
+            os: ubuntu-latest
+
+          - name: linux-aarch64
+            os: ubuntu-24.04-arm
+
+    steps:
+      - name: Download the archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-${{ matrix.platform.name }}
+          path: dist
+
+      - name: Run on Debian 12
+        env:
+          ARCHIVE: dist/scrape-${{ matrix.platform.name }}.tar.gz
+          IMAGE: debian:12-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+        run: |
+          tar -xzf "$ARCHIVE" -C dist
+          docker run --rm -v "$PWD/dist:/dist:ro" "$IMAGE" /dist/scrape --version
 
   # ==========================================================================
   # Build Python wheels for multiple platforms
@@ -225,6 +297,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -284,8 +358,11 @@ jobs:
     name: Build Python sdist
     needs: validate
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Build sdist
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
@@ -301,12 +378,58 @@ jobs:
           retention-days: 7
 
   # ==========================================================================
+  # Check the built files before anything signs or publishes them
+  # ==========================================================================
+  collect:
+    name: Check release files
+    needs: [validate, build-cli, build-python, build-python-sdist]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the CLI archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+          pattern: cli-*
+
+      - name: Download the Python distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+          pattern: wheels-*
+
+      - name: Check the files of each build
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+        run: scripts/check-release-files.sh "$VERSION" artifacts release
+
+      - name: Upload the CLI archives
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-cli
+          path: release/cli/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the Python distributions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-python
+          path: release/python/
+          if-no-files-found: error
+          retention-days: 7
+
+  # ==========================================================================
   # Publish to PyPI using Trusted Publishing (OIDC)
   # Setup: https://docs.pypi.org/trusted-publishers/adding-a-publisher/
   # ==========================================================================
   publish-pypi:
     name: Publish to PyPI
-    needs: [validate, build-python, build-python-sdist]
+    needs: [validate, verify-crates, build-cli, smoke-cli, build-python, build-python-sdist, build-node, pack-npm, build-wasm, collect]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -318,9 +441,8 @@ jobs:
       - name: Download all wheels
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: release-python
           path: dist
-          pattern: wheels-*
-          merge-multiple: true
 
       - name: List wheels
         run: ls -lh dist/
@@ -347,6 +469,7 @@ jobs:
           - name: linux-x64-gnu
             os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
+            glibc: '2.28'
 
           - name: linux-x64-musl
             os: ubuntu-latest
@@ -355,6 +478,7 @@ jobs:
           - name: linux-arm64-gnu
             os: ubuntu-latest
             target: aarch64-unknown-linux-gnu
+            glibc: '2.28'
 
           - name: darwin-x64
             os: macos-latest
@@ -370,30 +494,18 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
           targets: ${{ matrix.platform.target }}
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Install the build tools
+        uses: ./.github/actions/setup-mise
         with:
-          shared-key: node-${{ matrix.platform.name }}
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: '24'
-
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-        with:
-          version: 10.34.10
-
-      - name: Setup cross-compilation (Linux ARM64)
-        if: contains(matrix.platform.name, 'linux-arm64')
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu
-          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> $GITHUB_ENV
+          install_args: node pnpm ${{ matrix.platform.glibc && 'aqua:ziglang/zig cargo-zigbuild' || '' }}
 
       - name: Setup musl (Linux x64 musl)
         if: matrix.platform.name == 'linux-x64-musl'
@@ -406,8 +518,20 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build
+        if: ${{ !matrix.platform.glibc }}
         working-directory: crates/scrape-node
         run: pnpm run build --target ${{ matrix.platform.target }}
+
+      - name: Build (Linux, pinned glibc)
+        if: matrix.platform.glibc
+        working-directory: crates/scrape-node
+        env:
+          TARGET: ${{ matrix.platform.target }}
+          GLIBC: ${{ matrix.platform.glibc }}
+          PLATFORM: ${{ matrix.platform.name }}
+        run: |
+          pnpm run build --target "$TARGET.$GLIBC" --cross-compile
+          ../../scripts/check-glibc-floor.sh "$GLIBC" "scrape-rs.$PLATFORM.node"
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -417,27 +541,24 @@ jobs:
           retention-days: 7
 
   # ==========================================================================
-  # Publish to npm using Trusted Publishing (OIDC)
-  # Setup: https://docs.npmjs.com/generating-provenance-statements
+  # Pack and verify the npm packages. Loading the addon runs built code, so no identity here.
   # ==========================================================================
-  publish-npm:
-    name: Publish to npm
+  pack-npm:
+    name: Pack npm packages
     needs: [validate, build-node]
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment:
-      name: npm
-      url: https://www.npmjs.com/package/@fast-scrape/node
-    permissions:
-      contents: read
-      id-token: write
+    outputs:
+      platforms: ${{ steps.platforms.outputs.list }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
 
       - name: Download all bindings
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -473,13 +594,59 @@ jobs:
         working-directory: crates/scrape-node
         run: scripts/verify-package.sh linux-x64-gnu "$RUNNER_TEMP/tarballs"
 
+      - name: Pack the other platform packages
+        working-directory: crates/scrape-node
+        env:
+          PLATFORMS: ${{ steps.platforms.outputs.list }}
+        run: |
+          for platform in ${PLATFORMS:?no validated platform list}; do
+            if [[ "$platform" != linux-x64-gnu ]]; then
+              npm pack "./npm/$platform" --ignore-scripts --pack-destination "$RUNNER_TEMP/tarballs"
+            fi
+          done
+
+      - name: Upload tarballs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-tarballs
+          path: ${{ runner.temp }}/tarballs/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  # ==========================================================================
+  # Publish to npm using Trusted Publishing (OIDC)
+  # Setup: https://docs.npmjs.com/generating-provenance-statements
+  # ==========================================================================
+  publish-npm:
+    name: Publish to npm
+    needs: [validate, verify-crates, build-cli, smoke-cli, build-python, build-python-sdist, build-node, pack-npm, build-wasm, collect]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@fast-scrape/node
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Download tarballs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-tarballs
+          path: tarballs
+
       # A version that is already on the registry is skipped, so that a failed release can be re-run.
       # Every other failure stops the job before the main package is published.
       - name: Publish packages
-        working-directory: crates/scrape-node
         env:
           VERSION: ${{ needs.validate.outputs.version }}
-          PLATFORMS: ${{ steps.platforms.outputs.list }}
+          PLATFORMS: ${{ needs.pack-npm.outputs.platforms }}
         run: |
           publish_once() {
             local name="$1" package="$2"
@@ -487,52 +654,44 @@ jobs:
               echo "$name@$VERSION is already published"
               return
             fi
-            npm publish "$package" --access public --provenance
+            npm publish "$package" --access public --provenance --ignore-scripts
           }
 
-          publish_once @fast-scrape/node-linux-x64-gnu "$RUNNER_TEMP/tarballs/fast-scrape-node-linux-x64-gnu-$VERSION.tgz"
+          publish_once @fast-scrape/node-linux-x64-gnu "./tarballs/fast-scrape-node-linux-x64-gnu-$VERSION.tgz"
           for platform in ${PLATFORMS:?no validated platform list}; do
             if [[ "$platform" != linux-x64-gnu ]]; then
-              publish_once "@fast-scrape/node-$platform" "./npm/$platform"
+              publish_once "@fast-scrape/node-$platform" "./tarballs/fast-scrape-node-$platform-$VERSION.tgz"
             fi
           done
-          publish_once @fast-scrape/node "$RUNNER_TEMP/tarballs/fast-scrape-node-$VERSION.tgz"
+          publish_once @fast-scrape/node "./tarballs/fast-scrape-node-$VERSION.tgz"
 
   # ==========================================================================
-  # Build and publish WASM
+  # Build the WASM package
   # ==========================================================================
-  publish-wasm:
-    name: Publish WASM to npm
+  build-wasm:
+    name: Build WASM
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment:
-      name: npm
-      url: https://www.npmjs.com/package/@fast-scrape/wasm
-    permissions:
-      contents: read
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
           targets: wasm32-unknown-unknown
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: wasm
-
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
 
       - name: Install wasm-pack
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
-          tool: wasm-pack@0.15.1
+          tool: wasm-pack@0.15.2
 
       - name: Build WASM
         run: wasm-pack build crates/scrape-wasm --target web --release --scope fast-scrape
@@ -551,8 +710,48 @@ jobs:
             echo "Warning: WASM bundle exceeds 500KB target"
           fi
 
+      # Packed here: publishing a directory would run its lifecycle scripts next to the OIDC token.
+      - name: Pack the package
+        run: |
+          mkdir -p "$RUNNER_TEMP/tarballs"
+          npm pack ./crates/scrape-wasm/pkg --ignore-scripts --pack-destination "$RUNNER_TEMP/tarballs"
+
+      - name: Upload tarball
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wasm-tarball
+          path: ${{ runner.temp }}/tarballs/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  # ==========================================================================
+  # Publish WASM to npm using Trusted Publishing (OIDC)
+  # ==========================================================================
+  publish-wasm:
+    name: Publish WASM to npm
+    needs: [validate, verify-crates, build-cli, smoke-cli, build-python, build-python-sdist, build-node, pack-npm, build-wasm, collect]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@fast-scrape/wasm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Download tarball
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: wasm-tarball
+          path: tarballs
+
       - name: Publish to npm
-        working-directory: crates/scrape-wasm/pkg
         env:
           VERSION: ${{ needs.validate.outputs.version }}
         run: |
@@ -562,47 +761,71 @@ jobs:
               echo "$name@$VERSION is already published"
               return
             fi
-            npm publish "$package" --access public --provenance
+            npm publish "$package" --access public --provenance --ignore-scripts
           }
 
-          publish_once @fast-scrape/wasm .
+          publish_once @fast-scrape/wasm "./tarballs/fast-scrape-wasm-$VERSION.tgz"
+
+  # ==========================================================================
+  # Sign the provenance of the CLI archives
+  # ==========================================================================
+  attest-cli:
+    name: Attest CLI archives
+    needs: [validate, verify-crates, build-cli, smoke-cli, build-python, build-python-sdist, build-node, pack-npm, build-wasm, collect]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      attestations: write
+      id-token: write
+    steps:
+      - name: Download CLI binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-cli
+          path: dist
+
+      - name: Attest
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/scrape-*
 
   # ==========================================================================
   # Create GitHub Release
   # ==========================================================================
   github-release:
     name: Create GitHub Release
-    needs: [validate, publish-crates, publish-pypi, publish-npm, publish-wasm, build-cli]
+    needs: [validate, publish-crates, publish-pypi, publish-npm, publish-wasm, attest-cli, build-cli]
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Download Python wheels
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: release-python
           path: release-artifacts/python
-          pattern: wheels-*
-          merge-multiple: true
 
       - name: Download CLI binaries
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          name: release-cli
           path: release-artifacts/cli
-          pattern: cli-*
-          merge-multiple: true
 
       - name: Install git-cliff
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: git-cliff@2.14.2
 
       - name: Generate release notes
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
         run: |
-          VERSION="${{ needs.validate.outputs.version }}"
-
           if git describe --tags --abbrev=0 HEAD^ 2>/dev/null; then
             git cliff --latest --strip header > RELEASE_NOTES.md
           else
@@ -650,7 +873,8 @@ jobs:
           EOF
 
       - name: Create Release
-        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+        # One action call is less to get wrong than the equivalent `gh release` script.
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1 # zizmor: ignore[superfluous-actions]
         with:
           name: Release v${{ needs.validate.outputs.version }}
           body_path: RELEASE_NOTES.md
@@ -667,22 +891,32 @@ jobs:
   # ==========================================================================
   release-success:
     name: Release Success
-    needs: [publish-crates, publish-pypi, publish-npm, publish-wasm, build-cli, github-release]
+    needs:
+      - validate
+      - verify-crates
+      - build-cli
+      - smoke-cli
+      - build-python
+      - build-python-sdist
+      - build-node
+      - pack-npm
+      - build-wasm
+      - collect
+      - publish-crates
+      - publish-pypi
+      - publish-npm
+      - publish-wasm
+      - attest-cli
+      - github-release
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     if: always()
     steps:
       - name: Check all release jobs
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          RESULTS=(
-            "${{ needs.publish-crates.result }}"
-            "${{ needs.publish-pypi.result }}"
-            "${{ needs.publish-npm.result }}"
-            "${{ needs.publish-wasm.result }}"
-            "${{ needs.build-cli.result }}"
-            "${{ needs.github-release.result }}"
-          )
-
-          for result in "${RESULTS[@]}"; do
+          for result in $RESULTS; do
             if [[ "$result" != "success" ]]; then
               echo "Release job failed: $result"
               exit 1

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use pyo3::prelude::*;
-use scrape_core::Soup;
+use scrape_core::{ParseError, Soup};
 
 use crate::{config::PySoupConfig, error::IntoPyErr, selector::PyCompiledSelector, tag::PyTag};
 
@@ -14,7 +14,7 @@ use crate::{config::PySoupConfig, error::IntoPyErr, selector::PyCompiledSelector
 ///     >>> soup = Soup("<div>Hello</div>")
 ///     >>> print(soup.find("div").text)
 ///     Hello
-#[pyclass(name = "Soup")]
+#[pyclass(name = "Soup", frozen)]
 pub struct PySoup {
     pub(crate) inner: Arc<Soup>,
 }
@@ -31,11 +31,10 @@ impl PySoup {
     ///     A new Soup instance.
     #[new]
     #[pyo3(signature = (html, config=None))]
-    fn new(html: &str, config: Option<&PySoupConfig>) -> PyResult<Self> {
+    fn new(py: Python<'_>, html: &str, config: Option<&PySoupConfig>) -> PyResult<Self> {
         let core_config = config.map_or_default(PySoupConfig::to_core);
 
-        let soup = Soup::parse_with_config(html, core_config).map_err(IntoPyErr::into_py_err)?;
-        Ok(Self { inner: Arc::new(soup) })
+        Self::parse_detached(py, || Soup::parse_with_config(html, core_config))
     }
 
     /// Parse HTML from a file.
@@ -51,11 +50,11 @@ impl PySoup {
     ///     ValueError: If the file cannot be read.
     #[staticmethod]
     #[pyo3(signature = (path, config=None))]
-    fn from_file(path: &str, config: Option<&PySoupConfig>) -> PyResult<Self> {
-        let html = std::fs::read_to_string(path).map_err(|e| {
+    fn from_file(py: Python<'_>, path: &str, config: Option<&PySoupConfig>) -> PyResult<Self> {
+        let html = py.detach(|| std::fs::read_to_string(path)).map_err(|e| {
             pyo3::exceptions::PyValueError::new_err(format!("Failed to read file: {e}"))
         })?;
-        Self::new(&html, config)
+        Self::new(py, &html, config)
     }
 
     /// Find the first element matching a CSS selector.
@@ -142,16 +141,15 @@ impl PySoup {
     #[staticmethod]
     #[pyo3(signature = (html, context=None, config=None))]
     fn parse_fragment(
+        py: Python<'_>,
         html: &str,
         context: Option<&str>,
         config: Option<&PySoupConfig>,
     ) -> PyResult<Self> {
         let core_config = config.map_or_default(PySoupConfig::to_core);
+        let context = context.unwrap_or("body");
 
-        let soup = Soup::parse_fragment_with_config(html, context.unwrap_or("body"), core_config)
-            .map_err(IntoPyErr::into_py_err)?;
-
-        Ok(Self { inner: Arc::new(soup) })
+        Self::parse_detached(py, || Soup::parse_fragment_with_config(html, context, core_config))
     }
 
     /// Extract text content from all elements matching a CSS selector.
@@ -229,5 +227,16 @@ impl PySoup {
 
     fn __len__(&self) -> usize {
         self.inner.document().len()
+    }
+}
+
+impl PySoup {
+    /// Runs a parse detached from the interpreter, so that other Python threads keep running.
+    fn parse_detached(
+        py: Python<'_>,
+        parse: impl FnOnce() -> Result<Soup, ParseError> + Send,
+    ) -> PyResult<Self> {
+        let soup = py.detach(parse).map_err(IntoPyErr::into_py_err)?;
+        Ok(Self { inner: Arc::new(soup) })
     }
 }

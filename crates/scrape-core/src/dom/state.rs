@@ -32,7 +32,7 @@ pub trait DocumentState: private::Sealed + Clone + Copy + Default {}
 /// Document is being constructed.
 ///
 /// In this state:
-/// - Structure can be modified (`create_element`, `append_child`, etc.)
+/// - The parser assembles the tree; the mutating methods are crate-private
 /// - Navigation available (`parent`, `children`)
 /// - Query methods (`find`, `find_all`) are NOT available
 #[derive(Debug, Clone, Copy, Default)]

@@ -3,7 +3,7 @@
 #![expect(clippy::needless_pass_by_value, reason = "napi extracts arguments by value")]
 #![expect(clippy::use_self, reason = "napi typegen needs the type name in signatures")]
 
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
@@ -111,9 +111,17 @@ impl Tag {
     }
 
     /// Get all attributes as an object.
-    #[napi(getter)]
-    pub fn attrs(&self) -> HashMap<String, String> {
-        self.doc().get(self.id).and_then(|n| n.kind().attributes()).cloned().unwrap_or_default()
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the JavaScript engine cannot create or fill the object.
+    #[napi(getter, ts_return_type = "Record<string, string>")]
+    pub fn attrs<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
+        let mut object = Object::new(env)?;
+        for (name, value) in self.as_core().attrs().into_iter().flatten() {
+            object.set(name, value)?;
+        }
+        Ok(object)
     }
 
     /// Check if the element has a specific class.
@@ -190,6 +198,31 @@ impl Tag {
             .closest(&selector)
             .map_err(IntoNapiError::into_napi_error)
             .map(|found| found.map(|tag| self.wrap(tag)))
+    }
+
+    /// Check whether this element matches a CSS selector.
+    ///
+    /// The selector is matched against the whole document; `:scope` is this element.
+    ///
+    /// @param selector - CSS selector string
+    /// @returns True if the element matches
+    /// @throws Error if the selector syntax is invalid
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selector is invalid.
+    #[napi]
+    pub fn matches(&self, selector: String) -> Result<bool> {
+        self.as_core().matches(&selector).map_err(IntoNapiError::into_napi_error)
+    }
+
+    /// Check whether this element matches a compiled selector.
+    ///
+    /// @param selector - A compiled CSS selector
+    /// @returns True if the element matches
+    #[napi(js_name = "matchesCompiled")]
+    pub fn matches_compiled(&self, selector: &CompiledSelector) -> bool {
+        self.as_core().matches_compiled(&selector.inner)
     }
 
     /// Get all following sibling elements.
@@ -379,6 +412,19 @@ impl Tag {
     #[napi(js_name = "selectAttr")]
     pub fn select_attr(&self, selector: String, attr: String) -> Result<Vec<Option<String>>> {
         self.as_core().select_attr(&selector, &attr).map_err(IntoNapiError::into_napi_error)
+    }
+
+    // ==================== Identity ====================
+
+    /// Check whether another `Tag` refers to the same element of the same document.
+    ///
+    /// Every lookup returns a new JavaScript object, so `===` cannot answer this.
+    ///
+    /// @param other - The tag to compare with
+    /// @returns True for the same element of the same parsed document
+    #[napi]
+    pub fn equals(&self, other: &Tag) -> bool {
+        Arc::ptr_eq(&self.soup, &other.soup) && self.id == other.id
     }
 }
 

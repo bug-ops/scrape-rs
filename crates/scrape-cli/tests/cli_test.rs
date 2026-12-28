@@ -272,7 +272,8 @@ fn test_explain_invalid_selector() {
         .args(["--explain", "div[[["])
         .assert()
         .code(2)
-        .stderr(predicate::str::contains("Invalid selector"));
+        .stderr(predicate::str::starts_with("Error: invalid selector at line 1, column "))
+        .stderr(predicate::str::contains("invalid selector").count(1));
 }
 
 #[test]
@@ -403,6 +404,22 @@ fn test_very_large_document() {
     });
     let very_large = format!("<html><body>{items}</body></html>");
     scrape().arg("p").write_stdin(very_large).assert().success();
+}
+
+#[test]
+fn test_html_named_comments_end_with_the_record_delimiter() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("a.html"), "<h1>A</h1>").unwrap();
+
+    for (null, end) in [(None, "\n"), (Some("-0"), "\0")] {
+        scrape()
+            .current_dir(dir.path())
+            .args(null)
+            .args(["-H", "-o", "html", "-s", "t=h1", "a.html"])
+            .assert()
+            .success()
+            .stdout(format!("<!-- a.html -->{end}<!-- t -->{end}<h1>A</h1>{end}"));
+    }
 }
 
 /// A readable file next to a missing one, to exercise per-file failures.
