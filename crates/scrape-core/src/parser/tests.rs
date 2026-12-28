@@ -288,3 +288,20 @@ fn test_repeated_body_tags_append_only_missing_attributes_in_order() {
         [("b", "1"), ("a", "2"), ("c", "3"), ("d", "5")]
     );
 }
+
+#[test]
+fn test_id_and_class_from_repeated_tags_are_queryable() {
+    let soup = crate::Soup::parse("<html><body a=1><body id=x class=y><html id=r class=s>");
+
+    for (name, id, class) in [("body", "x", "y"), ("html", "r", "s")] {
+        let tag = soup.find(name).unwrap().expect("the parser builds it");
+
+        assert_eq!((tag.get("id"), tag.get("class")), (Some(id), Some(class)), "{name}");
+        assert!(tag.has_class(class), "{name}");
+        for selector in [format!("#{id}"), format!(".{class}")] {
+            let found = soup.find(&selector).unwrap().map(|found| found.node_id());
+
+            assert_eq!(found, Some(tag.node_id()), "{selector}");
+        }
+    }
+}

@@ -68,7 +68,7 @@ See [[BRD]] sections 7-8 and [[constitution]].
 | soup-api | FR-SOUP-001 .. FR-SOUP-043 | 43 | [[../soup-api/spec]] |
 | streaming | FR-STRM-001 .. FR-STRM-026 | 26 | [[../streaming/spec]] |
 | simd | FR-SIMD-001 .. FR-SIMD-017 | 17 | [[../simd/spec]] |
-| parallel | FR-PAR-001 .. FR-PAR-012 | 12 | [[../parallel/spec]] |
+| parallel | FR-PAR-001 .. FR-PAR-012 | 10 | [[../parallel/spec]] |
 | cli | FR-CLI-001 .. FR-CLI-052 | 52 | [[../cli/spec]] |
 | bindings-python | FR-PY-001 .. FR-PY-030 | 30 | [[../bindings-python/spec]] |
 | bindings-node | FR-NODE-001 .. FR-NODE-024 | 24 | [[../bindings-node/spec]] |
@@ -76,7 +76,7 @@ See [[BRD]] sections 7-8 and [[constitution]].
 | build-ci | FR-CI-001 .. FR-CI-033 | 33 | [[../build-ci/spec]] |
 | release | FR-REL-001 .. FR-REL-025 | 25 | [[../release/spec]] |
 
-Total: 393 functional requirements.
+Total: 391 functional requirements.
 
 ### 3.2 External interfaces
 
@@ -319,8 +319,6 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../parallel/spec#FR-PAR-002|FR-PAR-002]] Order preservation (must)
 - [[../parallel/spec#FR-PAR-003|FR-PAR-003]] Empty and single batches (must)
 - [[../parallel/spec#FR-PAR-004|FR-PAR-004]] Configured batch with per-document results (must)
-- [[../parallel/spec#FR-PAR-005|FR-PAR-005]] Owned-string batch (should)
-- [[../parallel/spec#FR-PAR-006|FR-PAR-006]] Lenient default parsing swallows errors (must)
 - [[../parallel/spec#FR-PAR-007|FR-PAR-007]] Malformed and empty documents do not abort the batch (must)
 - [[../parallel/spec#FR-PAR-008|FR-PAR-008]] Thread safety and concurrent callers (must)
 - [[../parallel/spec#FR-PAR-009|FR-PAR-009]] Large-input handling (should)

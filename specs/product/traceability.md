@@ -9,7 +9,7 @@ related: ["[[SRS]]", "[[../README]]"]
 
 Generated from the `spec.md` of each capability. Columns: requirement, priority, code source, verification evidence, coverage (`covered` = a test is cited, `partial` = cited with noted gaps, `none` = no test found).
 
-Totals: 393 functional requirements; covered 318, partial 2, none 73; 116 non-functional requirements.
+Totals: 391 functional requirements; covered 316, partial 2, none 73; 116 non-functional requirements.
 
 | Capability | FRs | covered | partial | none |
 |---|---|---|---|---|
@@ -19,7 +19,7 @@ Totals: 393 functional requirements; covered 318, partial 2, none 73; 116 non-fu
 | [[../build-ci/spec]] | 33 | 2 | 0 | 31 |
 | [[../cli/spec]] | 52 | 50 | 0 | 2 |
 | [[../dom/spec]] | 33 | 31 | 1 | 1 |
-| [[../parallel/spec]] | 12 | 11 | 0 | 1 |
+| [[../parallel/spec]] | 10 | 9 | 0 | 1 |
 | [[../parser/spec]] | 37 | 32 | 0 | 5 |
 | [[../query/spec]] | 38 | 33 | 0 | 5 |
 | [[../release/spec]] | 25 | 5 | 0 | 20 |
@@ -256,12 +256,10 @@ Totals: 393 functional requirements; covered 318, partial 2, none 73; 116 non-fu
 
 | ID | Title | Pri | Source | Verified by | Cov |
 |---|---|---|---|---|---|
-| [[../parallel/spec#FR-PAR-001\|FR-PAR-001]] | Batch parse with defaults | must | `crates/scrape-core/src/parallel/batch.rs:parse_batch` | `batch.rs::tests::test_parse_batch_basic`, `test_parse_batch_complex_documents`, `test_parse_batch_unicode_content` | covered |
+| [[../parallel/spec#FR-PAR-001\|FR-PAR-001]] | One batch function | must | `crates/scrape-core/src/parallel/batch.rs` | `batch.rs::tests::test_parse_batch_basic`, `test_parse_batch_complex_documents`, `test_parse_batch_unicode_content` | covered |
 | [[../parallel/spec#FR-PAR-002\|FR-PAR-002]] | Order preservation | must | `batch.rs` (indexed `par_iter` + `collect`) | `test_parse_batch_order_preserved` (100 docs), `test_parse_batch_large_batch` (1000 docs), `test_parse_batch_mixed_document_sizes` | covered |
 | [[../parallel/spec#FR-PAR-003\|FR-PAR-003]] | Empty and single batches | must | `batch.rs` | `test_parse_batch_empty`, `test_parse_batch_single_document` | covered |
 | [[../parallel/spec#FR-PAR-004\|FR-PAR-004]] | Configured batch with per-document results | must | `batch.rs:parse_batch_with_config` | `tests/acceptance_271.rs::test_parse_batch_with_config_reports_each_document_in_order`; `batch.rs::tests::test_parse_batch_with_config_preserves_whitespace`; `test_parse_batch_with_config_max_depth` asserts length only | covered |
-| [[../parallel/spec#FR-PAR-005\|FR-PAR-005]] | Owned-string batch | should | `batch.rs:parse_batch_owned` | `test_parse_batch_owned` | covered |
-| [[../parallel/spec#FR-PAR-006\|FR-PAR-006]] | Lenient default parsing swallows errors | must | `batch.rs:parse_batch`, `soup.rs:Soup::parse` | `test_parse_batch_with_malformed_html` (malformed HTML recovers; empty string yields empty soup); depth-exceeded default behavior: none found | covered |
 | [[../parallel/spec#FR-PAR-007\|FR-PAR-007]] | Malformed and empty documents do not abort the batch | must | `batch.rs` | `test_parse_batch_with_malformed_html` (asserts results[0..3]; the empty-string result (index 4) is not asserted) | covered |
 | [[../parallel/spec#FR-PAR-008\|FR-PAR-008]] | Thread safety and concurrent callers | must | `batch.rs` (no shared mutable state; Rayon global pool) | `test_parse_batch_concurrent_calls` (4 threads x 3 docs) | covered |
 | [[../parallel/spec#FR-PAR-009\|FR-PAR-009]] | Large-input handling | should | `batch.rs` | `test_parse_batch_memory_stress` (checks correctness, not memory) | covered |
@@ -327,12 +325,12 @@ Totals: 393 functional requirements; covered 318, partial 2, none 73; 116 non-fu
 | [[../query/spec#FR-QRY-010\|FR-QRY-010]] | Namespaces are ignored | could | `query/selector.rs` (`has_namespace`, `attr_matches`) | none found | none |
 | [[../query/spec#FR-QRY-011\|FR-QRY-011]] | `:empty` ignores whitespace and comments | must | `query/selector.rs` (`is_empty`); `parser/mod.rs::is_html_whitespace` | `selector.rs::test_element_is_empty`; `tests/issue_batch_317.rs::test_non_ascii_space_only_cell_is_kept_and_not_empty` | covered |
 | [[../query/spec#FR-QRY-012\|FR-QRY-012]] | `:root` | should | `query/selector.rs` (`is_root`) | none found | none |
-| [[../query/spec#FR-QRY-013\|FR-QRY-013]] | `find` returns the first match in document order | must | `query/find.rs` (`find`, `find_with_selector`) | `find.rs` tests `test_find_by_tag`, `test_find_returns_none_when_not_found`, `test_find_invalid_selector`, `test_find_returns_first_match`, `test_find_empty_document` | covered |
-| [[../query/spec#FR-QRY-014\|FR-QRY-014]] | `find_all` returns all matches in document order | must | `query/find.rs` (`find_all`, `find_all_with_selector`) | `find.rs` tests `test_find_all_by_tag`, `test_find_all_preserves_order`, `test_find_all_empty_document`, `test_find_all_multiple_selectors`, `test_find_universal_selector` | covered |
-| [[../query/spec#FR-QRY-015\|FR-QRY-015]] | Indexed fast path for plain `#id` and `.class` | must | `query/find.rs` (`IndexedSelector::of`, `is_plain_identifier`, `is_indexed`) | `find.rs::test_is_plain_identifier`, `test_fast_path_id_selector`, `test_fast_path_class_selector_find`, `test_fast_path_class_selector_find_all`, `test_fast_path_unicode_selectors`, `test_fast_path_very_long_selector`, `test_fast_path_on_manually_built_document` | covered |
+| [[../query/spec#FR-QRY-013\|FR-QRY-013]] | `find` returns the first match in document order | must | `query/find.rs` (`find`) | `find.rs` tests `test_find_by_tag`, `test_find_returns_none_when_not_found`, `test_find_invalid_selector`, `test_find_returns_first_match`, `test_find_empty_document` | covered |
+| [[../query/spec#FR-QRY-014\|FR-QRY-014]] | `find_all` returns all matches in document order | must | `query/find.rs` (`find_all`) | `find.rs` tests `test_find_all_by_tag`, `test_find_all_preserves_order`, `test_find_all_empty_document`, `test_find_all_multiple_selectors`, `test_find_universal_selector` | covered |
+| [[../query/spec#FR-QRY-015\|FR-QRY-015]] | Indexed fast path for plain `#id` and `.class` | must | `query/find.rs` (`Lookup::of`, `is_plain_identifier`) | `find.rs::test_is_plain_identifier`, `test_fast_path_id_selector`, `test_fast_path_class_selector_find`, `test_fast_path_class_selector_find_all`, `test_fast_path_unicode_selectors`, `test_fast_path_very_long_selector`, `test_fast_path_on_manually_built_document` | covered |
 | [[../query/spec#FR-QRY-016\|FR-QRY-016]] | Fast path equals the full matcher | must | `query/find.rs`; `dom/index.rs` (`get_by_id`, `get_all_by_id`, `get_by_class`) | `tests/acceptance_274.rs::test_find_all_duplicate_id_returns_all_in_document_order`, `test_find_all_repeated_class_token_returns_element_once`, `test_find_all_template_contents_are_not_matched`, `test_find_all_foster_parented_elements_keep_document_order`; `find.rs::test_fast_path_vs_fallback_consistency` | covered |
 | [[../query/spec#FR-QRY-017\|FR-QRY-017]] | Non-plain identifiers fall back to full parsing | must | `query/find.rs` (`is_plain_identifier`, fallback branch) | `tests/acceptance_274.rs::test_find_invalid_identifier_is_an_error`, `test_find_escaped_identifier_matches_unescaped_value`; `find.rs::test_fast_path_special_chars_in_selector`, `test_complex_selector_fallback` | covered |
-| [[../query/spec#FR-QRY-018\|FR-QRY-018]] | Scoped search covers descendants only | must | `query/find.rs` (`find_within`, `find_all_within`, `find_within_with_selector`, `find_all_within_with_selector`) | `find.rs::test_find_within_scope`, `test_find_all_within_scope`; `tests/shared/test_cases.json` suite `scoped_queries` | covered |
+| [[../query/spec#FR-QRY-018\|FR-QRY-018]] | Scoped search covers descendants only | must | `query/find.rs` (`find_within`, `find_all_within`, `scan_within`) | `find.rs::test_find_within_scope`, `test_find_all_within_scope`; `tests/shared/test_cases.json` suite `scoped_queries` | covered |
 | [[../query/spec#FR-QRY-019\|FR-QRY-019]] | Scoped matching sees the whole document | should | `query/find.rs` (`matches_selector_with_caches(doc, id, ..)` has no scope argument) | none found | none |
 | [[../query/spec#FR-QRY-020\|FR-QRY-020]] | Compiled-selector search | must | `query/find.rs` | `soup.rs::test_soup_find_compiled`, `test_soup_select_compiled`; `tag.rs::test_tag_find_compiled`, `test_tag_select_compiled`; doc-tests in `find.rs` | covered |
 | [[../query/spec#FR-QRY-021\|FR-QRY-021]] | Per-search selector caches | should | `query/find.rs`; `query/selector.rs` (`matches_selector_with_caches`) | `selector.rs::test_matches_selector_with_caches` | covered |

@@ -9,7 +9,7 @@ related: ["[[spec]]", "[[plan]]", "[[../product/SRS]]"]
 
 ## Progress
 
-Implemented and tested: T-PAR-001..004. Gaps: T-PAR-005..009.
+Implemented and tested: T-PAR-001..004. Gaps: T-PAR-005..009. T-PAR-004 and T-PAR-005 are removed by #377.
 
 ```mermaid
 graph LR
@@ -56,7 +56,8 @@ graph LR
 
 ### T-PAR-004: Owned-string variant
 **Context**: `parse_batch_owned`.
-**Spec reference**: [[spec#FR-PAR-005]]
+**Spec reference**: FR-PAR-005 (removed)
+**Status**: removed by #377: `parse_batch_owned` no longer exists.
 **Acceptance criteria**:
 - [x] Returns texts One, Two, Three in order
 **Dependencies**: T-PAR-001
@@ -65,7 +66,8 @@ graph LR
 
 ### T-PAR-005: [gap] Resolve silent error swallowing in lenient variants
 **Context**: `parse_batch`/`parse_batch_owned` map failures to empty soups; inconsistent with the configured variant.
-**Spec reference**: [[spec#FR-PAR-006]]
+**Spec reference**: FR-PAR-006 (removed)
+**Status**: removed by #377: `parse_batch` and `parse_batch_owned` no longer exist, so no variant swallows errors; the criteria below are moot.
 **Acceptance criteria**:
 - [ ] Decision recorded (keep lenient with docs, or return results); breaking change noted in CHANGELOG if changed
 - [ ] Test covering a default-depth overflow document

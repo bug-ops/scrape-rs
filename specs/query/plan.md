@@ -83,7 +83,7 @@ pub fn explain(selector: &str) -> QueryResult<SelectorExplanation>;
 impl Filter { pub fn new() -> Self; pub fn tag/class/id/has_attr/attr(self, ..) -> Self; pub fn matches(&self, &Document, NodeId) -> bool; }
 ```
 
-The `*_with_selector` functions in `find.rs` are `pub` inside a private module and are not re-exported (crate-internal).
+In `find.rs` the string and compiled functions share the private `scan`, `scan_within` and `matching` iterators; `Lookup` chooses between the index and a scan.
 
 ## 5. Testing Strategy
 

@@ -78,7 +78,7 @@ try {
 }
 ```
 
-All languages report the same text. Treat it as a hint for people, not as data. In Rust, `line()`, `column()` (counted in UTF-16 units), and `span()` on `QueryError` give the position.
+All languages report the same text. Treat it as a hint for people, not as data. In Rust, `line()`, `column()` (counted in UTF-16 units), and `span()` on `QueryError` give the position where parsing stopped: the end of the selector, or of the list item that failed, not the character at fault.
 
 When the selector comes from a user or a config file, validate it once at the boundary by compiling it. See [Compiled Selectors](compiled-selectors.md):
 

@@ -53,27 +53,28 @@ fn test_find_all_of_type_pseudo_classes() {
     }
 }
 
-fn fastest_nth_child(siblings: usize) -> Duration {
-    let html = format!("<ul>{}</ul>", "<li>x</li>".repeat(siblings));
-    let soup = Soup::parse(&html);
-
-    (0..3)
-        .map(|_| {
-            let start = Instant::now();
-            assert_eq!(soup.find_all("li:nth-child(odd)").expect("valid").len(), siblings / 2);
-            start.elapsed()
-        })
-        .min()
-        .expect("three runs")
+fn list_of(siblings: usize) -> Soup {
+    Soup::parse(&format!("<ul>{}</ul>", "<li>x</li>".repeat(siblings)))
 }
 
-/// #342: the nth-index cache stays, so four times the siblings costs about four times, not sixteen.
+fn time_nth_child(soup: &Soup, siblings: usize) -> Duration {
+    let start = Instant::now();
+    assert_eq!(soup.find_all("li:nth-child(odd)").expect("valid").len(), siblings / 2);
+    start.elapsed()
+}
+
+/// #342: the nth-index cache stays, so eight times the siblings costs about eight times, not
+/// sixty-four.
 #[test]
 fn test_find_all_nth_child_scales_linearly() {
-    let small = fastest_nth_child(5_000);
-    let large = fastest_nth_child(20_000);
+    let (few, many) = (list_of(5_000), list_of(40_000));
+    let (mut small, mut large) = (Duration::MAX, Duration::MAX);
+    for _ in 0..5 {
+        small = small.min(time_nth_child(&few, 5_000));
+        large = large.min(time_nth_child(&many, 40_000));
+    }
 
-    assert!(large < small * 10 + Duration::from_millis(20), "{small:?} -> {large:?}");
+    assert!(large < small * 24 + Duration::from_millis(20), "{small:?} -> {large:?}");
 }
 
 #[test]

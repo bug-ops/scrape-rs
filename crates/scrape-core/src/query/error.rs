@@ -20,8 +20,9 @@ pub enum QueryError {
     InvalidSelector {
         /// Error message from selector parser.
         message: String,
-        /// Where parsing stopped, if known. `column` counts UTF-16 units, `offset` counts bytes
-        /// of the selector.
+        /// Where parsing stopped, if known. For a parsed selector this is the end of the list item
+        /// that failed (its comma, or the end of the selector), not the offending token.
+        /// `column` counts UTF-16 units, `offset` counts bytes of the selector.
         span: Option<SourceSpan>,
     },
 }

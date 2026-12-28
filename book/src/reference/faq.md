@@ -21,7 +21,7 @@ Empty or whitespace-only input yields an empty document. So does Rust's infallib
 
 ## "invalid selector" for a selector that works in my browser
 
-scrape-rs rejects `:has()`, `:is()`, `:where()`, pseudo-elements, state pseudo-classes, and jQuery extensions. Unquoted attribute values must be valid identifiers (`[data-id=7]` needs quotes). The error message names the line and column where parsing stopped. See [CSS Selector Support](../intermediate/selectors.md#what-is-rejected).
+scrape-rs rejects `:has()`, `:is()`, `:where()`, pseudo-elements, state pseudo-classes, and jQuery extensions. Unquoted attribute values must be valid identifiers (`[data-id=7]` needs quotes). The error message names the line and column where parsing stopped: the end of the selector, or of the list item that failed, not the character at fault. See [CSS Selector Support](../intermediate/selectors.md#what-is-rejected).
 
 ## In WebAssembly, nothing works until I call `init`
 

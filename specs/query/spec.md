@@ -76,7 +76,7 @@ WHEN a caller invokes `CompiledSelector::compile(s)` or `compile_selector(s)` wi
 **Verified by**: `compiled.rs` tests `test_compile_valid_selector`, `test_compile_selector_function`, `test_selector_list_accessor`
 
 ### FR-QRY-002: Report invalid selectors as a typed error
-WHEN the selector string cannot be parsed, THE SYSTEM SHALL return `QueryError::InvalidSelector` with a span: line and column are 1-based, columns in UTF-16 units; `offset` is the byte offset in the selector, and the span covers the character where parsing stopped (empty at the end of the input). `Display` is `invalid selector at line L, column C: <reason>`; the reason is this crate's own wording for the parser error kind, meant for people and not stable.
+WHEN the selector string cannot be parsed, THE SYSTEM SHALL return `QueryError::InvalidSelector` with a span: line and column are 1-based, columns in UTF-16 units; `offset` is the byte offset in the selector. The position is where parsing stopped: the end of the list item that failed (its comma, or the end of the selector), not the offending token, because `cssparser` reports nothing better. The span covers that comma and is empty at the end of the input. `Display` is `invalid selector at line L, column C: <reason>`; the reason is this crate's own wording for the parser error kind, meant for people and not stable.
 **Priority**: must
 **Source**: `crates/scrape-core/src/query/selector.rs` (`parse_selector`); `query/error.rs`
 **Verified by**: `compiled.rs::test_compile_invalid_selector_returns_error`; `tests/phase19_edge_cases.rs` (`test_empty_selector_error`, `test_malformed_bracket_selector`, `test_invalid_pseudo_class`, `test_invalid_combinator_sequence`); `tests/acceptance_274.rs::test_find_invalid_identifier_is_an_error`
@@ -144,13 +144,13 @@ WHEN `:root` is evaluated, THE SYSTEM SHALL match an element named `html` that h
 ### FR-QRY-013: `find` returns the first match in document order
 WHEN `find(doc, selector)` is called, THE SYSTEM SHALL return `Ok(Some(id))` for the earliest matching element (root checked first, then descendants in pre-order), `Ok(None)` if there is none, and `Err` for an invalid selector.
 **Priority**: must
-**Source**: `query/find.rs` (`find`, `find_with_selector`)
+**Source**: `query/find.rs` (`find`, `scan`, `matching`)
 **Verified by**: `find.rs` tests `test_find_by_tag`, `test_find_returns_none_when_not_found`, `test_find_invalid_selector`, `test_find_returns_first_match`, `test_find_empty_document`
 
 ### FR-QRY-014: `find_all` returns all matches in document order
 WHEN `find_all(doc, selector)` is called, THE SYSTEM SHALL return every matching element exactly once in document order, including the root element if it matches, and an empty vector for no match or an empty document.
 **Priority**: must
-**Source**: `query/find.rs` (`find_all`, `find_all_with_selector`)
+**Source**: `query/find.rs` (`find_all`, `scan`, `matching`)
 **Verified by**: `find.rs` tests `test_find_all_by_tag`, `test_find_all_preserves_order`, `test_find_all_empty_document`, `test_find_all_multiple_selectors`, `test_find_universal_selector`
 
 ### FR-QRY-015: Indexed fast path for plain `#id` and `.class`
