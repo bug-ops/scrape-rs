@@ -185,7 +185,7 @@ The release bundle SHALL stay under 500 KB (checked by `scripts/analyze-size.sh`
 The module SHALL not use threads or `parallel`; batch parsing is sequential.
 
 ### NFR-POR-WASM-001: Runtimes
-Browsers (Chrome and Firefox tested in CI; Safari excluded as WebDriver is unreliable), Deno and edge runtimes. Node >= 20 for tooling.
+Browsers (Chrome and Firefox tested in CI; Safari excluded as WebDriver is unreliable), Deno and edge runtimes. Node >= 22 for tooling.
 
 ### NFR-REL-WASM-001: Single-threaded sharing
 `Soup` and `Tag` use `Rc<CoreSoup>` and are not `Send`; they SHALL not cross Web Workers.

@@ -179,6 +179,8 @@ HTTP status of 400 or above, when `--timeout` expires, or when the body exceeds 
 An `https` URL stays on `https`: a redirect to an `http` address is refused, and the fetch fails with exit
 code 2. `--timeout` accepts at most 86400 seconds (24 hours) and rejects larger values.
 
+HTTP and HTTPS proxies from the environment are used; SOCKS proxies are not supported, and a fetch that would need one fails.
+
 </details>
 
 <details>

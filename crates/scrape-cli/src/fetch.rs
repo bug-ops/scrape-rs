@@ -2,7 +2,10 @@
 
 use std::time::Duration;
 
-use ureq::http::{Uri, uri::Scheme};
+use ureq::{
+    Proxy, ProxyProtocol,
+    http::{Uri, uri::Scheme},
+};
 
 /// Limits applied to a fetch.
 #[derive(Debug, Clone)]
@@ -44,6 +47,17 @@ pub enum FetchError {
     /// An `https` address redirected to a plaintext one.
     #[error("refused a redirect from https to a non-https address")]
     InsecureRedirect,
+    /// The configured proxy is a SOCKS proxy, which this build cannot use.
+    #[error(
+        "SOCKS proxies are not supported: unset the proxy variable or add the host to NO_PROXY"
+    )]
+    SocksProxy,
+    /// A redirect of a `NO_PROXY` host, whose next hop might need the SOCKS proxy.
+    #[error(
+        "refused a redirect: redirects of a NO_PROXY host are not followed while a SOCKS proxy is \
+         configured"
+    )]
+    UnproxiedRedirect,
     /// The body is longer than the limit.
     #[error("response body exceeds {max} bytes")]
     TooLarge {
@@ -88,13 +102,38 @@ fn agent_config(scheme: &Scheme, timeout: Duration) -> ureq::config::Config {
         .build()
 }
 
+/// Where a request may go under the proxy the client picked up from the environment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Route {
+    /// No proxy, or one the client can use: it handles every redirect.
+    Client,
+    /// Straight to a `NO_PROXY` host next to a SOCKS proxy, and nowhere else.
+    DirectOnly,
+}
+
+impl Route {
+    /// The client connects directly instead of using a SOCKS proxy, so that case must not reach it
+    /// for a host that is meant to be proxied.
+    fn of(proxy: Option<&Proxy>, uri: &Uri) -> Result<Self, FetchError> {
+        match proxy {
+            None => Ok(Self::Client),
+            Some(p) if matches!(p.protocol(), ProxyProtocol::Http | ProxyProtocol::Https) => {
+                Ok(Self::Client)
+            }
+            Some(p) if p.is_no_proxy(uri) => Ok(Self::DirectOnly),
+            Some(_) => Err(FetchError::SocksProxy),
+        }
+    }
+}
+
 /// Fetches the body of `url` as text.
 ///
 /// # Errors
 ///
 /// Returns a [`FetchError`] if the URL is invalid, the request fails or times out, the status is
-/// 400 or above, an `https` address redirects away from `https`, or the body exceeds
-/// `config.max_size`.
+/// 400 or above, an `https` address redirects away from `https`, the body exceeds
+/// `config.max_size`, or a SOCKS proxy is configured and the host is not excluded by `NO_PROXY`
+/// or answers with a redirect.
 pub fn fetch_url(url: &str, config: &FetchConfig) -> Result<String, FetchError> {
     let uri: Uri = url.parse().map_err(|_| FetchError::InvalidUrl)?;
     let scheme = uri.scheme().filter(|&s| *s == Scheme::HTTP || *s == Scheme::HTTPS);
@@ -106,8 +145,17 @@ pub fn fetch_url(url: &str, config: &FetchConfig) -> Result<String, FetchError> 
     let _span = tracing::debug_span!("fetch_url", host).entered();
     tracing::debug!("fetching");
 
-    let agent: ureq::Agent = agent_config(scheme, config.timeout).into();
-    let mut response = agent.get(uri).header("User-Agent", &config.user_agent).call()?;
+    let agent_config = agent_config(scheme, config.timeout);
+    let route = Route::of(agent_config.proxy(), &uri)?;
+    let agent: ureq::Agent = agent_config.into();
+    let mut request = agent.get(uri).header("User-Agent", &config.user_agent);
+    if route == Route::DirectOnly {
+        request = request.config().max_redirects(0).build();
+    }
+    let mut response = request.call()?;
+    if route == Route::DirectOnly && response.status().is_redirection() {
+        return Err(FetchError::UnproxiedRedirect);
+    }
     let body = response
         .body_mut()
         .with_config()

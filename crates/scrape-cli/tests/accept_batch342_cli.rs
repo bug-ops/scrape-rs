@@ -2,13 +2,12 @@
 
 #![expect(clippy::expect_used, reason = "test helpers fail by panicking")]
 
+use std::{fs, process::Stdio, time::Duration};
+#[cfg(feature = "url")]
 use std::{
-    fs,
     io::{Read, Write},
     net::TcpListener,
-    process::Stdio,
     thread,
-    time::Duration,
 };
 
 use assert_cmd::Command;
@@ -254,6 +253,7 @@ fn test_interactive_loads_the_given_file() {
         .stdout(predicate::str::contains("[1] <h1> T1"));
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_interactive_loads_the_given_url() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
@@ -284,6 +284,7 @@ fn test_interactive_load_failure_exits_2() {
     scrape(&dir).args(["-i", "missing.html"]).write_stdin("h1\n").assert().code(2);
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_interactive_rejects_two_inputs() {
     let dir = page();

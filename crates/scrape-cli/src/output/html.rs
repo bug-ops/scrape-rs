@@ -52,9 +52,16 @@ fn with_value(results: &[Extraction]) -> impl Iterator<Item = (&Extraction, &str
     results.iter().filter_map(|e| Some((e, e.text.as_deref()?)))
 }
 
-/// `--` is broken up so that a name cannot close the comment early.
+/// Runs of hyphens are spaced out: without `--` a name cannot close the comment early.
 fn write_comment(writer: &mut dyn Write, name: &str) -> io::Result<()> {
-    write!(writer, "<!-- {} -->", name.replace("--", "- -"))
+    let mut safe = String::with_capacity(name.len());
+    for c in name.chars() {
+        if c == '-' && safe.ends_with('-') {
+            safe.push(' ');
+        }
+        safe.push(c);
+    }
+    write!(writer, "<!-- {safe} -->")
 }
 
 fn write_fragment(
@@ -99,6 +106,18 @@ mod tests {
     #[test]
     fn test_format_single_with_filename() {
         assert_eq!(single(&texts(&["Hello"]), Some("a--b.html")), "<!-- a- -b.html -->\nHello\n");
+    }
+
+    #[test]
+    fn test_a_name_cannot_close_its_comment() {
+        for name in ["--->", "a----b", "--!>", "x-->y", "-", ">", "->"] {
+            let out = single(&texts(&["v"]), Some(name));
+
+            let comment = out.strip_suffix("\nv\n").unwrap();
+            let inner = comment.strip_prefix("<!-- ").unwrap().strip_suffix(" -->").unwrap();
+            assert!(!inner.contains("--"), "{name}: {comment}");
+            assert_eq!(inner.replace(' ', ""), name);
+        }
     }
 
     #[test]

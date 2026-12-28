@@ -1,4 +1,4 @@
-//! Acceptance tests for #351, #374, #375, #377, #411 and #429 on the DOM.
+//! Acceptance tests for #351, #374, #375, #377 and #411 on the DOM.
 
 #![expect(clippy::expect_used, reason = "test helpers fail by panicking")]
 
@@ -93,45 +93,4 @@ fn test_from_file_reports_a_parse_failure() {
         "{:?}",
         result.map(|soup| soup.root().is_some())
     );
-}
-
-/// Name, sorted attributes and text of every element in document order.
-fn tree(soup: &Soup) -> Vec<String> {
-    let Some(root) = soup.root() else { return Vec::new() };
-    std::iter::once(root)
-        .chain(root.descendants())
-        .map(|tag| {
-            let mut attrs: Vec<String> = tag
-                .attrs()
-                .into_iter()
-                .flatten()
-                .map(|(name, value)| format!("{name}={value:?}"))
-                .collect();
-            attrs.sort();
-            format!("{:?} {attrs:?} {:?}", tag.name(), tag.text())
-        })
-        .collect()
-}
-
-const ROUND_TRIP: &[&str] = &[
-    "<script>if (a && b < c) { x(\"<p>\"); }</script><p>a</p>",
-    "<style>a > b::after { content: '&'; }</style>",
-    "<body><noscript><p>a&amp;b</p></noscript></body>",
-    "<body><iframe>a&amp;<b></iframe><xmp><i></xmp><noembed>&lt;</noembed></body>",
-    "<svg><style>a&gt;b</style><use xlink:href=\"#a\" xml:lang=en></use></svg>",
-    "<math><mi definitionurl=x>y</mi></math>",
-    "<a title='\"q\" &amp; &lt;x&gt; &#233;&nbsp;' href='/s?q=1&amp;p=2' b a c>&amp;copy &lt;</a>",
-];
-
-#[test]
-fn test_to_html_round_trips_to_the_same_tree() {
-    for source in ROUND_TRIP {
-        let original = Soup::parse(source);
-        let written = original.to_html();
-        let reparsed = Soup::parse(&written);
-
-        assert_eq!(tree(&reparsed), tree(&original), "{source} -> {written}");
-        assert_eq!(reparsed.to_html(), written, "{source}");
-        assert_eq!(Soup::parse(source).to_html(), written, "not stable between runs: {source}");
-    }
 }

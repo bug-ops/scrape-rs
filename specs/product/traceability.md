@@ -134,7 +134,7 @@ Totals: 391 functional requirements; covered 316, partial 2, none 73; 116 non-fu
 | [[../build-ci/spec#FR-CI-009\|FR-CI-009]] | Rust tests, all features | must | `ci.yml` job `test-all-features`; tasks `test:rust-all`, `build:cli` | none found | none |
 | [[../build-ci/spec#FR-CI-010\|FR-CI-010]] | Python matrix | must | `ci.yml` job `build-python`; tasks `py:lint`, `py:build`, `py:test`; `.config/mise/config.py3*.toml` (selected through `MISE_ENV`) | none found | none |
 | [[../build-ci/spec#FR-CI-011\|FR-CI-011]] | Free-threaded Python leg | should | `ci.yml` (step "actions/setup-python" with `if: matrix.python-version == '3.15t'`); `.config/mise/config.py315t.toml` | none found | none |
-| [[../build-ci/spec#FR-CI-012\|FR-CI-012]] | Node.js matrix and generated-file drift check | must | `ci.yml` job `build-node`; tasks `node:lint`, `node:build`, `node:test`; `.config/mise/config.node22.toml`, `config.node25.toml` | none found | none |
+| [[../build-ci/spec#FR-CI-012\|FR-CI-012]] | Node.js matrix and generated-file drift check | must | `ci.yml` job `build-node`; tasks `node:lint`, `node:build`, `node:test`; `.config/mise/config.node22.toml`, `config.node26.toml` | none found | none |
 | [[../build-ci/spec#FR-CI-013\|FR-CI-013]] | WASM matrix | must | `ci.yml` job `build-wasm`; tasks `wasm:lint`, `wasm:build`, `wasm:check-dts`, `wasm:test` (`BROWSER` env, default firefox) | none found | none |
 | [[../build-ci/spec#FR-CI-014\|FR-CI-014]] | Coverage upload | should | `ci.yml` job `coverage`; task `coverage`; `.github/codecov.yml` | none found | none |
 | [[../build-ci/spec#FR-CI-015\|FR-CI-015]] | Non-blocking semver check | should | `ci.yml` job `semver`; task `semver` | none found | none |

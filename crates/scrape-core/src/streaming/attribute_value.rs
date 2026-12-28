@@ -33,7 +33,14 @@ pub(super) fn decode(raw: String) -> String {
     if !raw.contains(['&', '\r', '\0']) {
         return raw;
     }
+    // The common case, and `&amp;` with its semicolon needs no context to be read.
+    if !raw.contains(['\r', '\0']) && raw.split('&').skip(1).all(|rest| rest.starts_with("amp;")) {
+        return raw.replace("&amp;", "&");
+    }
+    tokenize(&raw)
+}
 
+fn tokenize(raw: &str) -> String {
     let tokenizer = Tokenizer::new(ValueSink::default(), TokenizerOpts::default());
     let input = BufferQueue::default();
     // The source may have used another quote style, so the value can contain the delimiter.
@@ -62,6 +69,9 @@ mod tests {
         for (raw, decoded) in [
             ("plain", "plain"),
             ("a&amp;b", "a&b"),
+            ("&amp;amp;", "&amp;"),
+            ("&amp;&lt;", "&<"),
+            ("&amp;\r\n", "&\n"),
             ("&lt;x&gt; &#233; &#x41;", "<x> é A"),
             ("&copy 2 &ampx=1 &amp=2", "© 2 &ampx=1 &amp=2"),
             (r#"say "hi" &quot;x&quot;"#, r#"say "hi" "x""#),
@@ -70,6 +80,15 @@ mod tests {
             ("a\0b", "a\u{fffd}b"),
         ] {
             assert_eq!(decode(raw.to_string()), decoded, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn test_decode_without_tokenizer_agrees_with_it() {
+        for raw in
+            ["&amp;", "?a=1&amp;b=2&amp;c=3", "&amp;amp; &amp;lt;", "&amp;&amp;#65;", "\"&amp;\" é"]
+        {
+            assert_eq!(decode(raw.to_string()), tokenize(raw), "{raw:?}");
         }
     }
 

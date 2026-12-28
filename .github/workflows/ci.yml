@@ -72,6 +72,7 @@ jobs:
               - '.github/workflows/**'
               - '.github/actions/**'
               - '.config/mise/**'
+              - 'scripts/**'
 
   # ==========================================================================
   # PARALLEL STAGE 1: Quick checks (run concurrently)
@@ -509,6 +510,7 @@ jobs:
     timeout-minutes: 5
     if: always()
     needs:
+      - changes
       - fmt
       - clippy
       - clippy-all-features
@@ -525,6 +527,11 @@ jobs:
     steps:
       - name: Check required jobs
         run: |
+          # Every other job depends on it, so its failure would show up only as skipped jobs.
+          if [[ "${{ needs.changes.result }}" != "success" ]]; then
+            echo "::error::Change detection did not succeed"
+            exit 1
+          fi
           results=(
             "${{ needs.fmt.result }}"
             "${{ needs.clippy.result }}"

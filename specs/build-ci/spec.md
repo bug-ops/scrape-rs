@@ -70,7 +70,7 @@ WHEN a workflow run starts on `push` to `main`/`develop` or on any `pull_request
 **Verified by**: none found (exercised by every CI run)
 
 ### FR-CI-002: Path filter definitions
-WHEN files change THE CI SHALL set `core` for `crates/scrape-core/**`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/**`, `clippy.toml`, `rustfmt.toml`, `deny.toml`; `rust` for `core` plus `crates/scrape-cli/**`, `tests/**`, `benches/**`, `fuzz/**`; `python`/`node`/`wasm` for their crate directories; `ci` for `.github/workflows/**`, `.github/actions/**`, `.config/mise/**`.
+WHEN files change THE CI SHALL set `core` for `crates/scrape-core/**`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/**`, `clippy.toml`, `rustfmt.toml`, `deny.toml`; `rust` for `core` plus `crates/scrape-cli/**`, `tests/**`, `benches/**`, `fuzz/**`; `python`/`node`/`wasm` for their crate directories and `tests/shared/**`; `ci` for `.github/workflows/**`, `.github/actions/**`, `.config/mise/**`, `scripts/**`.
 **Priority**: must
 **Source**: `.github/workflows/ci.yml` (filters, YAML anchor `&core`)
 **Verified by**: none found; CHANGELOG #333 and #336 record fixes to these filters
@@ -154,7 +154,7 @@ WHEN a `pull_request` event occurs THE CI SHALL run `cargo semver-checks -p scra
 **Verified by**: none found
 
 ### FR-CI-016: Aggregate gate
-WHEN CI finishes (`if: always()`) THE CI SHALL fail `CI Gate` if any of `fmt, clippy, clippy-all-features, security, workflows, msrv, test, test-all-features, build-python, build-node, build-wasm, coverage, fuzz` is `failure` or `cancelled`, and SHALL treat `skipped` as passing.
+WHEN CI finishes (`if: always()`) THE CI SHALL fail `CI Gate` if `changes` did not succeed or if any of `fmt, clippy, clippy-all-features, security, workflows, msrv, test, test-all-features, build-python, build-node, build-wasm, coverage, fuzz` is `failure` or `cancelled`, and SHALL treat `skipped` as passing.
 **Priority**: must
 **Source**: `ci.yml` job `ci-gate`
 **Verified by**: none found

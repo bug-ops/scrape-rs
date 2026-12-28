@@ -9,12 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
-- `NodeKind::attributes` and `Tag::attrs` return the ordered `Attributes` type, `NodeKind::Element` has a `namespace` field and `create_element` takes `Attributes` (PR)
+- `NodeKind::attributes` and `Tag::attrs` return the ordered `Attributes` type and `NodeKind::Element` has a `namespace` field (PR)
 - `Building` document mutators are private, `parse_batch` and `parse_batch_owned` are removed (use `parse_batch_with_config`), and `Soup::from_file` fails on a parse error (PR)
 - Namespaced attributes are keyed by prefix (`xlink:href`), raw text such as `script` is no longer escaped, and `title` ignores SVG titles (PR)
 - CLI `-o json` prints `{file, results}` when a file name is shown and one document per input, `-o csv` adds a `file` column, and named output follows `--select` order (PR)
 - CLI rejects duplicate `--select` names, `-H` with `--no-filename` and `-i` with extraction options; `-a` skips elements without the attribute (PR)
-- Streaming `get_attribute` and `attributes` return decoded values; escape them before inserting as HTML (PR)
+- Streaming `get_attribute` and `attributes` return decoded values (escape them before inserting as HTML), and `set_attribute` takes unescaped text (PR)
 - Python and Node.js selector errors no longer start with `Invalid CSS selector: ` (PR)
 - WASM and Node.js throw on arguments and config values of the wrong type or range; WASM Rust signatures take `JsValue` (PR)
 - Node.js engines require 22 or later (PR)
@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI prints a JSON document for inputs without matches and `-i` loads the given input (PR)
 - Python `Tag` is always truthy, and WASM no longer traps on non-string arguments or moves a config on use (PR)
 - `cargo test --lib --bins` no longer fails on an unused `assert_cmd` dependency (PR)
+- `scrape --url` and `:url` fail with an error when a SOCKS proxy is configured instead of connecting directly, and do not follow redirects for `NO_PROXY` hosts in that case (PR)
+- `-o html` comments can no longer be closed early by a file or selector name (PR)
+- The CI gate fails when the change-detection job fails (PR)
 
 ### Security
 

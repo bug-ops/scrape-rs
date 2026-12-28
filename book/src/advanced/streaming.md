@@ -171,6 +171,8 @@ Handler selectors use `lol_html`'s matcher, a **smaller** language than the one 
 - some pseudo-classes, for example `:empty` and `:last-child`
 - pseudo-elements and empty selectors
 
+Selectors compare an attribute value as it is written in the source, while `get_attribute` returns it decoded ([#438](https://github.com/bug-ops/scrape-rs/issues/438)). For `<a href="?a=1&amp;b=2">`, the selector `a[href="?a=1&amp;b=2"]` matches and `a[href="?a=1&b=2"]` does not. The same applies to `.class` and `#id`.
+
 Registration returns the error, so an unsupported selector shows up at start-up:
 
 ```rust

@@ -245,7 +245,7 @@ WHEN `-p` is set with JSON output THE SYSTEM SHALL pretty-print the document; th
 **Verified by**: `output/json.rs` `test_format_single_pretty`; `cli_test.rs` `test_pretty_json`
 
 ### FR-CLI-028: HTML output
-WHEN the format is `html` THE SYSTEM SHALL print the outer HTML of each match followed by the delimiter. With a filename, each match is preceded by `<!-- file -->` and, for named selectors, each group by `<!-- name -->`, each comment ending with the delimiter; `--` inside names is rewritten to `- -` so a comment cannot be closed early.
+WHEN the format is `html` THE SYSTEM SHALL print the outer HTML of each match followed by the delimiter. With a filename, each match is preceded by `<!-- file -->` and, for named selectors, each group by `<!-- name -->`, each comment ending with the delimiter; every run of hyphens inside names is spaced out, so that no `--` remains and a comment cannot be closed early.
 **Priority**: must
 **Source**: `output/html.rs` `HtmlOutput`
 **Verified by**: `output/html.rs` `test_format_single_with_html`, `test_format_single_with_filename`, `test_format_named_keeps_the_group_order`; `cli_test.rs` `test_html_named_comments_end_with_the_record_delimiter`; `acceptance_272.rs` `test_html_output_stdin_prints_outer_html`, `test_html_output_files_prints_outer_html`
@@ -338,6 +338,12 @@ THE SYSTEM SHALL NOT include the URL, userinfo, path, query or `Location` header
 **Source**: `fetch.rs` `FetchError`, `describe`; `fetch_url` (`debug_span!("fetch_url", host)`)
 **Verified by**: `fetch.rs` `test_unlisted_errors_hide_their_message`, `test_listed_transport_errors_are_spelled_out`, `test_tls_errors_are_spelled_out`; `acceptance_272.rs` `test_url_debug_log_names_host_but_not_path_or_query`, `test_url_malformed_redirect_does_not_leak_location_into_stderr`
 
+### FR-CLI-053: SOCKS proxies are refused
+The proxy is the one `ureq` picks up: the first of `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY` (each also in lowercase) that parses. WHEN it is a SOCKS proxy and `NO_PROXY` does not exclude the host of the URL, THE SYSTEM SHALL fail before connecting with `SOCKS proxies are not supported: ...` and exit 2, without echoing the proxy value. WHEN the host is excluded THE SYSTEM SHALL fetch it directly and SHALL refuse a redirect (`refused a redirect: ...`, exit 2), because the next hop may not be excluded. The same applies to `:url` in the REPL.
+**Priority**: must
+**Source**: `fetch.rs` `Route`, `FetchError::SocksProxy`, `FetchError::UnproxiedRedirect`
+**Verified by**: `acceptance_272.rs` `test_url_with_a_socks_proxy_in_any_variable_is_refused`, `test_url_with_any_socks_scheme_is_refused`, `test_url_uses_the_proxy_variable_checked_first`, `test_url_of_a_no_proxy_host_is_fetched_despite_a_socks_proxy`, `test_url_of_a_no_proxy_host_does_not_redirect_past_a_socks_proxy`, `test_repl_url_reports_a_socks_proxy`
+
 ### Interactive REPL
 
 ### FR-CLI-043: Session loop
@@ -420,7 +426,7 @@ An `https` request SHALL NOT follow redirects to plaintext (FR-CLI-041).
 Response size is capped at 10 MiB and wall time at `--timeout` (max 86400 s). Redirect count is the `ureq` default (not set in code).
 
 ### NFR-SEC-CLI-004: Comment injection in HTML output
-Filenames and selector names written into `<!-- -->` comments SHALL have `--` neutralized (CHANGELOG 0.1.x "HTML comment escaping"). Verified by `output/html.rs` `test_format_single_with_filename`.
+Filenames and selector names written into `<!-- -->` comments SHALL contain no `--` (CHANGELOG 0.1.x "HTML comment escaping"). Verified by `output/html.rs` `test_a_name_cannot_close_its_comment`.
 
 ### NFR-SEC-CLI-005: PQC status of TLS
 TLS comes from `ureq` with `rustls`. Whether the provider is `aws-lc-rs` with hybrid ML-KEM key exchange is determined by the workspace `ureq`/`rustls` feature set, not asserted in this crate (see Open Questions).
@@ -462,7 +468,7 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 | `Output` (trait) | `output/mod.rs` | `format_single`, `format_named`, default `format` dispatching on `Matches` |
 | `TextOutput`, `JsonOutput`, `HtmlOutput`, `CsvOutput` | `output/*.rs` | Formatters; `PipeWriter<W>` wraps stdout |
 | `FetchConfig` | `fetch.rs` | `timeout` (30 s), `user_agent`, `max_size` (10 MiB) |
-| `FetchError` | `fetch.rs` | `Status(u16)`, `Timeout`, `InvalidUrl`, `InsecureRedirect`, `TooLarge{max}`, `Transport(ureq::Error)` |
+| `FetchError` | `fetch.rs` | `Status(u16)`, `Timeout`, `InvalidUrl`, `InsecureRedirect`, `SocksProxy`, `UnproxiedRedirect`, `TooLarge{max}`, `Transport(ureq::Error)` |
 | `Repl` | `repl.rs` | `soup: Option<Soup>`, `history: Vec<String>`, `fetch: FetchConfig` (feature `url`) |
 | `Flow` | `repl.rs` | `Continue`, `Quit` |
 
@@ -489,6 +495,7 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 | Body over 10 MiB | `response body exceeds ...` | 2 | `test_url_body_over_limit_exits_2` |
 | Slow server | `request timed out` | 2 | `test_url_timeout_flag_bounds_a_slow_server` |
 | https redirects to http | refused | 2 | `test_https_fetch_refuses_a_plaintext_hop` |
+| SOCKS proxy configured, host not in `NO_PROXY` | `SOCKS proxies are not supported` | 2 | `test_url_with_a_socks_proxy_in_any_variable_is_refused` |
 | Non-UTF-8 REPL stdin | I/O error `stream did not contain valid UTF-8` | 2 | `test_repl_input_that_is_not_utf8_exits_2` |
 | REPL command before load | `No HTML loaded. Use :load or :url first.` | 0 | `test_run_reads_until_quit` |
 | REPL load over depth | error printed, old document kept | 0 | `test_load_over_max_depth_keeps_the_previous_document` |
@@ -557,7 +564,7 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 > "10-50x faster" and "50-70% memory reduction" in the CLI README have no benchmark in this crate. Severity: low (docs).
 
 > [!question] OQ-CLI-014 Redirect limit and proxy behaviour are implicit
-> `fetch.rs` leaves redirect count and environment proxy detection to `ureq` defaults; not documented or tested (tests strip proxy variables). Related: PQC provider of `rustls` (NFR-SEC-CLI-005) per project policy should be confirmed in the workspace dependency tree.
+> `fetch.rs` leaves redirect count and environment proxy detection to `ureq` defaults; the redirect count is not documented or tested (SOCKS handling is FR-CLI-053). Related: PQC provider of `rustls` (NFR-SEC-CLI-005) per project policy should be confirmed in the workspace dependency tree.
 
 > [!question] OQ-CLI-015 `-j 0`
 > `-j 0` is passed to rayon (`num_threads(0)` selects the default); not validated or tested.

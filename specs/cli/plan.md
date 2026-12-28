@@ -43,7 +43,7 @@ The crate is a thin shell over `scrape-core` (feature `full`); it never depends 
 | `Output` trait via `&mut dyn Write` | formatters separate single vs named | one dispatch (`format`) from `Matches` shape | `output/mod.rs` |
 | `PipeWriter` | swallows `BrokenPipe` and drops later writes | `... | head` is not an error | `output/pipe.rs` |
 | Batch via rayon | `par_iter` map to `FileResult`, optional scoped pool | speed, ordered results | `batch.rs` |
-| Fetch hardening | global timeout, 10 MiB cap, https-only redirects, error texts never include URL | prevent token leaks and downgrade | `fetch.rs` |
+| Fetch hardening | global timeout, 10 MiB cap, https-only redirects, SOCKS proxy refused, error texts never include URL | prevent token leaks, downgrade and a connection that skips the configured proxy | `fetch.rs` |
 | Logging via tracing without `log` bridge | `set_global_default`, no `init()` | `ureq` log records can carry the URL | `main.rs` `init_tracing` |
 | REPL generic over `BufRead`/`Write` | `Repl::run(input, out)` | testable in-process | `repl.rs` |
 | Explicit-stack `:tree` | iterative pre-order with cap | deep documents cannot overflow the stack | `repl.rs` `cmd_tree` |
@@ -139,6 +139,6 @@ Gaps: `--select` without `=` (exit 4), `-c always`, `-0` with named text, HTML c
 | `batch::process_files(files, extractor, threads)` | extractor shared across threads (`Sync`) | one `FileResult` per input in input order; per-file errors captured, not propagated; `Err` only when the pool cannot be built | `threads = Some(0)` (rayon default) |
 | `Output::format*` | writer open | writes complete records for the given matches; no trailing newline guarantees for HTML named groups beyond delimiter | colour never applied outside text; `-0` applies to text and HTML records and to HTML comments |
 | `PipeWriter::write/flush` | inner writer | after the first `BrokenPipe` all writes return `Ok(len)` and are discarded; other errors pass through | partial writes before the break |
-| `fetch_url(url, &FetchConfig)` | none | `Ok(body)` for 2xx/3xx final response within limits, body at most `max_size` bytes, lossy UTF-8; otherwise `FetchError` variant whose `Display` excludes the URL | redirect count and proxy use are `ureq` defaults; behaviour for `timeout = 0` |
+| `fetch_url(url, &FetchConfig)` | none | `Ok(body)` for 2xx/3xx final response within limits, body at most `max_size` bytes, lossy UTF-8; otherwise `FetchError` variant whose `Display` excludes the URL | redirect count and HTTP(S) proxy use are `ureq` defaults (SOCKS: [[spec]] FR-CLI-053); behaviour for `timeout = 0` |
 | `Repl::new/with_fetch_config/load/run` | `run` gets a `BufRead` and `Write` | `run` returns after `:quit` or input end, flushing output; `load` keeps the old document on parse error and always returns `Ok` unless writing fails | invalid UTF-8 input is an `io::Error` returned to the caller |
 | `main` | none | exit code per [[spec]] FR-CLI-032 | exit codes of signals (SIGPIPE disposition left to Rust runtime default) |
