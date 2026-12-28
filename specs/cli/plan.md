@@ -39,10 +39,11 @@ The crate is a thin shell over `scrape-core` (feature `full`); it never depends 
 | `Status` enum for exit codes | `Matched`/`NoMatch`/`Failed` mapped to 0/1/2 | partial failure must dominate (#333) | `main.rs` |
 | Validation exit code 4 | `parse_and_validate` returns `Err(String)` | distinguish argument errors from runtime errors | `args.rs`, `main.rs` |
 | Positional selector re-interpreted | with `--select`, first positional becomes a file | clap cannot know the role of the first positional | `args.rs` |
+| `OutputContext` passed to every formatter | one place for file name, delimiter and header state (#380) | `output/mod.rs` |
 | `Output` trait via `&mut dyn Write` | formatters separate single vs named | one dispatch (`format`) from `Matches` shape | `output/mod.rs` |
 | `PipeWriter` | swallows `BrokenPipe` and drops later writes | `... | head` is not an error | `output/pipe.rs` |
 | Batch via rayon | `par_iter` map to `FileResult`, optional scoped pool | speed, ordered results | `batch.rs` |
-| Fetch hardening | global timeout, 10 MiB cap, https-only redirects, error texts never include URL | prevent token leaks and downgrade | `fetch.rs` |
+| Fetch hardening | global timeout, 10 MiB cap, https-only redirects, SOCKS proxy refused, error texts never include URL | prevent token leaks, downgrade and a connection that skips the configured proxy | `fetch.rs` |
 | Logging via tracing without `log` bridge | `set_global_default`, no `init()` | `ureq` log records can carry the URL | `main.rs` `init_tracing` |
 | REPL generic over `BufRead`/`Write` | `Repl::run(input, out)` | testable in-process | `repl.rs` |
 | Explicit-stack `:tree` | iterative pre-order with cap | deep documents cannot overflow the stack | `repl.rs` `cmd_tree` |
@@ -91,7 +92,7 @@ Gaps: `--select` without `=` (exit 4), `-c always`, `-0` with named text, HTML c
 
 - Parallelism only across files (rayon); one document is parsed single-threaded.
 - Outer HTML and attribute maps are materialized only for JSON/HTML.
-- Output goes through `PipeWriter` over a locked stdout (`io::stdout().lock()`), unbuffered beyond std line buffering; large outputs issue many small writes (not measured).
+- Output goes through a `BufWriter` around `PipeWriter` over a locked stdout, so large outputs are block buffered (#425).
 - Memory: whole file or body read into a `String`; no streaming path.
 
 ## Security
@@ -119,7 +120,6 @@ Gaps: `--select` without `=` (exit 4), `-c always`, `-0` with named text, HTML c
 
 | Risk | Impact | Mitigation / status |
 |------|--------|---------------------|
-| Output inconsistencies (OQ-CLI-001..003) break scripts | medium | specify and test, or fix |
 | Exit code 2 vs 4 inconsistency for `--url` conflicts | low | align or document |
 | Docs claim non-existent flags/perf | low | tech-writer pass |
 | Fetch behaviour depends on `ureq` defaults (redirects, proxy) | low-medium | pin in `FetchConfig` or document |
@@ -130,15 +130,15 @@ Gaps: `--select` without `=` (exit 4), `-c always`, `-0` with named text, HTML c
 
 | Item | Preconditions | Postconditions | Undefined / unspecified |
 |------|---------------|----------------|-------------------------|
-| `Args::parse_and_validate() -> Result<Args, String>` | process arguments available | on `Ok`, either `interactive`/`explain`, or a selector or `selects` present; every `selects` entry contains `=`; CSV implies non-empty `selects`; `url` and `files` not both set; with `selects`, `selector` is `None` | clap exits the process itself on usage errors; validation is skipped in `-i`/`--explain` |
-| `Args::parse_selects` | entries contain `=` (validated, except in `-i`/`--explain`) | `(name, selector)` split at first `=`; entries without `=` are dropped silently | duplicate names |
+| `Args::parse_and_validate() -> Result<Args, String>` | process arguments available | on `Ok`, either `interactive`/`explain`, or a selector or `selects` present; `named` holds every `selects` entry with unique names; CSV implies non-empty `selects`; `url` and `files` not both set; with `selects`, `selector` is `None` | clap exits the process itself on usage errors; validation is skipped in `-i`/`--explain` |
+| `args::parse_named` | none | `NamedSelector`s split at the first `=`, in command-line order; a missing `=` or a repeated name is an error | empty name |
 | `Args::show_filename` | none | see FR-CLI-009 | none |
 | `Query::single/named` | selector strings | compiled selectors or error naming selector (and name) | empty name |
 | `Extractor::extract(html)` | `html` is `&str` | `Matches` shape equals query shape; order is document order; `first_only` yields at most 1 per selector | exceeding parser limits returns `ParseError`; no partial result |
-| `Matches::is_empty` | none | true iff no `Extraction` anywhere | none |
+| `Matches::has_value` | none | true iff some `Extraction` has a `text` | none |
 | `batch::process_files(files, extractor, threads)` | extractor shared across threads (`Sync`) | one `FileResult` per input in input order; per-file errors captured, not propagated; `Err` only when the pool cannot be built | `threads = Some(0)` (rayon default) |
-| `Output::format*` | writer open | writes complete records for the given matches; no trailing newline guarantees for HTML named groups beyond delimiter | colour never applied outside text; `-0` only honoured by text single and HTML |
+| `Output::format*` | writer open | writes complete records for the given matches; no trailing newline guarantees for HTML named groups beyond delimiter | colour never applied outside text; `-0` applies to text and HTML records and to HTML comments |
 | `PipeWriter::write/flush` | inner writer | after the first `BrokenPipe` all writes return `Ok(len)` and are discarded; other errors pass through | partial writes before the break |
-| `fetch_url(url, &FetchConfig)` | none | `Ok(body)` for 2xx/3xx final response within limits, body at most `max_size` bytes, lossy UTF-8; otherwise `FetchError` variant whose `Display` excludes the URL | redirect count and proxy use are `ureq` defaults; behaviour for `timeout = 0` |
+| `fetch_url(url, &FetchConfig)` | none | `Ok(body)` for 2xx/3xx final response within limits, body at most `max_size` bytes, lossy UTF-8; otherwise `FetchError` variant whose `Display` excludes the URL | redirect count and HTTP(S) proxy use are `ureq` defaults (SOCKS: [[spec]] FR-CLI-053); behaviour for `timeout = 0` |
 | `Repl::new/with_fetch_config/load/run` | `run` gets a `BufRead` and `Write` | `run` returns after `:quit` or input end, flushing output; `load` keeps the old document on parse error and always returns `Ok` unless writing fails | invalid UTF-8 input is an `io::Error` returned to the caller |
 | `main` | none | exit code per [[spec]] FR-CLI-032 | exit codes of signals (SIGPIPE disposition left to Rust runtime default) |

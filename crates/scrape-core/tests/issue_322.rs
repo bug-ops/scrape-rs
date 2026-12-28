@@ -2,6 +2,8 @@
 
 #![expect(clippy::unwrap_used, reason = "a test aborts on a broken fixture")]
 
+use std::time::{Duration, Instant};
+
 use scrape_core::{Soup, SoupConfig};
 
 fn parse(html: &str, preserve_whitespace: bool) -> Soup {
@@ -70,23 +72,36 @@ fn test_whitespace_only_text_is_still_dropped_by_default() {
     assert_eq!(soup.find("div").unwrap().unwrap().children().count(), 3);
 }
 
-#[test]
-fn test_long_line_break_runs_parse_in_linear_time() {
-    let breaks = "\n".repeat(400_000);
-    let started = std::time::Instant::now();
-
-    for (html, preserve, expected) in [
+/// Parses runs of `length` line breaks in every position and returns the time taken.
+fn time_line_break_runs(length: usize) -> Duration {
+    let breaks = "\n".repeat(length);
+    let cases = [
         (format!("<div>{breaks}</div>"), false, 0),
-        (format!("<div>{breaks}x</div>"), false, 400_001),
-        (format!("<div>x{breaks}</div>"), false, 400_001),
-        (format!("<div>{}</div>", "\r".repeat(400_000)), false, 0),
-        (format!("<table>{breaks}x</table>"), false, 400_001),
-        (format!("<div>{breaks}</div>"), true, 400_000),
-    ] {
+        (format!("<div>{breaks}x</div>"), false, length + 1),
+        (format!("<div>x{breaks}</div>"), false, length + 1),
+        (format!("<div>{}</div>", "\r".repeat(length)), false, 0),
+        (format!("<table>{breaks}x</table>"), false, length + 1),
+        (format!("<div>{breaks}</div>"), true, length),
+    ];
+
+    let started = Instant::now();
+    for (html, preserve, expected) in cases {
         assert_eq!(parse(&html, preserve).text().len(), expected);
     }
+    started.elapsed()
+}
 
-    assert!(started.elapsed() < std::time::Duration::from_secs(20), "{:?}", started.elapsed());
+/// Compares two sizes instead of using a deadline, which fails on a loaded machine: eight times the
+/// input costs about eight times when linear and sixty-four times when quadratic.
+#[test]
+fn test_long_line_break_runs_parse_in_linear_time() {
+    let (mut small, mut large) = (Duration::MAX, Duration::MAX);
+    for _ in 0..3 {
+        small = small.min(time_line_break_runs(25_000));
+        large = large.min(time_line_break_runs(200_000));
+    }
+
+    assert!(large < small * 24 + Duration::from_millis(50), "{small:?} -> {large:?}");
 }
 
 #[test]

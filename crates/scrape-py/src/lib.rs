@@ -9,7 +9,7 @@ use pyo3::{
     prelude::*,
 };
 use rayon::ThreadPoolBuilder;
-use scrape_core::{SoupConfig, parallel::parse_batch_with_config};
+use scrape_core::parallel::parse_batch_with_config;
 
 mod config;
 mod error;
@@ -31,6 +31,7 @@ use tag::{PyTag, PyTagIterator};
 ///     documents: List of HTML strings to parse.
 ///     n_threads: Optional number of threads (defaults to CPU count).
 ///         Each call with a value builds its own thread pool of that size.
+///     config: Optional parsing configuration, applied to every document.
 ///
 /// Returns:
 ///     List of Soup instances in the same order as input.
@@ -41,16 +42,18 @@ use tag::{PyTag, PyTagIterator};
 ///     >>> texts = [s.find("div").text for s in soups]
 ///     # Returns: A, B, C
 #[pyfunction]
-#[pyo3(signature = (documents, n_threads=None))]
+#[pyo3(signature = (documents, n_threads=None, config=None))]
 #[expect(clippy::needless_pass_by_value, reason = "PyO3 extracts arguments by value")]
 fn parse_batch(
     py: Python<'_>,
     documents: Vec<String>,
     n_threads: Option<usize>,
+    config: Option<&PySoupConfig>,
 ) -> PyResult<Vec<PySoup>> {
+    let core_config = config.map_or_default(PySoupConfig::to_core);
     let parse = || {
         let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
-        parse_batch_with_config(&documents, &SoupConfig::default())
+        parse_batch_with_config(&documents, &core_config)
     };
 
     // Release the GIL while parsing.

@@ -106,11 +106,11 @@ Cheerio supports jQuery-style extras through `css-select`. These are not CSS and
 | `li:eq(1)`, `li:first`, `li:last` | `findAll('li')[1]`, `find('li')`, `findAll('li').at(-1)` |
 | `:has(...)`, `:is(...)` | Find candidates, then test each with `find` |
 
-Plain CSS positional selectors such as `li:first-child` and `li:last-child` work. `:nth-child(n)` is currently unreliable (see [CSS Selector Support](../intermediate/selectors.md)), so index `children` instead.
+Plain CSS positional selectors such as `li:first-child`, `li:last-child`, and `li:nth-child(2)` work (see [CSS Selector Support](../intermediate/selectors.md)).
 
 ### Identity
 
-Every property access returns a new `Tag` wrapper, so `soup.find('li') === soup.find('li')` is `false`. Cheerio's `$('li')[0] === $('li')[0]` is `true`. Compare `get('id')` or another attribute instead.
+Every property access returns a new `Tag` wrapper, so `soup.find('li') === soup.find('li')` is `false`. Cheerio's `$('li')[0] === $('li')[0]` is `true`. Use `a.equals(b)` instead.
 
 ## Not supported
 

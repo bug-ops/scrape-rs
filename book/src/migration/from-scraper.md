@@ -119,14 +119,14 @@ assert_eq!(pieces.join(" "), "Widget $19.99");
 
 ## Selectors
 
-Both engines parse CSS with the Servo `selectors` crate, but scrape-rs enables a smaller set of extensions: it rejects `:has()`, `:is()`, `:where()`, and pseudo-elements. At the time of writing `scraper` accepts `:has()`; if you use it, rewrite the logic in code. Positional pseudo-classes such as `:nth-child(2)` work in `scraper`, but their scrape-rs implementation is currently unreliable; index `children()` instead. [CSS Selector Support](../intermediate/selectors.md) has the details.
+Both engines parse CSS with the Servo `selectors` crate, but scrape-rs enables a smaller set of extensions: it rejects `:has()`, `:is()`, `:where()`, and pseudo-elements. At the time of writing `scraper` accepts `:has()`; if you use it, rewrite the logic in code. Positional pseudo-classes such as `:nth-child(2)` work in both. [CSS Selector Support](../intermediate/selectors.md) has the details.
 
 ## Behavior to re-check after the port
 
 - Whitespace in extracted text (above).
 - Attribute and class names: class and ID values are case-sensitive in both.
 - Fragments: `parse_fragment` with a single top-level element makes that element the root; several top-level nodes are wrapped in a synthetic `<html>`. See [HTML Fragments](../intermediate/fragments.md).
-- Serialization: attribute order in `outer_html()` is not guaranteed.
+- Serialization: `outer_html()` keeps attributes in source order.
 
 ## What you gain
 

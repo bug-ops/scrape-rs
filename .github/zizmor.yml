@@ -1,0 +1,5 @@
+# Exceptions to the workflow audit (`mise run zizmor`).
+rules:
+  # `$/` paths are not understood by actionlint yet; `./` stays until the tooling catches up.
+  self-repository:
+    disable: true

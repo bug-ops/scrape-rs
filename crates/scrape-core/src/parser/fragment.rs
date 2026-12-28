@@ -111,8 +111,8 @@ mod tests {
         let node = doc.get(root).unwrap();
 
         if let crate::dom::NodeKind::Element { attributes, .. } = &node.kind {
-            assert_eq!(attributes.get("class"), Some(&"test".to_string()));
-            assert_eq!(attributes.get("id"), Some(&"main".to_string()));
+            assert_eq!(attributes.get("class"), Some("test"));
+            assert_eq!(attributes.get("id"), Some("main"));
         } else {
             panic!("Expected element node");
         }

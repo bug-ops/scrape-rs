@@ -48,7 +48,7 @@ Anything that is a value is a property (no parentheses); anything that takes an 
 | `find`, `find_all`, `select` | method | `attrs`, `classes` | property |
 | `find_compiled`, `select_compiled` | method | `parent`, `children`, `next_sibling`, `prev_sibling` | property |
 | `select_text`, `select_attr` | method | `descendants`, `ancestors`, `parents`, `siblings`, `next_siblings`, `prev_siblings` | property |
-| `to_html()` | method | `get(name)`, `has_attr(name)`, `has_class(name)`, `closest(sel)` | method |
+| `to_html()` | method | `get(name, default=None)`, `has_attr(name)`, `has_class(name)`, `closest(sel)`, `matches(sel)` | method |
 | `Soup.parse_fragment(...)`, `Soup.from_file(...)` | static method | `find`, `find_all`, `select`, `select_text`, `select_attr`, `text_nodes()` | method |
 
 Note `text_nodes()` is a method in Python, whereas JavaScript exposes the same data as the property `textNodes`.
@@ -62,6 +62,7 @@ link = soup.find("a")
 
 link["href"]          # '/widget'; raises KeyError if missing
 link.get("href")      # '/widget'; None if missing
+link.get("rel", "")   # '': any object can be the default
 "href" in link        # True
 len(link)             # number of child elements
 [c.name for c in link]  # iterate child elements
@@ -73,13 +74,13 @@ repr(link)            # Tag('a')
 
 `Soup` supports `len(soup)` (the number of nodes), `str(soup)` (the HTML), and `repr(soup)`.
 
-> **Warning.** `Tag` and `Soup` define `__len__` without `__bool__`, so an element **without child elements is falsy**. Write `if tag is not None:`, never `if tag:`. The same applies to an empty `Soup`.
+A `Tag` is always truthy, also without child elements. A `Soup` defines only `__len__`, so an empty document is falsy.
 
 ## Errors
 
 | Situation | Exception |
 |-----------|-----------|
-| Invalid selector | `ValueError("Invalid CSS selector: ...")` |
+| Invalid selector | `ValueError("invalid selector at line 1, column 5: ...")` |
 | Document too deep, or malformed under `strict_mode` | `ValueError` |
 | File missing or unreadable (`Soup.from_file`) | `ValueError("Failed to read file: ...")` (not `OSError`) |
 | `tag["name"]` with no such attribute | `KeyError` |
@@ -89,7 +90,7 @@ repr(link)            # Tag('a')
 try:
     soup.find("li:has(a)")
 except ValueError as error:
-    print(error)  # Invalid CSS selector: invalid selector at line 0, column 10
+    print(error)  # invalid selector at line 1, column 10: unsupported pseudo-class or pseudo-element
 ```
 
 ## Configuration
@@ -113,9 +114,10 @@ from scrape_rs import parse_batch
 
 soups = parse_batch(pages)                # all cores
 soups = parse_batch(pages, n_threads=4)   # a private pool of 4 threads
+soups = parse_batch(pages, config=SoupConfig(max_depth=64))
 ```
 
-`parse_batch` takes no `config`; see [Batch and Parallel Parsing](../advanced/batch.md).
+Parsing releases the GIL, so other Python threads keep running. See [Batch and Parallel Parsing](../advanced/batch.md).
 
 ## Type hints
 

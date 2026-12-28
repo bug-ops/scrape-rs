@@ -101,7 +101,7 @@ fn load_test_suite() -> TestSuite {
 
 fn run_find_assertion(soup: &Soup, selector: &str, expected: &FindExpected, test_id: &str) {
     let result = soup
-        .find(selector)
+        .find(selector.into())
         .unwrap_or_else(|e| panic!("[{test_id}] find('{selector}') failed with error: {e:?}"));
 
     if expected.exists == Some(false) {
@@ -136,7 +136,7 @@ fn run_find_assertion(soup: &Soup, selector: &str, expected: &FindExpected, test
     if let Some(attrs) = &expected.attr {
         for (key, value) in attrs {
             assert_eq!(
-                tag.get(key).as_deref(),
+                tag.get(key.as_str().into()).unwrap().as_deref(),
                 Some(value.as_str()),
                 "[{test_id}] Attribute '{key}' mismatch for selector '{selector}'"
             );
@@ -145,7 +145,7 @@ fn run_find_assertion(soup: &Soup, selector: &str, expected: &FindExpected, test
 
     if let Some(missing_attr) = &expected.attr_missing {
         assert!(
-            tag.get(missing_attr).is_none(),
+            tag.get(missing_attr.as_str().into()).unwrap().is_none(),
             "[{test_id}] Expected attribute '{missing_attr}' to be missing"
         );
     }
@@ -160,14 +160,17 @@ fn run_find_assertion(soup: &Soup, selector: &str, expected: &FindExpected, test
 
     if let Some(classes) = &expected.has_class {
         for class in classes {
-            assert!(tag.has_class(class), "[{test_id}] Expected element to have class '{class}'");
+            assert!(
+                tag.has_class(class.as_str().into()).unwrap(),
+                "[{test_id}] Expected element to have class '{class}'"
+            );
         }
     }
 
     if let Some(not_classes) = &expected.not_has_class {
         for class in not_classes {
             assert!(
-                !tag.has_class(class),
+                !tag.has_class(class.as_str().into()).unwrap(),
                 "[{test_id}] Expected element to NOT have class '{class}'"
             );
         }
@@ -176,7 +179,7 @@ fn run_find_assertion(soup: &Soup, selector: &str, expected: &FindExpected, test
 
 fn run_find_all_assertion(soup: &Soup, selector: &str, expected: &FindAllExpected, test_id: &str) {
     let results = soup
-        .find_all(selector)
+        .find_all(selector.into())
         .unwrap_or_else(|e| panic!("[{test_id}] find_all('{selector}') failed with error: {e:?}"));
 
     if let Some(count) = expected.count {
@@ -192,7 +195,7 @@ fn run_find_then_assertion(
     test_id: &str,
 ) {
     let tag = soup
-        .find(selector)
+        .find(selector.into())
         .unwrap_or_else(|e| panic!("[{test_id}] find('{selector}') failed: {e:?}"))
         .unwrap_or_else(|| panic!("[{test_id}] find('{selector}') returned None"));
 
@@ -208,7 +211,7 @@ fn run_find_then_assertion(
                 if let Some(attrs) = &expected.attr {
                     for (key, value) in attrs {
                         assert_eq!(
-                            parent.get(key).as_deref(),
+                            parent.get(key.as_str().into()).unwrap().as_deref(),
                             Some(value.as_str()),
                             "[{test_id}] Parent attribute '{key}' mismatch"
                         );
@@ -233,7 +236,7 @@ fn run_find_then_assertion(
                 if let Some(attrs) = &expected.attr {
                     for (key, value) in attrs {
                         assert_eq!(
-                            sibling.get(key).as_deref(),
+                            sibling.get(key.as_str().into()).unwrap().as_deref(),
                             Some(value.as_str()),
                             "[{test_id}] next_sibling attribute '{key}' mismatch"
                         );
@@ -252,7 +255,7 @@ fn run_find_then_assertion(
                 if let Some(attrs) = &expected.attr {
                     for (key, value) in attrs {
                         assert_eq!(
-                            sibling.get(key).as_deref(),
+                            sibling.get(key.as_str().into()).unwrap().as_deref(),
                             Some(value.as_str()),
                             "[{test_id}] prev_sibling attribute '{key}' mismatch"
                         );
@@ -305,12 +308,12 @@ fn run_scoped_find_assertion(
     test_id: &str,
 ) {
     let scope_tag = soup
-        .find(scope)
+        .find(scope.into())
         .unwrap_or_else(|e| panic!("[{test_id}] find('{scope}') failed: {e:?}"))
         .unwrap_or_else(|| panic!("[{test_id}] Scope selector '{scope}' returned None"));
 
     let result = scope_tag
-        .find(selector)
+        .find(selector.into())
         .unwrap_or_else(|e| panic!("[{test_id}] scoped find('{selector}') failed: {e:?}"));
 
     if expected.exists == Some(false) {
@@ -342,12 +345,12 @@ fn run_scoped_find_all_assertion(
     test_id: &str,
 ) {
     let scope_tag = soup
-        .find(scope)
+        .find(scope.into())
         .unwrap_or_else(|e| panic!("[{test_id}] find('{scope}') failed: {e:?}"))
         .unwrap_or_else(|| panic!("[{test_id}] Scope selector '{scope}' returned None"));
 
     let results = scope_tag
-        .find_all(selector)
+        .find_all(selector.into())
         .unwrap_or_else(|e| panic!("[{test_id}] scoped find_all('{selector}') failed: {e:?}"));
 
     if let Some(count) = expected.count {
@@ -356,7 +359,7 @@ fn run_scoped_find_all_assertion(
 }
 
 fn run_test_case(case: &TestCase) {
-    let soup = Soup::new(&case.input, None).unwrap();
+    let soup = Soup::new(case.input.as_str().into(), None).unwrap();
 
     for assertion in &case.assertions {
         match assertion {

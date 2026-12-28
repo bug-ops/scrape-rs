@@ -128,9 +128,9 @@ flowchart TD
 **Complexity**: low
 
 ### T-NODE-011 (gap): Test or drop Node 20
-**Context**: `engines.node >= 20`; CI matrix 22/24/25.
+**Context**: resolved by #354: `engines.node >= 22`; CI matrix 22/24/26.
 **Acceptance criteria**:
-- [ ] Node 20 added to CI matrix, or `engines` and docs raised to 22
+- [x] Node 20 added to CI matrix, or `engines` and docs raised to 22
 **Dependencies**: T-NODE-001
 **Files**: `.github/workflows/ci.yml`, `crates/scrape-node/package.json`
 **Complexity**: low

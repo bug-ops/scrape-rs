@@ -24,7 +24,7 @@ Reverse-engineered from `crates/scrape-core/src/{soup,tag}.rs`, `crates/scrape-p
 
 | Member | Rust core | Python | Node.js | WASM | Behavioral difference |
 |---|---|---|---|---|---|
-| Parse batch | `parallel::parse_batch`, `parse_batch_with_config`, `parse_batch_owned` | `parse_batch(documents, n_threads=None)` | `parseBatch(documents, config?)` | `parseBatch(documents)` | Python has no `config`, WASM has no `config`; WASM is sequential; Python optional private rayon pool; all raise `document <index>: <cause>` for the first failing index (Python `ValueError`, Node `Error` code `InvalidArg`, WASM `Error`) |
+| Parse batch | `parallel::parse_batch_with_config` | `parse_batch(documents, n_threads=None, config=None)` | `parseBatch(documents, config?)` | `parseBatch(documents, config?)` | WASM is sequential; Python optional private rayon pool; all raise `document <index>: <cause>` for the first failing index (Python `ValueError`, Node `Error` code `InvalidArg`, WASM `Error`) |
 | Compile selector | `CompiledSelector::compile` | `compile_selector(selector)` (function) | `CompiledSelector.compile(selector)` (static factory) | `CompiledSelector.compile(selector)` (static) | Python has no static `compile`; Node and WASM have no free function `compile_selector` |
 | Version | none (`CARGO_PKG_VERSION` internal) | `__version__` (attribute) | `version()` (function) | `version()` (function) | shape differs |
 | Initialization | n/a | n/a | n/a (loader `index.js`) | `init()` named export + default `initWasm()`; start function installs panic hook | WASM requires `await init()` before use |
@@ -39,7 +39,7 @@ Reverse-engineered from `crates/scrape-core/src/{soup,tag}.rs`, `crates/scrape-p
 | strict mode | false | `bool` | `strict_mode` | `strictMode?` | `strictMode` |
 | preserve whitespace | false | `bool` | `preserve_whitespace` | `preserveWhitespace?` | `preserveWhitespace` |
 | include comments | false | `bool` | `include_comments` | `includeComments?` | `includeComments` |
-| Construction | `SoupConfig::builder()...build()` (`#[non_exhaustive]`) | `SoupConfig(max_depth=512, strict_mode=False, ...)` kwargs, mutable properties, `__repr__` | object literal `{ maxDepth: 256 }`; unknown keys ignored | `new SoupConfig()` then setters; **passing it by value to `new Soup` consumes the JS handle** (see [[../bindings-wasm/spec#9 Open Questions]]) | |
+| Construction | `SoupConfig::builder()...build()` (`#[non_exhaustive]`) | `SoupConfig(max_depth=512, strict_mode=False, ...)` kwargs, mutable properties, `__repr__` | object literal `{ maxDepth: 256 }`; unknown keys ignored | `new SoupConfig()` then setters; one object serves any number of documents | |
 
 ## 4. Soup
 
@@ -86,7 +86,8 @@ Reverse-engineered from `crates/scrape-core/src/{soup,tag}.rs`, `crates/scrape-p
 | child count | `children().count()` | `len(tag)` (`__len__`) | `length` getter | `length` getter | |
 | iteration | iterator | `for child in tag` (`__iter__`, thread-safe iterator) | - | - | Python only |
 | attribute indexing | n/a | `tag["href"]` (`KeyError`), `"href" in tag` | - | - | Python only |
-| equality / hash | `NodeId` eq | `==` same soup + node, `hash()` | - (each getter returns a new wrapper; `===` is always false for equal nodes) | - | |
+| equality / hash | `==` same document + node | `==` same soup + node, `hash()` | `equals(other)` (`===` is always false between two wrappers) | `equals(other)` | |
+| matches selector | `matches`, `matches_compiled` | `matches`, `matches_compiled` | `matches`, `matchesCompiled` | `matches`, `matchesCompiled` | against the whole document |
 | string forms | n/a | `str(tag)` = outer HTML, `repr` = `Tag('name')` | none | none | |
 | node id, document ref, `text_into` | `node_id()`, `document()`, `text_into()` | - | - | - | not exposed |
 
@@ -94,7 +95,7 @@ Reverse-engineered from `crates/scrape-core/src/{soup,tag}.rs`, `crates/scrape-p
 
 | Failure | Rust core | Python | Node.js | WASM |
 |---|---|---|---|---|
-| invalid selector | `QueryError::InvalidSelector { message, span }`, Display `invalid selector[ at pos]: msg` | `ValueError("Invalid CSS selector: <msg>")` (span dropped) | `Error` status `InvalidArg`, `Invalid CSS selector: <msg>` (span dropped) | `Error` with core Display text, no prefix (span kept in text) |
+| invalid selector | `QueryError::InvalidSelector { message, span }`, Display `invalid selector[ at pos]: msg` | `ValueError` with core Display text | `Error` status `InvalidArg`, core Display text | `Error` with core Display text |
 | parse failure (strict, max depth) | `ParseError` | `ValueError(<Display>)` | `Error` `InvalidArg` | `Error` |
 | file I/O | `Soup::from_file` -> crate `Error` (I/O) | `ValueError("Failed to read file: ...")` | `Error` `GenericFailure`, `I/O error: ...` | n/a |
 | batch element failure | `Vec<ParseResult<Soup>>` | `ValueError("document N: ...")` | `Error` `InvalidArg` `document N: ...` | `Error` `document N: ...` |
@@ -111,13 +112,9 @@ Reverse-engineered from `crates/scrape-core/src/{soup,tag}.rs`, `crates/scrape-p
 
 | ID | Gap | Affected |
 |---|---|---|
-| G-01 | `parse_batch` / `parseBatch` config parameter inconsistent (Py no, Node yes, WASM no) | PY, WASM |
 | G-02 | `Tag.attr()` alias missing in Python | PY |
 | G-03 | `text_nodes` method vs getter shape | PY vs NODE/WASM |
 | G-04 | `fromFile` absent in WASM (expected); Python `from_file` rejects `pathlib.Path` | PY, WASM |
-| G-05 | Selector error text differs (prefix, span) | WASM vs PY/NODE |
 | G-06 | `null` vs `undefined` vs `None` | all (by design) |
-| G-07 | No structural equality / iteration / string forms in JS bindings | NODE, WASM |
-| G-08 | Python `Tag`/`Soup` truthiness follows `__len__` (leaf tag is falsy) | PY |
-| G-09 | WASM `SoupConfig` consumed when passed by value | WASM |
+| G-07 | No iteration / string forms in JS bindings | NODE, WASM |
 | G-10 | Docs claim "Identical API for Rust, Python, Node.js, and WASM" (`docs/src/README.md`) | docs |

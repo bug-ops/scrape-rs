@@ -13,12 +13,7 @@ pub trait IntoNapiError {
 
 impl IntoNapiError for QueryError {
     fn into_napi_error(self) -> Error {
-        match self {
-            Self::InvalidSelector { message, .. } => {
-                Error::new(Status::InvalidArg, format!("Invalid CSS selector: {message}"))
-            }
-            other => Error::new(Status::InvalidArg, other.to_string()),
-        }
+        Error::new(Status::InvalidArg, self.to_string())
     }
 }
 

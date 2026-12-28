@@ -73,7 +73,9 @@ While you work, run only the tasks for the part you changed:
 | Rust | `fmt:check`, `lint:clippy`, `lint:clippy-all`, `test:rust`, `test:rust-all`, `build:cli`, `bench:build`, `msrv`, `deny` |
 | Python bindings | `py:lint`, `py:test` |
 | Node.js bindings | `node:lint`, `node:test` |
-| WASM bindings | `wasm:lint`, `wasm:build`, `wasm:check-dts`, `wasm:test` |
+| WASM bindings | `wasm:lint`, `wasm:build`, `wasm:check-dts`, `wasm:test`, `wasm:test-args` |
+| Parser and selector engine | `fuzz` |
+| Workflows and Dependabot settings | `zizmor` |
 | Documentation | `docs` (mdBook), `docs:api` (rustdoc), `test:doc` |
 
 `mise run semver` compares `scrape-core` with its latest crates.io release. CI runs it on every pull request as a signal that a breaking release is due; it does not block merging.
@@ -84,11 +86,13 @@ Build and test tasks run their setup steps first: `py:test` builds the extension
 
 `wasm:check-dts` checks that the hand-written `crates/scrape-wasm/js/index.d.ts` declares the same exports and members as the built package. Run it after `wasm:build`.
 
+`fuzz` runs every target in `fuzz/fuzz_targets` for 30 seconds each; set `FUZZ_SECONDS` to run longer. It needs the nightly toolchain. New inputs go to `fuzz/corpus`, which git ignores; the committed seeds are in `fuzz/seeds`, and a crashing input is written to `fuzz/artifacts`. In CI the fuzzer output is withheld and only the failing target is named; report a crash through [the security policy](.github/SECURITY.md).
+
 `wasm:test` uses Firefox. Choose another browser with `BROWSER=chrome mise run wasm:test` (or `safari`).
 
 ### Other Python and Node.js Versions
 
-CI also tests Python 3.11, 3.13, 3.14 and 3.15, and Node.js 22 and 25. To reproduce one of those jobs, set `MISE_ENV` to `py311`, `py313`, `py314`, `py315`, `node22` or `node25` for both commands:
+CI also tests Python 3.11, 3.13, 3.14 and 3.15, and Node.js 22 and 26. To reproduce one of those jobs, set `MISE_ENV` to `py311`, `py313`, `py314`, `py315`, `node22` or `node26` for both commands:
 
 ```bash
 MISE_ENV=py311 mise install
@@ -99,17 +103,17 @@ The same commands with `MISE_ENV=py315t` reproduce the free-threaded Python 3.15
 
 ### Updating Tool Versions
 
-Dependabot does not update the tools that mise manages. To update them:
+Dependabot does not update the tools that mise manages. A weekly workflow lists newer releases in its job summary. To update them:
 
 1. Edit the pins in `.config/mise/config*.toml`.
 2. Refresh the lock files, one for the default config and one for each environment:
    ```bash
    mise lock --bump
-   for env in py311 py313 py314 py315 node22 node25; do
+   for env in py311 py313 py314 py315 node22 node26; do
      MISE_ENV=$env mise lock --bump
    done
    ```
-3. If you changed wasm-pack, pnpm or git-cliff, set the same version in `.github/workflows/release.yml`.
+3. If you changed wasm-pack or git-cliff, set the same version in `.github/workflows/release.yml`.
 
 To update mise itself, change the version and all three checksums in `.github/actions/setup-mise/action.yml`.
 

@@ -56,7 +56,7 @@ flowchart LR
 
 ### T-CI-004: Binding matrices
 **Spec reference**: [[spec#FR-CI-010]], [[spec#FR-CI-011]], [[spec#FR-CI-012]], [[spec#FR-CI-013]]
-- [x] Python 3.11 to 3.15 and 3.15t; Node 22/24/25; WASM chrome/firefox
+- [x] Python 3.11 to 3.15 and 3.15t; Node 22/24/26; WASM chrome/firefox
 - [x] Node loader drift check and d.ts check
 **Dependencies**: T-CI-002
 **Files**: `ci.yml`, `.config/mise/config.*.toml`
@@ -164,7 +164,7 @@ flowchart LR
 ### T-CI-018: Reconcile docs with CI-verified support matrix
 **Context**: Node 20 claim, performance table, "10-50x", WASM size, stale `CLAUDE.md`.
 **Spec reference**: [[spec#9. Open Questions]]
-- [ ] Decide Node minimum (raise `engines` to 22 or add a Node 20 CI leg)
+- [x] Decide Node minimum (raise `engines` to 22 or add a Node 20 CI leg)
 - [ ] Remove or source performance claims
 - [ ] Update `CLAUDE.md` Python range and `mmap`
 **Dependencies**: none
@@ -172,8 +172,8 @@ flowchart LR
 **Complexity**: M
 
 ### T-CI-019: Run fuzz targets in CI or on a schedule
-- [ ] Add a mise task (`fuzz:smoke`) and a scheduled workflow with a time budget
-- [ ] Add `fuzz/` to Dependabot or remove it from the `rust` filter
+- [x] Add a mise task (`fuzz`) and a scheduled workflow with a time budget
+- [x] Add `fuzz/` to Dependabot or remove it from the `rust` filter
 **Spec reference**: [[spec#FR-CI-029]]
 **Dependencies**: T-CI-015
 **Files**: `fuzz/**`, `.config/mise/config.toml`, `.github/workflows/`
@@ -187,8 +187,9 @@ flowchart LR
 **Complexity**: S
 
 ### T-CI-021: Test the pipeline definitions
+**Status**: `zizmor` runs in CI (#401); the consistency check is still open.
 - [ ] Add a CI check that `ci.yml` `ci-gate.needs`, the `ci` mise task and path filters stay consistent (script or `actionlint`)
-- [ ] Run `actionlint`/`zizmor` on workflows
+- [x] Run `actionlint`/`zizmor` on workflows
 **Spec reference**: [[spec#FR-CI-016]]
 **Dependencies**: T-CI-005
 **Files**: `.github/workflows/`, `scripts/`
@@ -223,7 +224,8 @@ flowchart LR
 **Complexity**: S
 
 ### T-CI-026: Fix SECURITY.md claims and contact
-- [ ] Replace `forbid(unsafe_code)` wording with `deny`; add a concrete private reporting channel (GitHub private advisories)
+**Status**: #399: `scrape-core` and `scrape-cli` use `forbid(unsafe_code)`, which `SECURITY.md` now states for those crates, and a private reporting link was added.
+- [x] Replace `forbid(unsafe_code)` wording with `deny`; add a concrete private reporting channel (GitHub private advisories)
 **Spec reference**: [[spec#9. Open Questions]]
 **Dependencies**: [[../release/tasks]] T-REL-017
 **Files**: `.github/SECURITY.md`

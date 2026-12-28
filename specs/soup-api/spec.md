@@ -110,10 +110,10 @@ WHEN `include_comments` is true, THE SYSTEM SHALL keep comment nodes (including 
 **Verified by**: `tests/issue_batch_317.rs::test_comments_after_root_are_kept`; `tests/parse_regressions.rs::test_leading_comment_does_not_become_root`; `tests/issue_322.rs::test_text_does_not_depend_on_include_comments`, `test_fragment_of_excluded_comment_has_no_root`; `serialize.rs::test_serialize_node_comment`
 
 ### FR-SOUP-009: Parse from file
-WHEN `Soup::from_file(path)` is called, THE SYSTEM SHALL read the file as UTF-8 and parse it with `Soup::parse` (default configuration), returning `Error::Io` on a read failure.
+WHEN `Soup::from_file(path)` is called, THE SYSTEM SHALL read the file as UTF-8 and parse it with the default configuration, returning `Error::Io` on a read failure and `Error::Parse` when the content exceeds a parser limit.
 **Priority**: should
 **Source**: `soup.rs` (`from_file`)
-**Verified by**: none found
+**Verified by**: `tests/accept_batch342_dom.rs::test_from_file_reports_a_parse_failure`
 
 ### FR-SOUP-010: Fragment parsing
 WHEN `Soup::parse_fragment(html)` or `parse_fragment_with_context(html, context)` is called, THE SYSTEM SHALL parse in the context element (default `"body"`), make the first parsed element the root without `html/body` wrappers, and yield an empty `Soup` on blank input or any error.
@@ -164,7 +164,7 @@ WHEN `root()`, `document()` are called, THE SYSTEM SHALL return the root element
 **Verified by**: `soup.rs::test_soup_root`, `test_soup_parse_creates_document`
 
 ### FR-SOUP-018: Title
-WHEN `Soup::title()` is called, THE SYSTEM SHALL return the text of the first `title` element anywhere in the document, or `None` if absent or if the query fails.
+WHEN `Soup::title()` is called, THE SYSTEM SHALL return the text of the first HTML-namespace `title` element in document order, or `None` if there is none (SVG and `MathML` titles do not count).
 **Priority**: should
 **Source**: `soup.rs` (`title`)
 **Verified by**: `soup.rs::test_soup_title`, `test_soup_title_missing`; shared fixtures (`title` assertions)
@@ -266,7 +266,7 @@ WHEN `children_by_name(name)` is called, THE SYSTEM SHALL yield direct element c
 **Verified by**: `tag.rs::test_children_by_name*`, `test_children_by_class*`
 
 ### FR-SOUP-035: Serialization functions
-WHEN `serialize_node(doc, id, buf)` is called, THE SYSTEM SHALL append `<name attr="escaped">children</name>` for elements (void elements without end tag and without a closing slash), escaped text for text nodes, `<!--content-->` for comments, and nothing for unknown ids; `serialize_inner_html` SHALL do the same for children (template contents for templates); `collect_text` SHALL append all descendant text, skipping comments.
+WHEN `serialize_node(doc, id, buf)` is called, THE SYSTEM SHALL append `<name attr="escaped">children</name>` for elements (void elements without end tag and without a closing slash), text nodes escaped, except as children of the HTML elements `script`, `style`, `xmp`, `iframe`, `noembed`, `noframes`, `plaintext` and `noscript`, where they are written verbatim, `<!--content-->` for comments, and nothing for unknown ids; `serialize_inner_html` SHALL do the same for children (template contents for templates); `collect_text` SHALL append all descendant text, skipping comments.
 **Priority**: must
 **Source**: `serialize.rs`
 **Verified by**: `serialize.rs` tests `test_serialize_node_*`, `test_serialize_inner_html`, `test_collect_text_*`
@@ -333,11 +333,11 @@ WHEN the Rust test suite runs, THE SYSTEM SHALL execute `tests/shared/test_cases
 ### NFR-REL-SOUP-001: No panics on foreign node ids
 **Verified by**: `tests/acceptance_275.rs`.
 
-### NFR-REL-SOUP-002: Bounded recursion for parsed documents
-`serialize_node` and `collect_text` recurse once per tree level; parsed documents are bounded by `max_depth` (default 512). Hand-built `DocumentImpl` trees have no such bound. **Verified by**: `tests/phase19_edge_cases.rs::test_very_deep_nesting` (parsed input only).
+### NFR-REL-SOUP-002: No recursion over the tree
+`serialize_node`, `serialize_inner_html` and `collect_text` SHALL use an explicit stack, so any depth the parser accepts can be serialized. **Verified by**: `tests/accept_batch342_deep.rs`.
 
 ### NFR-SEC-SOUP-001: Output escaping
-Text and attribute values SHALL be escaped on serialization (`& < >`, and `"` in attributes). **Verified by**: `utils.rs` tests; see section 9 for the raw-text-element exception.
+Text and attribute values SHALL be escaped on serialization (`& < >`, and `"` in attributes), except text inside raw-text elements (FR-SOUP-035). **Verified by**: `utils.rs` tests, `tests/accept_batch342_dom.rs`.
 
 ### NFR-SEC-SOUP-002: No unsafe, no secrets, no cryptography
 `unsafe_code = "deny"`; no PQC-relevant code in this capability. **Verified by**: `Cargo.toml` lints.
@@ -365,7 +365,7 @@ Warning-free under workspace pedantic/nursery clippy; suppression only through `
 | `Error` | see FR-SOUP-039 | |
 | `SourcePosition { line, column, offset }`, `SourceSpan { start, end }`, `SpanContext { line_text, line_number, column_start, column_end }` | `Copy`/`Clone` | `SourcePosition` is 1-indexed |
 | `HtmlSerializer` | trait with 3 required `*_into` and 3 provided methods | implemented for `Tag` |
-| Attributes | `HashMap<String, String>` in `NodeKind::Element` | iteration order is unspecified |
+| Attributes | `Attributes` in `NodeKind::Element` | unique names, source order |
 
 ## 6. Edge Cases and Error Handling
 
@@ -377,6 +377,7 @@ Warning-free under workspace pedantic/nursery clippy; suppression only through `
 | Depth overflow with `parse_with_config` | `Err(ParseError::MaxDepthExceeded)` | `acceptance_271` |
 | Strict mode malformed | `Err` | `acceptance_271` |
 | Missing file in `from_file` | `Err(Error::Io)` | none found |
+| Depth overflow in `from_file` | `Err(Error::Parse)` | `accept_batch342_dom` |
 | Invalid selector | `Err(QueryError::InvalidSelector)` | `soup.rs` tests |
 | Tag from another document / out-of-range id | empty accessors | `acceptance_275` |
 | Void element | no end tag | `serialize.rs`, `utils.rs` |
@@ -414,12 +415,6 @@ Warning-free under workspace pedantic/nursery clippy; suppression only through `
 
 ## 9. Open Questions
 
-> [!question] Raw-text elements are escaped on serialization
-> `serialize_node` always applies `escape_text` to text nodes, including children of `<script>` and `<style>`, so `<script>if(a<b){}</script>` serializes with `&lt;`, which changes script semantics and differs from the HTML serialization algorithm. (`serialize.rs:serialize_node`, `utils.rs::escape_text`) No test. Severity: medium.
-
-> [!question] Attribute order is non-deterministic
-> Attributes are stored in a `HashMap`, so `outer_html()` and `to_html()` emit attributes in an unspecified order that can vary between runs (tests use `contains`, never an exact multi-attribute string). (`serialize.rs`, `dom/node.rs:39`) Severity: medium (reproducibility, snapshot tests, cache keys).
-
 > [!question] `Soup::to_html` omits the DOCTYPE and is the root's outer HTML
 > Parsing `<!DOCTYPE html><p>x</p>` and calling `to_html()` yields `<html>...</html>` without the doctype; README/docs may suggest a full-document round trip. [NEEDS CLARIFICATION: is dropping the doctype intended given that strict mode "rejects a document without `<!DOCTYPE html>`" per the changelog?] Severity: low.
 
@@ -427,7 +422,7 @@ Warning-free under workspace pedantic/nursery clippy; suppression only through `
 > DOM `Element.closest` and BeautifulSoup `find_parent` semantics differ: here `closest` starts at the parent (test `test_closest_does_not_match_self`). The rustdoc example does not state this. Severity: low (documentation).
 
 > [!question] `Soup::parse` hides errors
-> Depth overflow silently produces an empty document; `from_file` uses this lenient path with no way to pass a `SoupConfig` or observe parse errors. Severity: low-medium. See T-SOUP-030.
+> Depth overflow silently produces an empty document with `Soup::parse`; `from_file` and the batch function report it. Severity: low.
 
 > [!question] `SoupConfigBuilder` is not re-exported at the crate root
 > `SoupConfig::builder()` returns a type users cannot name from `scrape_core::` (only `scrape_core::soup`, which is private). Severity: low.

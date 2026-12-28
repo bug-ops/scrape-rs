@@ -1,8 +1,15 @@
 //! Bounded HTTP retrieval behind `--url` and `:url`.
 
-use std::time::Duration;
+use std::{env, time::Duration};
 
-use ureq::http::{Uri, uri::Scheme};
+use ureq::{
+    Proxy, ProxyProtocol,
+    http::{Uri, uri::Scheme},
+};
+
+/// The variables the client takes its proxy from, in the order it checks them.
+const PROXY_VARS: [&str; 6] =
+    ["ALL_PROXY", "all_proxy", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"];
 
 /// Limits applied to a fetch.
 #[derive(Debug, Clone)]
@@ -44,6 +51,20 @@ pub enum FetchError {
     /// An `https` address redirected to a plaintext one.
     #[error("refused a redirect from https to a non-https address")]
     InsecureRedirect,
+    /// The configured proxy is a SOCKS proxy, which this build cannot use.
+    #[error(
+        "SOCKS proxies are not supported: unset the proxy variable or add the host to NO_PROXY"
+    )]
+    SocksProxy,
+    /// The proxy variable in effect holds a value the client cannot parse.
+    #[error("the proxy in {0} cannot be parsed: correct or unset it, or add the host to NO_PROXY")]
+    UnparsableProxy(&'static str),
+    /// A redirect of a `NO_PROXY` host, whose next hop might need the unusable proxy.
+    #[error(
+        "refused a redirect: redirects of a NO_PROXY host are not followed while the configured \
+         proxy cannot be used"
+    )]
+    UnproxiedRedirect,
     /// The body is longer than the limit.
     #[error("response body exceeds {max} bytes")]
     TooLarge {
@@ -88,13 +109,69 @@ fn agent_config(scheme: &Scheme, timeout: Duration) -> ureq::config::Config {
         .build()
 }
 
+/// Where a request may go under the proxy the client picked up from the environment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Route {
+    /// No proxy, or one the client can use: it handles every redirect.
+    Client,
+    /// Straight to a `NO_PROXY` host next to an unusable proxy, and nowhere else.
+    DirectOnly,
+}
+
+impl Route {
+    /// The client connects directly instead of using a SOCKS proxy, and skips a variable it cannot
+    /// parse, so neither case may reach it for a host that is meant to be proxied.
+    fn of(proxy: Option<&Proxy>, uri: &Uri) -> Result<Self, FetchError> {
+        if let Some(variable) = unparsable_proxy_variable() {
+            return if excluded_by_no_proxy(uri) {
+                Ok(Self::DirectOnly)
+            } else {
+                Err(FetchError::UnparsableProxy(variable))
+            };
+        }
+
+        match proxy {
+            None => Ok(Self::Client),
+            Some(p) if matches!(p.protocol(), ProxyProtocol::Http | ProxyProtocol::Https) => {
+                Ok(Self::Client)
+            }
+            Some(p) if p.is_no_proxy(uri) => Ok(Self::DirectOnly),
+            Some(_) => Err(FetchError::SocksProxy),
+        }
+    }
+}
+
+/// The first non-empty proxy variable, if the client cannot parse it.
+fn unparsable_proxy_variable() -> Option<&'static str> {
+    let (name, value) = PROXY_VARS.iter().find_map(|&name| {
+        env::var_os(name).filter(|value| !value.is_empty()).map(|value| (name, value))
+    })?;
+
+    value.to_str().is_none_or(|value| Proxy::new(value).is_err()).then_some(name)
+}
+
+/// Whether `NO_PROXY` names the host of `uri`.
+///
+/// The client keeps the list on a parsed proxy only, so it is matched through a stand-in.
+fn excluded_by_no_proxy(uri: &Uri) -> bool {
+    let Some(list) = ["NO_PROXY", "no_proxy"].iter().find_map(|name| env::var(name).ok()) else {
+        return false;
+    };
+
+    list.split(',')
+        .fold(Proxy::builder(ProxyProtocol::Http), |proxy, host| proxy.no_proxy(host.trim()))
+        .build()
+        .is_ok_and(|proxy| proxy.is_no_proxy(uri))
+}
+
 /// Fetches the body of `url` as text.
 ///
 /// # Errors
 ///
 /// Returns a [`FetchError`] if the URL is invalid, the request fails or times out, the status is
-/// 400 or above, an `https` address redirects away from `https`, or the body exceeds
-/// `config.max_size`.
+/// 400 or above, an `https` address redirects away from `https`, the body exceeds
+/// `config.max_size`, or the proxy in effect is unparsable or SOCKS and the host is not excluded
+/// by `NO_PROXY` or answers with a redirect.
 pub fn fetch_url(url: &str, config: &FetchConfig) -> Result<String, FetchError> {
     let uri: Uri = url.parse().map_err(|_| FetchError::InvalidUrl)?;
     let scheme = uri.scheme().filter(|&s| *s == Scheme::HTTP || *s == Scheme::HTTPS);
@@ -106,8 +183,17 @@ pub fn fetch_url(url: &str, config: &FetchConfig) -> Result<String, FetchError> 
     let _span = tracing::debug_span!("fetch_url", host).entered();
     tracing::debug!("fetching");
 
-    let agent: ureq::Agent = agent_config(scheme, config.timeout).into();
-    let mut response = agent.get(uri).header("User-Agent", &config.user_agent).call()?;
+    let agent_config = agent_config(scheme, config.timeout);
+    let route = Route::of(agent_config.proxy(), &uri)?;
+    let agent: ureq::Agent = agent_config.into();
+    let mut request = agent.get(uri).header("User-Agent", &config.user_agent);
+    if route == Route::DirectOnly {
+        request = request.config().max_redirects(0).build();
+    }
+    let mut response = request.call()?;
+    if route == Route::DirectOnly && response.status().is_redirection() {
+        return Err(FetchError::UnproxiedRedirect);
+    }
     let body = response
         .body_mut()
         .with_config()

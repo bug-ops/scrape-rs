@@ -95,7 +95,7 @@ WHEN `find`, `find_all` or `select` is called on `Soup` THE SYSTEM SHALL return 
 **Verified by**: `test_soup.py::TestSoupFind`
 
 ### FR-PY-009: Invalid selector error
-WHEN any selector-taking method receives invalid CSS THE SYSTEM SHALL raise `ValueError` whose message starts with `Invalid CSS selector: ` followed by the core message (source span is dropped).
+WHEN any selector-taking method receives invalid CSS THE SYSTEM SHALL raise `ValueError` with the core error text (`invalid selector at line L, column C: <reason>`).
 **Priority**: must
 **Source**: `error.rs` (`impl IntoPyErr for QueryError`)
 **Verified by**: `test_soup.py::TestSoupErrors::test_invalid_selector_raises_value_error`, `test_navigation.py::TestScopedQueries::test_find_within_invalid_selector_raises`, `TestClosest::test_closest_raises_on_invalid_selector`, `test_fragment_and_extraction.py::TestCompiledSelector::test_compile_invalid_selector_raises`
@@ -197,7 +197,7 @@ WHEN `parse_batch(documents: list[str], n_threads=None)` is called THE SYSTEM SH
 **Verified by**: `test_batch.py::TestParseBatch` (simple, preserves_order, with_threads, empty_list, single_document, large_documents, returns_soup_instances, soups_are_independent)
 
 ### FR-PY-026: parse_batch errors
-WHEN any document fails to parse THE SYSTEM SHALL raise `ValueError("document <index>: <cause>")` for the first failing index in input order; WHEN the thread pool cannot be built THE SYSTEM SHALL raise `RuntimeError`. `parse_batch` always uses the default `SoupConfig` (no config parameter).
+WHEN any document fails to parse THE SYSTEM SHALL raise `ValueError("document <index>: <cause>")` for the first failing index in input order; WHEN the thread pool cannot be built THE SYSTEM SHALL raise `RuntimeError`. `parse_batch(documents, n_threads=None, config=None)` SHALL apply `config` to every document and use the default without it.
 **Priority**: must
 **Source**: `lib.rs` (`parse_batch` collect)
 **Verified by**: `test_acceptance_bindings.py::test_parse_batch_error_names_first_failing_index`. RuntimeError path: none found.
@@ -266,7 +266,7 @@ Python sources SHALL pass `ruff` (rules E, W, F, I, B, C4, UP, ARG, SIM; line le
 
 | Case | Behavior | Source |
 |---|---|---|
-| Invalid selector | `ValueError("Invalid CSS selector: ...")` | `error.rs` |
+| Invalid selector | `ValueError("invalid selector at line L, column C: ...")` | `error.rs` |
 | Missing attribute via `tag["x"]` | `KeyError` | `tag.rs` |
 | Missing attribute via `get` | `None` | `tag.rs` |
 | `from_file` missing / non-UTF-8 file | `ValueError("Failed to read file: ...")` | `soup.rs` |
@@ -276,7 +276,9 @@ Python sources SHALL pass `ruff` (rules E, W, F, I, B, C4, UP, ARG, SIM; line le
 | Strict mode, no doctype or stray end tag | `ValueError` | core |
 | Blank input | empty document | FR-PY-005 |
 | Non-str item in `documents` | `TypeError` from `Vec<String>` extraction (untested) | `lib.rs` |
-| Leaf `Tag` in boolean context | falsy (`__len__` is 0, no `__bool__`) | `tag.rs` |
+| Leaf `Tag` in boolean context | truthy (`__bool__` returns `True`); an empty `Soup` is falsy | `tag.rs` |
+| `Tag.get(name, default)` | `default` returned unchanged when the attribute is missing | `tag.rs` |
+| `Tag.matches(sel)` / `matches_compiled(c)` | tests the element against the whole document, `:scope` is the element | `tag.rs` |
 
 ## 7. Success Criteria
 
@@ -288,16 +290,10 @@ Python sources SHALL pass `ruff` (rules E, W, F, I, B, C4, UP, ARG, SIM; line le
 ## 8. Agent Boundaries
 
 - **Always**: keep `__init__.pyi` in sync with `src/*.rs`; keep Python semantics aligned with [[parity-matrix]]; document behavior changes in `CHANGELOG.md`.
-- **Ask first**: changing exception types, adding a `config` argument to `parse_batch`, changing `__eq__`/`__hash__` or truthiness, dropping an `abi3` target.
+- **Ask first**: changing exception types, changing `__eq__`/`__hash__` or truthiness, dropping an `abi3` target.
 - **Never**: use `unsafe`, add `unwrap`/`expect` outside tests, expose mutable DOM, edit generated artifacts of other bindings.
 
 ## 9. Open Questions
-
-> [!question] Truthiness of Tag and Soup
-> `Tag` defines `__len__` (child element count) but no `__bool__`, so `if tag:` is false for an element without child elements, and `if soup:` is false for an empty document. `[NEEDS CLARIFICATION: add __bool__ returning True for Tag?]` (`crates/scrape-py/src/tag.rs`).
-
-> [!question] `parse_batch` has no `config`
-> Node `parseBatch(documents, config?)` accepts a config; Python always uses defaults (`lib.rs`), so batch parsing cannot enable strict mode or raise `max_depth`. README does not mention it.
 
 > [!question] `preserve_whitespace` and `include_comments` never verified at binding level
 > Tests only check that the fields round-trip; no binding test parses with them and inspects output.

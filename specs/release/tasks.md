@@ -107,7 +107,7 @@ flowchart LR
 ### T-REL-010: Gate crates.io publication on builds
 **Context**: `publish-crates` needs only `validate`.
 **Spec reference**: [[spec#9. Open Questions]]
-- [ ] Make `publish-crates` depend on `build-cli`, `build-python`, `build-node` or document the intent
+- [x] Make `publish-crates` depend on `build-cli`, `build-python`, `build-node` or document the intent
 **Dependencies**: T-REL-002
 **Files**: `release.yml`
 **Complexity**: S

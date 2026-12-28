@@ -3,6 +3,8 @@
 use scrape_core::query::CompiledSelector as CoreCompiledSelector;
 use wasm_bindgen::prelude::*;
 
+use crate::error::{js_error, string_arg};
+
 /// A pre-compiled CSS selector for efficient repeated matching.
 ///
 /// Compiled selectors avoid the overhead of parsing the selector string on each query.
@@ -24,6 +26,7 @@ pub struct CompiledSelector {
 }
 
 #[wasm_bindgen]
+#[expect(clippy::needless_pass_by_value, reason = "wasm-bindgen passes arguments by value")]
 impl CompiledSelector {
     /// Compile a CSS selector string.
     ///
@@ -33,11 +36,12 @@ impl CompiledSelector {
     ///
     /// # Errors
     ///
-    /// Returns an error if the selector is invalid.
-    pub fn compile(selector: &str) -> Result<Self, JsError> {
-        CoreCompiledSelector::compile(selector)
-            .map(|inner| Self { inner })
-            .map_err(|e| JsError::new(&e.to_string()))
+    /// Returns an error if the selector is invalid or not a string.
+    pub fn compile(
+        #[wasm_bindgen(unchecked_param_type = "string")] selector: JsValue,
+    ) -> Result<Self, JsValue> {
+        let selector = string_arg(&selector, "selector")?;
+        CoreCompiledSelector::compile(&selector).map(|inner| Self { inner }).map_err(js_error)
     }
 
     /// Get the original selector string.

@@ -1,6 +1,6 @@
 //! Selector explanation and performance analysis.
 
-use super::{CompiledSelector, QueryResult, find::is_indexed, specificity::Specificity};
+use super::{CompiledSelector, QueryResult, find::Lookup, specificity::Specificity};
 use crate::dom::Document;
 
 /// Performance hint for selector optimization.
@@ -37,7 +37,7 @@ pub enum OptimizationHint {
 pub struct SelectorExplanation {
     /// The original selector string.
     pub source: String,
-    /// Parsed specificity.
+    /// Parsed specificity; for a selector list, the highest one in the list.
     pub specificity: Specificity,
     /// Human-readable description of what the selector matches.
     pub description: String,
@@ -61,7 +61,7 @@ impl SelectorExplanation {
         let specificity = calculate_specificity(selector);
         let structure = Structure::of(selector);
         let description = generate_description(selector.source(), &structure);
-        let (performance_notes, hints) = analyze_performance(selector.source(), &structure);
+        let (performance_notes, hints) = analyze_performance(selector, &structure);
 
         Self {
             source: selector.source().to_string(),
@@ -120,33 +120,20 @@ impl SelectorExplanation {
 
 // Internal functions for analysis
 
+/// The highest specificity in the list, as `selectors` computes it.
 fn calculate_specificity(selector: &CompiledSelector) -> Specificity {
-    use selectors::parser::Component;
+    // One 10-bit field per count, ids highest, so the packed values order like the triples.
+    const FIELD: u32 = (1 << 10) - 1;
 
-    let mut ids = 0u32;
-    let mut classes = 0u32;
-    let mut elements = 0u32;
+    let packed = selector
+        .selector_list()
+        .slice()
+        .iter()
+        .map(selectors::parser::Selector::specificity)
+        .max()
+        .unwrap_or_default();
 
-    for sel in selector.selector_list().slice() {
-        for component in sel.iter_raw_parse_order_from(0) {
-            match component {
-                Component::ID(_) => ids += 1,
-                Component::Class(_)
-                | Component::AttributeInNoNamespace { .. }
-                | Component::AttributeInNoNamespaceExists { .. }
-                | Component::AttributeOther(_)
-                | Component::NonTSPseudoClass(_)
-                | Component::Negation(_)
-                | Component::Is(_)
-                | Component::Where(_)
-                | Component::Has(_) => classes += 1,
-                Component::LocalName(_) | Component::PseudoElement(_) => elements += 1,
-                _ => {}
-            }
-        }
-    }
-
-    Specificity::new(ids, classes, elements)
+    Specificity::new(packed >> 20, (packed >> 10) & FIELD, packed & FIELD)
 }
 
 /// What the combinators and simple selectors of a parsed selector list look like.
@@ -224,7 +211,7 @@ fn generate_description(source: &str, structure: &Structure) -> String {
 }
 
 fn analyze_performance(
-    source: &str,
+    selector: &CompiledSelector,
     structure: &Structure,
 ) -> (Vec<String>, Vec<OptimizationHint>) {
     let mut notes = Vec::new();
@@ -243,12 +230,17 @@ fn analyze_performance(
         });
     }
 
-    if matches!(structure.lone, Some(Lone::Id(_))) && is_indexed(source) {
-        notes.push("ID selector - uses fast indexed lookup".to_string());
+    let indexed = match selector.lookup() {
+        Lookup::Id(_) => Some("ID"),
+        Lookup::Class(_) => Some("Class"),
+        Lookup::Scan => None,
+    };
+    if let Some(kind) = indexed {
+        notes.push(format!("{kind} selector - uses fast indexed lookup"));
         hints.push(OptimizationHint::Optimal);
     }
 
-    if source.len() > 30 || depth > 2 {
+    if selector.source().len() > 30 || depth > 2 {
         hints.push(OptimizationHint::CacheSelector);
     }
 
@@ -329,6 +321,13 @@ mod tests {
     fn test_explain_id_selector_optimal() {
         let explanation = explain("#myid").unwrap();
         assert!(explanation.hints.contains(&OptimizationHint::Optimal));
+    }
+
+    #[test]
+    fn test_explain_class_selector_optimal() {
+        let explanation = explain(".item").unwrap();
+        assert!(explanation.hints.contains(&OptimizationHint::Optimal));
+        assert_eq!(explanation.performance_notes, ["Class selector - uses fast indexed lookup"]);
     }
 
     #[test]

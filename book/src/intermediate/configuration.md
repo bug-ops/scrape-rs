@@ -62,7 +62,7 @@ config.preserveWhitespace = true;
 const soup = new Soup('<p>kept</p>', config);
 ```
 
-> **Note.** A WebAssembly `SoupConfig` is handed to Rust by value, which consumes the JavaScript object. Create a new `SoupConfig` for each `Soup` instead of reusing one.
+One configuration object serves any number of documents in every language.
 
 ## `max_depth`: guard against hostile nesting
 
@@ -141,7 +141,7 @@ assert_eq!(kept.find("div")?.expect("div").text(), "x");
 
 ## Batches and fragments
 
-Rust's `parse_fragment_with_config` and `parse_batch_with_config` take the same `SoupConfig`; see [HTML Fragments](fragments.md) and [Batch and Parallel Parsing](../advanced/batch.md). In Python, `parse_batch` has no `config` argument, and neither has WebAssembly's `parseBatch`; Node.js's `parseBatch(documents, config)` does.
+Fragment and batch parsing take the same configuration in every language; see [HTML Fragments](fragments.md) and [Batch and Parallel Parsing](../advanced/batch.md).
 
 ## What's Next
 

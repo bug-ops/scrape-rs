@@ -21,7 +21,7 @@ All four libraries wrap the same Rust core, so they find the same elements and r
 | Parse a file | `Soup::from_file(path)` | `Soup.from_file(path, config=None)` | `Soup.fromFile(path, config?)` | not available |
 | Parse a fragment | `parse_fragment[_with_context\|_with_config]` | `Soup.parse_fragment(html, context=None, config=None)` | `Soup.parseFragment(html, context?, config?)` | `Soup.parseFragment(html, context?, config?)` |
 | Compile a selector | `CompiledSelector::compile(sel)` | `compile_selector(sel)` | `CompiledSelector.compile(sel)` | `CompiledSelector.compile(sel)` |
-| Parse a batch | `parallel::parse_batch*` | `parse_batch(docs, n_threads=None)` | `parseBatch(docs, config?)` | `parseBatch(docs)` (sequential) |
+| Parse a batch | `parallel::parse_batch_with_config` | `parse_batch(docs, n_threads=None, config=None)` | `parseBatch(docs, config?)` | `parseBatch(docs, config?)` (sequential) |
 | Version | n/a | `scrape_rs.__version__` | `version()` | `version()` |
 | Config type | `SoupConfig` + builder | `SoupConfig(...)` | plain object | `SoupConfig` class with setters |
 
@@ -47,7 +47,7 @@ All four libraries wrap the same Rust core, so they find the same elements and r
 | Name | `name()` | `name` | `name` |
 | Text | `text()` | `text` | `text` |
 | Inner / outer HTML | `inner_html()`, `outer_html()` | `inner_html`, `outer_html` | `innerHTML`, `outerHTML` |
-| Attribute | `get(n)` | `get(n)`, `tag[n]` | `get(n)`, `attr(n)` |
+| Attribute | `get(n)` | `get(n, default=None)`, `tag[n]` | `get(n)`, `attr(n)` |
 | Has attribute | `has_attr(n)` | `has_attr(n)`, `n in tag` | `hasAttr(n)` |
 | All attributes | `attrs()` | `attrs` | `attrs` |
 | Classes | `classes()`, `has_class(c)` | `classes`, `has_class(c)` | `classes`, `hasClass(c)` |
@@ -57,6 +57,8 @@ All four libraries wrap the same Rust core, so they find the same elements and r
 | Descendants | `descendants()` | `descendants` | `descendants` |
 | Ancestors | `parents()`, `ancestors()` | `parents`, `ancestors` | `parents`, `ancestors` |
 | Nearest ancestor | `closest(sel)` | `closest(sel)` | `closest(sel)` |
+| Test against a selector | `matches(sel)`, `matches_compiled(c)` | `matches(sel)`, `matches_compiled(c)` | `matches(sel)`, `matchesCompiled(c)` |
+| Same element | `==` | `==` | `equals(other)` |
 | Scoped queries | `find`, `find_all`, `select`, `*_compiled`, `select_text`, `select_attr` | same | camelCase |
 | Text nodes | `text_nodes()` | `text_nodes()` (method) | `textNodes` (getter) |
 | Children by name / class | `children_by_name(n)`, `children_by_class(c)` | same | `childrenByName`, `childrenByClass` |
@@ -69,6 +71,9 @@ All four libraries wrap the same Rust core, so they find the same elements and r
 - `children_by_name` ignores ASCII case, and `text_nodes` returns the descendant text in document order.
 - Navigation properties return elements only; `prev_*` siblings and ancestors come nearest first; `closest` excludes the element itself.
 - Class matching is case-sensitive; attribute and tag names are not.
+- Attributes keep their source order in `attrs` and in serialized HTML; of duplicate names the first one wins. JavaScript objects are the exception: in Node.js and WebAssembly, `attrs` lists integer-like names first (`1`, `2`, then the rest).
+- Text inside `<script>`, `<style>`, and the other raw text elements of HTML is serialized as written, without escaping.
+- An invalid selector gives the same error text, for example `invalid selector at line 1, column 5: unexpected end of input`.
 - Defaults: `max_depth` 512, everything else `false`.
 
 All four bindings run a shared test fixture of 36 cases against the Rust results (parse, find, navigation, text), which is what keeps the core behaviors aligned.
@@ -77,16 +82,12 @@ All four bindings run a shared test fixture of 36 cases against the Rust results
 
 | Topic | Difference |
 |-------|------------|
-| Attribute order | `attrs` and serialized attributes have no guaranteed order in any language |
-| Python truthiness | A `Tag` without child elements is falsy; compare with `is None` |
+| Python truthiness | A `Tag` is always truthy; a `Soup` of an empty document is falsy |
 | Python `from_file` | Takes `str` only; I/O errors are `ValueError`, not `OSError` |
 | Python `attr()` | Missing: use `get` or `tag[name]` |
-| JavaScript identity | `===` between two lookups of the same element is `false` |
+| JavaScript identity | `===` between two lookups of the same element is `false`; use `equals` |
 | Node.js `compileSelector` | No such function: use `CompiledSelector.compile` |
-| `parse_batch` config | Node.js takes one; Python and WebAssembly do not |
 | Threads | Python and Node.js parse batches in parallel; WebAssembly is sequential |
-| WebAssembly config | Consumed when passed to `new Soup`; create one per document |
-| Selector error text | Python and Node.js prefix `Invalid CSS selector:`; Rust and WebAssembly say `invalid selector:` |
 | Rust `Soup::parse` | Never fails (deep nesting gives an empty document); other languages raise |
 
 ## Only in some languages

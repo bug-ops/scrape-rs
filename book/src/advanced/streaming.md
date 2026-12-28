@@ -56,7 +56,7 @@ assert!(finished.stats().bytes_processed > 0);
 # Ok::<(), scrape_core::Error>(())
 ```
 
-`on_element` handlers receive a `StreamingElement` with `tag_name()`, `get_attribute(name)`, `has_attribute(name)`, and `attributes()`. Return `Ok(())`, or an `Err` to abort the stream.
+`on_element` handlers receive a `StreamingElement` with `tag_name()`, `get_attribute(name)`, `has_attribute(name)`, and `attributes()`. Attribute values are decoded, as in `Soup`, and `set_attribute` takes plain text. Return `Ok(())`, or an `Err` to abort the stream.
 
 ## Text and end tags
 
@@ -85,7 +85,7 @@ assert_eq!(*text.lock().expect("lock"), "Hello &amp; worldtwo");
 # Ok::<(), scrape_core::Error>(())
 ```
 
-`on_end_tag(selector, |name| ...)` runs when a matching element's end tag is seen. Void elements such as `<br>` have no end tag and never reach it.
+`on_end_tag(selector, |name| ...)` runs when a matching element's end tag is seen. Void elements such as `<br>` and implicitly closed elements, such as an `<li>` ended by the next one, have no end tag and never reach it.
 
 ## Rewrite HTML
 
@@ -170,6 +170,8 @@ Handler selectors use `lol_html`'s matcher, a **smaller** language than the one 
 - sibling combinators `+` and `~`
 - some pseudo-classes, for example `:empty` and `:last-child`
 - pseudo-elements and empty selectors
+
+Selectors compare an attribute value as it is written in the source, while `get_attribute` returns it decoded ([#438](https://github.com/bug-ops/scrape-rs/issues/438)). For `<a href="?a=1&amp;b=2">`, the selector `a[href="?a=1&amp;b=2"]` matches and `a[href="?a=1&b=2"]` does not. The same applies to `.class` and `#id`.
 
 Registration returns the error, so an unsupported selector shows up at start-up:
 

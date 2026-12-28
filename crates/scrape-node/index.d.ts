@@ -268,7 +268,13 @@ export declare class Tag {
    * @returns True if the attribute exists
    */
   hasAttr(name: string): boolean
-  /** Get all attributes as an object. */
+  /**
+   * Get all attributes as an object.
+   *
+   * # Errors
+   *
+   * Returns an error if the JavaScript engine cannot create or fill the object.
+   */
   get attrs(): Record<string, string>
   /**
    * Check if the element has a specific class.
@@ -305,6 +311,27 @@ export declare class Tag {
    * Returns an error if the selector is invalid.
    */
   closest(selector: string): Tag | null
+  /**
+   * Check whether this element matches a CSS selector.
+   *
+   * The selector is matched against the whole document; `:scope` is this element.
+   *
+   * @param selector - CSS selector string
+   * @returns True if the element matches
+   * @throws Error if the selector syntax is invalid
+   *
+   * # Errors
+   *
+   * Returns an error if the selector is invalid.
+   */
+  matches(selector: string): boolean
+  /**
+   * Check whether this element matches a compiled selector.
+   *
+   * @param selector - A compiled CSS selector
+   * @returns True if the element matches
+   */
+  matchesCompiled(selector: CompiledSelector): boolean
   /** Get all following sibling elements. */
   get nextSiblings(): Array<Tag>
   /** Get all preceding sibling elements (in reverse order). */
@@ -444,6 +471,15 @@ export declare class Tag {
    * Returns an error if the selector is invalid.
    */
   selectAttr(selector: string, attr: string): Array<string | undefined | null>
+  /**
+   * Check whether another `Tag` refers to the same element of the same document.
+   *
+   * Every lookup returns a new JavaScript object, so `===` cannot answer this.
+   *
+   * @param other - The tag to compare with
+   * @returns True for the same element of the same parsed document
+   */
+  equals(other: Tag): boolean
 }
 
 /**
@@ -487,7 +523,7 @@ export declare function parseBatch(documents: Array<string>, config?: SoupConfig
  * ```
  */
 export interface SoupConfig {
-  /** Maximum nesting depth for DOM tree. Default: 512 */
+  /** Maximum nesting depth for DOM tree, an integer from 0 to 4294967295. Default: 512 */
   maxDepth?: number
   /** Enable strict parsing mode. Default: false */
   strictMode?: boolean

@@ -106,8 +106,8 @@ Single-thread parsing in WASM; allocation cost per wrapper. Size controlled by `
 |---|---|---|---|
 | `init()` / `initWasm()` | called once before other exports | glue ready, panic hook set | double init behavior is wasm-bindgen defined |
 | `new SoupConfig()` | none | defaults 512/false/false/false | setting `maxDepth` > u32 range wraps via JS number conversion |
-| `new Soup(html, config?)` | module initialized | immutable document | throws on strict violation or depth overflow; config handle consumed |
-| `Soup.parseFragment(html, context?, config?)` | module initialized | wrapper-free fragment | unknown context core-defined; config consumed |
+| `new Soup(html, config?)` | module initialized | immutable document | throws on strict violation or depth overflow |
+| `Soup.parseFragment(html, context?, config?)` | module initialized | wrapper-free fragment | unknown context core-defined |
 | `find/findAll/select` | valid selector | document order | throws `Error` on invalid selector |
 | `selectText/selectAttr` | valid selector | one entry per match; `undefined` for missing attribute | |
 | `Tag` getters | live tag | snapshot arrays, elements only | wrappers must be `free()`d or GC'd; no cross-Worker sharing |

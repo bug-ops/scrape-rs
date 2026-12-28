@@ -28,7 +28,7 @@
     "test": "wasm-pack test --headless --firefox",
     "test:chrome": "wasm-pack test --headless --chrome",
     "test:safari": "wasm-pack test --headless --safari",
-    "lint": "biome check js/ scripts/",
+    "lint": "biome check js/ scripts/ tests/",
     "size": "bash scripts/analyze-size.sh"
   },
   "repository": {
@@ -54,6 +54,6 @@
     "@biomejs/biome": "^2.6.12"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   }
 }

@@ -95,47 +95,34 @@ Building --build()--> Queryable --seal()--> Sealed
 
 | State | You can | You cannot |
 |-------|---------|------------|
-| `Building` | create and attach nodes | query or look up by index |
+| `Building` | be assembled by the parser | query or look up by index |
 | `Queryable` (the public `Document` alias) | query, navigate | modify |
 | `Sealed` | everything `Queryable` allows | ever modify again, by contract |
 
-The parser drives a document through `Building` and hands you a `Queryable` one. The compiler enforces the order: mutating methods exist only on `DocumentImpl<Building>`, so code that tries to edit a parsed document does not compile.
+The parser drives a document through `Building` and hands you a `Queryable` one. Only the parser changes a tree: the mutating methods are private to the crate, so a tree with a cycle or a node attached twice cannot be built.
 
 ```rust,compile_fail
-use std::collections::HashMap;
+use scrape_core::{Building, DocumentImpl, NodeId};
 
-use scrape_core::Document;
-
-let mut doc = Document::default();
-doc.create_element("div", HashMap::new()); // error: no such method on a Queryable document
+fn mutate(doc: &mut DocumentImpl<Building>, parent: NodeId, child: NodeId) {
+    doc.append_child(parent, child); // error: `append_child` is private
+}
 ```
 
-You can build a tree by hand when you generate documents rather than parse them:
+To work with the tree directly, parse a document and navigate it by `NodeId`:
 
 ```rust
-use std::collections::HashMap;
+use scrape_core::{Html5everParser, Parser, query};
 
-use scrape_core::{Building, DocumentImpl, query};
-
-let mut doc = DocumentImpl::<Building>::new();
-
-let mut attrs = HashMap::new();
-attrs.insert("id".to_string(), "top".to_string());
-let root = doc.create_element("div", attrs);
-let text = doc.create_text("hello");
-
-doc.append_child(root, text);
-doc.set_root(root);
-
-let doc = doc.build(); // Building -> Queryable: the id/class index is built here
+let doc = Html5everParser.parse(r#"<div id="top">hello</div>"#)?;
 let found = query::find(&doc, "#top")?.expect("the div");
 assert_eq!(doc.children(found).count(), 1);
 
 let _sealed = doc.seal(); // Queryable -> Sealed: no further change possible
-# Ok::<(), scrape_core::QueryError>(())
+# Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-`query::find` and `query::find_all` operate on a `&Document` and return `NodeId`s, which is the layer `Soup` and `Tag` are built on. Mutators on a `Building` document are low-level: they do not verify that a tree stays well-formed (for example, they do not prevent cycles), so treat hand-built trees with care.
+`query::find` and `query::find_all` operate on a `&Document` and return `NodeId`s, which is the layer `Soup` and `Tag` are built on.
 
 ## Low-level parsing
 

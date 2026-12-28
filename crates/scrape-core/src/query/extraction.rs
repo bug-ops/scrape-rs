@@ -101,7 +101,7 @@ fn extract_attr(doc: &Document, node_id: NodeId, attr: &str) -> Option<String> {
     let node = doc.get(node_id)?;
 
     if let NodeKind::Element { attributes, .. } = &node.kind {
-        attributes.get(attr).cloned()
+        attributes.get(attr).map(str::to_owned)
     } else {
         None
     }

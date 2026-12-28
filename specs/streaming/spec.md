@@ -116,7 +116,7 @@ WHEN text inside an element matching the selector is parsed, THE SYSTEM SHALL in
 **Verified by**: `tests/acceptance_270.rs::test_on_text_receives_matching_text_across_chunks`
 
 ### FR-STRM-009: End-tag handler
-WHEN the end tag of an element matching the selector is reached, THE SYSTEM SHALL invoke the end-tag handler with the tag name; void and implicitly closed elements (no end tag, `end_tag_handlers()` returns `None`) SHALL never reach it. One handler instance is shared by all matched elements behind `Arc<Mutex<_>>`; a poisoned mutex is recovered.
+WHEN the end tag of an element matching the selector is reached, THE SYSTEM SHALL invoke the end-tag handler with the tag name; void elements and elements closed implicitly, including by the end tag of an ancestor, SHALL never reach it. One handler instance is shared by all matched elements behind `Arc<Mutex<_>>`; a poisoned mutex is recovered.
 **Priority**: must
 **Source**: `streaming/parser.rs:end_tag_handler`
 **Verified by**: `tests/acceptance_270.rs::test_on_end_tag_fires_for_matching_elements_only`
@@ -176,13 +176,13 @@ THE SYSTEM SHALL report `text_nodes_count` as the number of times a text handler
 **Verified by**: `tests/acceptance_270.rs::test_on_text_receives_matching_text_across_chunks`
 
 ### FR-STRM-019: Element read API
-WHEN a handler receives `&mut StreamingElement`, THE SYSTEM SHALL expose `tag_name()`, `has_attribute(name)`, `get_attribute(name) -> Option<String>` and `attributes() -> impl Iterator<Item=(String,String)>`.
+WHEN a handler receives `&mut StreamingElement`, THE SYSTEM SHALL expose `tag_name()`, `has_attribute(name)`, `get_attribute(name) -> Option<String>` and `attributes() -> impl Iterator<Item=(String,String)>`, with attribute values decoded as the DOM parser decodes them.
 **Priority**: must
 **Source**: `streaming/element.rs`
 **Verified by**: `tests/streaming.rs::test_streaming_element_handler`, `test_streaming_attribute_operations`, `test_streaming_selector_specificity`; `attributes()`: none found
 
 ### FR-STRM-020: Attribute mutation
-WHEN `set_attribute(name, value)` fails inside `lol_html` (invalid name), THE SYSTEM SHALL return `Error::HandlerError("failed to set attribute: ...")`; `remove_attribute` SHALL be a no-op for absent attributes.
+WHEN `set_attribute(name, value)` is called, THE SYSTEM SHALL take `value` as plain text and escape it, so that reading it back returns `value`. WHEN `set_attribute(name, value)` fails inside `lol_html` (invalid name), THE SYSTEM SHALL return `Error::HandlerError("failed to set attribute: ...")`; `remove_attribute` SHALL be a no-op for absent attributes.
 **Priority**: must
 **Source**: `streaming/element.rs:set_attribute`, `remove_attribute`
 **Verified by**: `tests/streaming.rs::test_streaming_attribute_operations`; invalid-name error path: none found

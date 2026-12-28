@@ -4,6 +4,10 @@
 /// - a = number of ID selectors
 /// - b = number of class selectors, attribute selectors, pseudo-classes
 /// - c = number of type selectors, pseudo-elements
+///
+/// The values follow the CSS rules: `:not()` counts as its argument, and a selector list has the
+/// specificity of its most specific selector. [`explain`](crate::explain) reports each count up to
+/// 1023 and clamps larger ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct Specificity {
     /// Number of ID selectors (#id).

@@ -98,8 +98,6 @@ if link is None:
     ...
 ```
 
-Do not write `if link:`: a `Tag` without child elements is falsy in scrape-rs.
-
 ### Searching by text, regexes, and functions
 
 BeautifulSoup accepts `string="..."`, regular expressions, and callables as filters. scrape-rs has only CSS selectors, so filter in Python:

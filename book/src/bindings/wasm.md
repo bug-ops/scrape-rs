@@ -80,9 +80,8 @@ console.log(products);
 | Initialization | `await init()` required |
 | Absent value | `undefined` (Node.js uses `null`) |
 | Files | No `fromFile`: fetch the text and pass it in |
-| `parseBatch` | Sequential, and takes no configuration |
+| `parseBatch` | Sequential |
 | `SoupConfig` | A class: `new SoupConfig()` and property setters |
-| Invalid selector message | `invalid selector: ...`, without the `Invalid CSS selector:` prefix |
 | Module format | ES module only |
 
 Everything else (`find`, `findAll`, `select`, `selectText`, `selectAttr`, `findCompiled`, navigation getters, `CompiledSelector.compile`) is spelled and behaves as in [Node.js](nodejs.md).
@@ -101,24 +100,24 @@ config.preserveWhitespace = true;
 const soup = new Soup('<p>kept</p>', config);
 ```
 
-Passing a `SoupConfig` to `new Soup(...)` hands its ownership to Rust. **Reusing the same object for a second `Soup` throws** `Attempt to use a moved value`. Create a fresh `SoupConfig` for each document:
+One `SoupConfig` serves any number of documents and batches:
 
 ```javascript
-const makeConfig = () => Object.assign(new SoupConfig(), { maxDepth: 64 });
-
-const a = new Soup('<p>a</p>', makeConfig());
-const b = new Soup('<p>b</p>', makeConfig());
+const a = new Soup('<p>a</p>', config);
+const b = new Soup('<p>b</p>', config);
 ```
+
+The setters check their values: a `maxDepth` that is not an integer from 0 to 4294967295 throws a `RangeError`, and a value of another type throws a `TypeError`.
 
 ## Errors
 
-Failures are thrown as `Error` objects:
+Failures are thrown as `Error` objects. An argument of the wrong type is a `TypeError`, and the module keeps working after it:
 
 ```javascript
 try {
   soup.find('div[');
 } catch (error) {
-  console.log(error.message); // invalid selector: invalid selector at line 0, column 5
+  console.log(error.message); // invalid selector at line 1, column 5: unexpected end of input
 }
 
 try {

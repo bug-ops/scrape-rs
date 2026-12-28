@@ -12,7 +12,7 @@ use std::{fmt::Write, hint::black_box};
 
 use criterion::{BenchmarkId, Criterion, Throughput, criterion_group, criterion_main};
 #[cfg(feature = "parallel")]
-use scrape_core::parallel::parse_batch;
+use scrape_core::{SoupConfig, parallel::parse_batch_with_config};
 
 const SMALL_DOC: &str = r#"<!DOCTYPE html>
 <html>
@@ -58,7 +58,7 @@ fn bench_batch_small_documents(c: &mut Criterion) {
         group.throughput(Throughput::Bytes(total_size as u64));
         group.bench_with_input(BenchmarkId::new("parallel", count), &docs, |b, docs| {
             b.iter(|| {
-                let results = parse_batch(black_box(docs));
+                let results = parse_batch_with_config(black_box(docs), &SoupConfig::default());
                 black_box(results);
             });
         });
@@ -86,7 +86,7 @@ fn bench_batch_medium_documents(c: &mut Criterion) {
         group.throughput(Throughput::Bytes(total_size as u64));
         group.bench_with_input(BenchmarkId::new("parallel", count), &docs, |b, docs| {
             b.iter(|| {
-                let results = parse_batch(black_box(docs));
+                let results = parse_batch_with_config(black_box(docs), &SoupConfig::default());
                 black_box(results);
             });
         });
@@ -115,7 +115,7 @@ fn bench_batch_large_documents(c: &mut Criterion) {
         group.throughput(Throughput::Bytes(total_size as u64));
         group.bench_with_input(BenchmarkId::new("parallel", count), &docs, |b, docs| {
             b.iter(|| {
-                let results = parse_batch(black_box(docs));
+                let results = parse_batch_with_config(black_box(docs), &SoupConfig::default());
                 black_box(results);
             });
         });
@@ -155,7 +155,7 @@ fn bench_batch_mixed_sizes(c: &mut Criterion) {
 
     group.bench_function("parallel", |b| {
         b.iter(|| {
-            let results = parse_batch(black_box(&mixed_docs));
+            let results = parse_batch_with_config(black_box(&mixed_docs), &SoupConfig::default());
             black_box(results);
         });
     });
@@ -180,9 +180,11 @@ fn bench_batch_query_after_parse(c: &mut Criterion) {
 
     group.bench_function("parallel_parse_then_query", |b| {
         b.iter(|| {
-            let results = parse_batch(black_box(&docs));
-            let query_results: Vec<_> =
-                results.iter().map(|soup| soup.find(".product-card").unwrap()).collect();
+            let results = parse_batch_with_config(black_box(&docs), &SoupConfig::default());
+            let query_results: Vec<_> = results
+                .iter()
+                .map(|soup| soup.as_ref().unwrap().find(".product-card").unwrap())
+                .collect();
             black_box(query_results);
         });
     });

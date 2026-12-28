@@ -25,6 +25,7 @@
 use wasm_bindgen::prelude::*;
 
 mod config;
+mod error;
 mod selector;
 mod soup;
 mod tag;
@@ -33,6 +34,11 @@ pub use config::SoupConfig;
 pub use selector::CompiledSelector;
 pub use soup::Soup;
 pub use tag::Tag;
+
+use crate::{
+    config::SoupConfigLike,
+    error::{js_error, string_arg, type_error},
+};
 
 /// Initialize the WASM module.
 ///
@@ -50,6 +56,7 @@ pub fn init() {
 /// For parallel processing in browsers, use Web Workers with separate WASM instances.
 ///
 /// @param documents - Array of HTML strings to parse
+/// @param config - Optional parsing configuration
 /// @returns Array of Soup documents
 ///
 /// @example
@@ -60,15 +67,31 @@ pub fn init() {
 ///
 /// # Errors
 ///
-/// Returns an error naming the first document that fails to parse.
+/// Returns a `TypeError` unless `documents` is an array of strings, the error of a rejected
+/// config, and otherwise an error naming the first document that fails to parse.
 #[wasm_bindgen(js_name = "parseBatch")]
-pub fn parse_batch(documents: Vec<String>) -> Result<Vec<Soup>, JsError> {
+#[expect(clippy::needless_pass_by_value, reason = "wasm-bindgen passes arguments by value")]
+pub fn parse_batch(
+    #[wasm_bindgen(unchecked_param_type = "string[]")] documents: JsValue,
+    config: Option<SoupConfigLike>,
+) -> Result<Vec<Soup>, JsValue> {
+    // An array-like value such as a string would otherwise be read element by element.
+    if !js_sys::Array::is_array(&documents) {
+        return Err(type_error("documents: array of strings expected"));
+    }
+    let documents = js_sys::Array::from(&documents)
+        .iter()
+        .enumerate()
+        .map(|(index, html)| string_arg(&html, &format!("documents[{index}]")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let core_config = SoupConfig::core_from_arg(config)?;
+
     documents
         .into_iter()
         .enumerate()
         .map(|(index, html)| {
-            let soup = scrape_core::Soup::parse_with_config(&html, SoupConfig::default().to_core())
-                .map_err(|e| JsError::new(&format!("document {index}: {e}")))?;
+            let soup = scrape_core::Soup::parse_with_config(&html, core_config.clone())
+                .map_err(|e| js_error(format_args!("document {index}: {e}")))?;
             Ok(Soup::from_core(soup))
         })
         .collect()

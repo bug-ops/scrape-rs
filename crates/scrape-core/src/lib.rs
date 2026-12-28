@@ -73,6 +73,8 @@
 //! let with_id = soup.find_all("[id]").unwrap();
 //! ```
 
+#![forbid(unsafe_code)]
+
 mod dom;
 mod error;
 #[cfg(feature = "parallel")]
@@ -91,11 +93,12 @@ pub mod utils;
 // Error types
 // DOM types
 pub use dom::{
-    AncestorsIter, Building, ChildrenIter, CommentMarker, DescendantsIter, Document, DocumentImpl,
-    DocumentIndex, DocumentState, ElementAncestorsIter, ElementChildrenIter,
-    ElementDescendantsIter, ElementMarker, ElementNextSiblingsIter, ElementPrevSiblingsIter,
-    ElementSiblingsIter, MutableState, NextSiblingsIter, Node, NodeId, NodeKind, NodeType,
-    PrevSiblingsIter, Queryable, QueryableState, Sealed, SiblingsIter, TagId, TextMarker,
+    AncestorsIter, Attributes, AttributesIter, Building, ChildrenIter, CommentMarker,
+    DescendantsIter, Document, DocumentImpl, DocumentIndex, DocumentState, ElementAncestorsIter,
+    ElementChildrenIter, ElementDescendantsIter, ElementMarker, ElementNextSiblingsIter,
+    ElementPrevSiblingsIter, ElementSiblingsIter, MutableState, Namespace, NextSiblingsIter, Node,
+    NodeId, NodeKind, NodeType, PrevSiblingsIter, Queryable, QueryableState, Sealed, SiblingsIter,
+    TagId, TextMarker,
 };
 pub use error::{Error, Result, SourcePosition, SourceSpan, SpanContext};
 // Parser types

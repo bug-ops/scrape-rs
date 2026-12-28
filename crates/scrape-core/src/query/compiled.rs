@@ -4,13 +4,15 @@ use selectors::SelectorList;
 
 use super::{
     QueryResult,
+    find::Lookup,
     selector::{ScrapeSelector, parse_selector},
 };
 
 /// A pre-compiled CSS selector for efficient repeated matching.
 ///
 /// Compiled selectors avoid the overhead of parsing the selector string on each query.
-/// They can be reused across multiple documents and queries.
+/// They can be reused across multiple documents and queries. A document-wide query for a bare
+/// `#id` or `.class` is answered from the document index, as with a selector string.
 ///
 /// # Examples
 ///
@@ -27,6 +29,7 @@ use super::{
 pub struct CompiledSelector {
     selector_list: SelectorList<ScrapeSelector>,
     source: String,
+    lookup: Lookup<Box<str>>,
 }
 
 impl CompiledSelector {
@@ -47,13 +50,19 @@ impl CompiledSelector {
     /// ```
     pub fn compile(selector: &str) -> QueryResult<Self> {
         let selector_list = parse_selector(selector)?;
-        Ok(Self { selector_list, source: selector.to_string() })
+        let lookup = Lookup::of(selector).into_owned();
+        Ok(Self { selector_list, source: selector.to_string(), lookup })
     }
 
     /// Returns the underlying selector list for matching.
     #[must_use]
     pub(crate) fn selector_list(&self) -> &SelectorList<ScrapeSelector> {
         &self.selector_list
+    }
+
+    /// How a document-wide query for this selector finds its matches.
+    pub(super) fn lookup(&self) -> &Lookup<Box<str>> {
+        &self.lookup
     }
 
     /// Returns the original selector string.

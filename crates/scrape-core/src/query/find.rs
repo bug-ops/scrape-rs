@@ -35,17 +35,12 @@ use crate::dom::{Document, NodeId};
 /// assert!(result.is_some());
 /// ```
 pub fn find(doc: &Document, selector: &str) -> QueryResult<Option<NodeId>> {
-    match IndexedSelector::of(selector) {
-        Some(IndexedSelector::Id(id)) => return Ok(doc.index().get_by_id(id)),
-        Some(IndexedSelector::Class(class)) => {
-            return Ok(doc.index().get_by_class(class).first().copied());
-        }
-        None => {}
+    if let Some(ids) = Lookup::of(selector).indexed(doc) {
+        return Ok(ids.first().copied());
     }
 
-    // Fall back to full selector matching
     let selectors = parse_selector(selector)?;
-    Ok(find_with_selector(doc, &selectors))
+    Ok(scan(doc, &selectors).next())
 }
 
 /// Finds all elements matching a CSS selector.
@@ -67,20 +62,18 @@ pub fn find(doc: &Document, selector: &str) -> QueryResult<Option<NodeId>> {
 /// assert_eq!(items.len(), 3);
 /// ```
 pub fn find_all(doc: &Document, selector: &str) -> QueryResult<Vec<NodeId>> {
-    match IndexedSelector::of(selector) {
-        Some(IndexedSelector::Id(id)) => return Ok(doc.index().get_all_by_id(id).to_vec()),
-        Some(IndexedSelector::Class(class)) => return Ok(doc.index().get_by_class(class).to_vec()),
-        None => {}
+    if let Some(ids) = Lookup::of(selector).indexed(doc) {
+        return Ok(ids.to_vec());
     }
 
-    // Fall back to full selector matching
     let selectors = parse_selector(selector)?;
-    Ok(find_all_with_selector(doc, &selectors))
+    Ok(scan(doc, &selectors).collect())
 }
 
 /// Finds the first element matching a CSS selector within a subtree.
 ///
-/// The search starts from the given scope node and only includes its descendants.
+/// The search starts from the given scope node and only includes its descendants. `:scope` in the
+/// selector stands for that node, so `:scope > p` selects its direct `p` children.
 ///
 /// # Errors
 ///
@@ -100,7 +93,7 @@ pub fn find_all(doc: &Document, selector: &str) -> QueryResult<Vec<NodeId>> {
 /// // Find div#a first
 /// let scope = doc
 ///     .nodes()
-///     .find(|(_, n)| n.kind().attributes().and_then(|a| a.get("id")) == Some(&"a".to_string()))
+///     .find(|(_, n)| n.kind().attributes().and_then(|a| a.get("id")) == Some("a"))
 ///     .map(|(id, _)| id)
 ///     .unwrap();
 ///
@@ -109,10 +102,12 @@ pub fn find_all(doc: &Document, selector: &str) -> QueryResult<Vec<NodeId>> {
 /// ```
 pub fn find_within(doc: &Document, scope: NodeId, selector: &str) -> QueryResult<Option<NodeId>> {
     let selectors = parse_selector(selector)?;
-    Ok(find_within_with_selector(doc, scope, &selectors))
+    Ok(scan_within(doc, scope, &selectors).next())
 }
 
 /// Finds all elements matching a CSS selector within a subtree.
+///
+/// `:scope` in the selector stands for the scope node.
 ///
 /// # Errors
 ///
@@ -120,110 +115,38 @@ pub fn find_within(doc: &Document, scope: NodeId, selector: &str) -> QueryResult
 /// syntax is invalid.
 pub fn find_all_within(doc: &Document, scope: NodeId, selector: &str) -> QueryResult<Vec<NodeId>> {
     let selectors = parse_selector(selector)?;
-    Ok(find_all_within_with_selector(doc, scope, &selectors))
+    Ok(scan_within(doc, scope, &selectors).collect())
 }
 
-/// Finds the first element matching a pre-parsed selector.
-///
-/// Use this for repeated queries with the same selector to avoid re-parsing.
-#[must_use]
-pub fn find_with_selector(
-    doc: &Document,
-    selectors: &SelectorList<ScrapeSelector>,
-) -> Option<NodeId> {
-    let root = doc.root()?;
-    let mut caches = SelectorCaches::default();
-
-    // Check root first
-    if matches_selector_with_caches(doc, root, selectors, &mut caches) {
-        return Some(root);
-    }
-
-    // Then check descendants
-    for id in doc.descendants(root) {
-        if let Some(node) = doc.get(id)
-            && node.kind.is_element()
-            && matches_selector_with_caches(doc, id, selectors, &mut caches)
-        {
-            return Some(id);
-        }
-    }
-
-    None
+/// Elements of the document that match `selectors`, in document order.
+fn scan<'a>(
+    doc: &'a Document,
+    selectors: &'a SelectorList<ScrapeSelector>,
+) -> impl Iterator<Item = NodeId> + 'a {
+    let elements = doc
+        .root()
+        .into_iter()
+        .flat_map(|root| std::iter::once(root).chain(doc.descendants(root).elements()));
+    matching(doc, elements, selectors, None)
 }
 
-/// Finds all elements matching a pre-parsed selector.
-#[must_use]
-pub fn find_all_with_selector(
-    doc: &Document,
-    selectors: &SelectorList<ScrapeSelector>,
-) -> Vec<NodeId> {
-    let mut results = Vec::new();
-
-    let Some(root) = doc.root() else {
-        return results;
-    };
-
-    let mut caches = SelectorCaches::default();
-
-    // Check root first
-    if matches_selector_with_caches(doc, root, selectors, &mut caches) {
-        results.push(root);
-    }
-
-    // Then check descendants
-    for id in doc.descendants(root) {
-        if let Some(node) = doc.get(id)
-            && node.kind.is_element()
-            && matches_selector_with_caches(doc, id, selectors, &mut caches)
-        {
-            results.push(id);
-        }
-    }
-
-    results
-}
-
-/// Finds the first element matching a selector within a subtree.
-#[must_use]
-pub fn find_within_with_selector(
-    doc: &Document,
+/// Descendant elements of `scope` that match `selectors`, in document order.
+fn scan_within<'a>(
+    doc: &'a Document,
     scope: NodeId,
-    selectors: &SelectorList<ScrapeSelector>,
-) -> Option<NodeId> {
-    let mut caches = SelectorCaches::default();
-
-    for id in doc.descendants(scope) {
-        if let Some(node) = doc.get(id)
-            && node.kind.is_element()
-            && matches_selector_with_caches(doc, id, selectors, &mut caches)
-        {
-            return Some(id);
-        }
-    }
-    None
+    selectors: &'a SelectorList<ScrapeSelector>,
+) -> impl Iterator<Item = NodeId> + 'a {
+    matching(doc, doc.descendants(scope).elements(), selectors, Some(scope))
 }
 
-/// Finds all elements matching a selector within a subtree.
-#[must_use]
-pub fn find_all_within_with_selector(
-    doc: &Document,
-    scope: NodeId,
-    selectors: &SelectorList<ScrapeSelector>,
-) -> Vec<NodeId> {
-    let mut results = Vec::new();
+fn matching<'a>(
+    doc: &'a Document,
+    elements: impl Iterator<Item = NodeId> + 'a,
+    selectors: &'a SelectorList<ScrapeSelector>,
+    scope: Option<NodeId>,
+) -> impl Iterator<Item = NodeId> + 'a {
     let mut caches = SelectorCaches::default();
-
-    for id in doc.descendants(scope) {
-        if let Some(node) = doc.get(id)
-            && node.kind.is_element()
-            && matches_selector_with_caches(doc, id, selectors, &mut caches)
-        {
-            results.push(id);
-        }
-    }
-
-    results
+    elements.filter(move |&id| matches_selector_with_caches(doc, id, selectors, scope, &mut caches))
 }
 
 /// Finds the first element matching a compiled selector.
@@ -245,7 +168,10 @@ pub fn find_all_within_with_selector(
 /// ```
 #[must_use]
 pub fn find_compiled(doc: &Document, selector: &CompiledSelector) -> Option<NodeId> {
-    find_with_selector(doc, selector.selector_list())
+    selector
+        .lookup()
+        .indexed(doc)
+        .map_or_else(|| scan(doc, selector.selector_list()).next(), |ids| ids.first().copied())
 }
 
 /// Finds all elements matching a compiled selector.
@@ -267,7 +193,10 @@ pub fn find_compiled(doc: &Document, selector: &CompiledSelector) -> Option<Node
 /// ```
 #[must_use]
 pub fn find_all_compiled(doc: &Document, selector: &CompiledSelector) -> Vec<NodeId> {
-    find_all_with_selector(doc, selector.selector_list())
+    selector
+        .lookup()
+        .indexed(doc)
+        .map_or_else(|| scan(doc, selector.selector_list()).collect(), <[NodeId]>::to_vec)
 }
 
 /// Finds the first element matching a compiled selector within a subtree.
@@ -289,7 +218,7 @@ pub fn find_all_compiled(doc: &Document, selector: &CompiledSelector) -> Vec<Nod
 /// // Find div#a first
 /// let scope = doc
 ///     .nodes()
-///     .find(|(_, n)| n.kind().attributes().and_then(|a| a.get("id")) == Some(&"a".to_string()))
+///     .find(|(_, n)| n.kind().attributes().and_then(|a| a.get("id")) == Some("a"))
 ///     .map(|(id, _)| id)
 ///     .unwrap();
 ///
@@ -302,7 +231,7 @@ pub fn find_within_compiled(
     scope: NodeId,
     selector: &CompiledSelector,
 ) -> Option<NodeId> {
-    find_within_with_selector(doc, scope, selector.selector_list())
+    scan_within(doc, scope, selector.selector_list()).next()
 }
 
 /// Finds all elements matching a compiled selector within a subtree.
@@ -312,29 +241,49 @@ pub fn find_all_within_compiled(
     scope: NodeId,
     selector: &CompiledSelector,
 ) -> Vec<NodeId> {
-    find_all_within_with_selector(doc, scope, selector.selector_list())
+    scan_within(doc, scope, selector.selector_list()).collect()
 }
 
-/// A selector that the document index answers without parsing.
-enum IndexedSelector<'a> {
-    Id(&'a str),
-    Class(&'a str),
+/// How a document-wide query finds its matches.
+///
+/// `#id` and `.class` are listed by the document index and need no parsing; everything else is
+/// matched element by element. Scoped queries always match element by element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Lookup<S> {
+    Id(S),
+    Class(S),
+    Scan,
 }
 
-impl<'a> IndexedSelector<'a> {
-    fn of(selector: &'a str) -> Option<Self> {
-        if let Some(id) = selector.strip_prefix('#') {
-            is_plain_identifier(id).then_some(Self::Id(id))
-        } else {
-            let class = selector.strip_prefix('.')?;
-            is_plain_identifier(class).then_some(Self::Class(class))
+impl<'a> Lookup<&'a str> {
+    /// Classifies a selector by its text.
+    pub(super) fn of(selector: &'a str) -> Self {
+        match (selector.strip_prefix('#'), selector.strip_prefix('.')) {
+            (Some(id), _) if is_plain_identifier(id) => Self::Id(id),
+            (_, Some(class)) if is_plain_identifier(class) => Self::Class(class),
+            _ => Self::Scan,
+        }
+    }
+
+    /// Copies the identifier, for a selector that outlives its text.
+    pub(super) fn into_owned(self) -> Lookup<Box<str>> {
+        match self {
+            Self::Id(id) => Lookup::Id(id.into()),
+            Self::Class(class) => Lookup::Class(class.into()),
+            Self::Scan => Lookup::Scan,
         }
     }
 }
 
-/// Whether [`find`] and [`find_all`] answer `selector` from the document index.
-pub(super) fn is_indexed(selector: &str) -> bool {
-    IndexedSelector::of(selector).is_some()
+impl<S: AsRef<str>> Lookup<S> {
+    /// The matches as listed by the index, or `None` when the tree has to be scanned.
+    fn indexed<'d>(&self, doc: &'d Document) -> Option<&'d [NodeId]> {
+        match self {
+            Self::Id(id) => Some(doc.index().get_all_by_id(id.as_ref())),
+            Self::Class(class) => Some(doc.index().get_by_class(class.as_ref())),
+            Self::Scan => None,
+        }
+    }
 }
 
 /// Whether `s` is a CSS identifier that needs no unescaping or validation.
@@ -489,7 +438,7 @@ mod tests {
 
         let id = result.unwrap();
         let attrs = doc.get(id).unwrap().kind.attributes().unwrap();
-        assert_eq!(attrs.get("id"), Some(&"first".to_string()));
+        assert_eq!(attrs.get("id"), Some("first"));
     }
 
     #[test]
@@ -500,7 +449,9 @@ mod tests {
         let ids: Vec<_> = results
             .iter()
             .map(|id| {
-                doc.get(*id).and_then(|n| n.kind.attributes()).and_then(|a| a.get("id").cloned())
+                doc.get(*id)
+                    .and_then(|n| n.kind.attributes())
+                    .and_then(|a| a.get("id").map(str::to_owned))
             })
             .collect();
 
@@ -663,9 +614,9 @@ mod tests {
     #[test]
     fn test_fast_path_on_manually_built_document() {
         let mut doc = DocumentImpl::<Building>::new();
-        let root_id = doc.create_element("html".to_string(), std::collections::HashMap::new());
+        let root_id = doc.create_element("html".to_string(), crate::dom::Attributes::default());
         doc.set_root(root_id);
-        let elem = doc.create_element("div".to_string(), std::collections::HashMap::new());
+        let elem = doc.create_element("div".to_string(), crate::dom::Attributes::default());
         doc.append_child(root_id, elem);
 
         let doc = doc.build();

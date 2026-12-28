@@ -61,14 +61,18 @@ jobs:
               - 'fuzz/**'
             python:
               - 'crates/scrape-py/**'
+              - 'tests/shared/**'
             node:
               - 'crates/scrape-node/**'
+              - 'tests/shared/**'
             wasm:
               - 'crates/scrape-wasm/**'
+              - 'tests/shared/**'
             ci:
               - '.github/workflows/**'
               - '.github/actions/**'
               - '.config/mise/**'
+              - 'scripts/**'
 
   # ==========================================================================
   # PARALLEL STAGE 1: Quick checks (run concurrently)
@@ -153,6 +157,19 @@ jobs:
         with:
           install_args: cargo-deny
       - run: mise run deny
+
+  workflows:
+    name: Workflow audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          install_args: zizmor
+      - run: mise run zizmor
 
   msrv:
     name: MSRV
@@ -249,6 +266,32 @@ jobs:
   # STAGE 2 (parallel): Bindings (run in parallel with Rust tests)
   # ==========================================================================
 
+  fuzz:
+    name: Fuzz (short)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [changes, fmt, clippy]
+    if: |
+      always() &&
+      (needs.changes.outputs.rust == 'true' || needs.changes.outputs.ci == 'true') &&
+      needs.fmt.result == 'success' &&
+      needs.clippy.result == 'success'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: nightly
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: fuzz
+          workspaces: fuzz
+      - uses: ./.github/actions/setup-mise
+        with:
+          install_args: "cargo:cargo-fuzz"
+      - run: mise run fuzz
+
   build-python:
     name: Python ${{ matrix.python-version }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -314,7 +357,7 @@ jobs:
         include:
           - { os: ubuntu-latest, node-version: "22", mise-env: node22 }
           - { os: ubuntu-latest, node-version: "24", mise-env: "" }
-          - { os: ubuntu-latest, node-version: "25", mise-env: node25 }
+          - { os: ubuntu-latest, node-version: "26", mise-env: node26 }
           - { os: macos-latest, node-version: "24", mise-env: "" }
           - { os: windows-latest, node-version: "24", mise-env: "" }
     env:
@@ -387,6 +430,9 @@ jobs:
         run: mise run wasm:test
         env:
           BROWSER: ${{ matrix.browser }}
+      - name: Test argument checks
+        if: matrix.browser == 'chrome'
+        run: mise run wasm:test-args
 
   # ==========================================================================
   # STAGE 2 (parallel): Coverage (runs in parallel with tests)
@@ -464,10 +510,12 @@ jobs:
     timeout-minutes: 5
     if: always()
     needs:
+      - changes
       - fmt
       - clippy
       - clippy-all-features
       - security
+      - workflows
       - msrv
       - test
       - test-all-features
@@ -475,14 +523,21 @@ jobs:
       - build-node
       - build-wasm
       - coverage
+      - fuzz
     steps:
       - name: Check required jobs
         run: |
+          # Every other job depends on it, so its failure would show up only as skipped jobs.
+          if [[ "${{ needs.changes.result }}" != "success" ]]; then
+            echo "::error::Change detection did not succeed"
+            exit 1
+          fi
           results=(
             "${{ needs.fmt.result }}"
             "${{ needs.clippy.result }}"
             "${{ needs.clippy-all-features.result }}"
             "${{ needs.security.result }}"
+            "${{ needs.workflows.result }}"
             "${{ needs.msrv.result }}"
             "${{ needs.test.result }}"
             "${{ needs.test-all-features.result }}"
@@ -490,6 +545,7 @@ jobs:
             "${{ needs.build-node.result }}"
             "${{ needs.build-wasm.result }}"
             "${{ needs.coverage.result }}"
+            "${{ needs.fuzz.result }}"
           )
           for result in "${results[@]}"; do
             if [[ "$result" == "failure" || "$result" == "cancelled" ]]; then

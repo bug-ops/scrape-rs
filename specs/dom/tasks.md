@@ -231,10 +231,11 @@ flowchart LR
 **Complexity**: low
 
 ### T-DOM-021: GAP guard against double-attach and cycles
+**Status**: #378 made the mutators crate-private; the invalid-id criterion is still open.
 **Context**: Public Building mutators accept already-attached nodes; `append_child` only debug-asserts ids.
 **Spec reference**: [[spec#FR-DOM-016]], [[spec#9. Open Questions]]
 **Acceptance criteria**:
-- [ ] decide: make mutators crate-private, or return `Result`, or document and assert
+- [x] decide: make mutators crate-private, or return `Result`, or document and assert
 - [ ] release-mode behaviour for invalid ids defined and tested
 **Dependencies**: T-DOM-008
 **Files**: `crates/scrape-core/src/dom/document.rs`

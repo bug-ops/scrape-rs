@@ -18,7 +18,7 @@ const { Soup } = require('@fast-scrape/node');
 console.log(version()); // 0.3.0
 ```
 
-The package ships prebuilt binaries for Linux (x86_64 glibc and musl, aarch64 glibc), macOS (x86_64, aarch64), and Windows (x86_64), plus TypeScript declarations. Node.js 20 or later is declared; CI tests 22, 24, and 25.
+The package ships prebuilt binaries for Linux (x86_64 glibc and musl, aarch64 glibc), macOS (x86_64, aarch64), and Windows (x86_64), plus TypeScript declarations. Node.js 22 or later is declared; CI tests 22, 24, and 26.
 
 ## A complete example
 
@@ -51,7 +51,7 @@ console.log(products);
 | `root`, `title`, `text`, `length` | getter | `name`, `text`, `innerHTML`, `outerHTML`, `attrs`, `classes`, `length` | getter |
 | `find`, `findAll`, `select` | method | `parent`, `children`, `nextSibling`, `prevSibling` | getter |
 | `findCompiled`, `selectCompiled` | method | `descendants`, `ancestors`, `parents`, `siblings`, `nextSiblings`, `prevSiblings`, `textNodes` | getter |
-| `selectText`, `selectAttr`, `toHtml()` | method | `get(name)`, `attr(name)`, `hasAttr(name)`, `hasClass(name)`, `closest(sel)` | method |
+| `selectText`, `selectAttr`, `toHtml()` | method | `get(name)`, `attr(name)`, `hasAttr(name)`, `hasClass(name)`, `closest(sel)`, `matches(sel)`, `matchesCompiled(sel)`, `equals(other)` | method |
 | `Soup.fromFile(path, config?)`, `Soup.parseFragment(html, context?, config?)` | static method | `find`, `findAll`, `select`, `selectText`, `selectAttr`, `childrenByName`, `childrenByClass` | method |
 
 `innerHTML` and `outerHTML` use the browser spelling, with capital `HTML`. `get` and `attr` are the same method, so you can use either.
@@ -74,7 +74,7 @@ try {
   soup.find('li:has(a)');
 } catch (error) {
   console.log(error.code);    // 'InvalidArg'
-  console.log(error.message); // 'Invalid CSS selector: invalid selector at line 0, column ...'
+  console.log(error.message); // 'invalid selector at line 1, column 10: unsupported pseudo-class or pseudo-element'
 }
 ```
 
@@ -84,6 +84,7 @@ try {
 | Too deeply nested, or malformed in strict mode | code `InvalidArg` |
 | File cannot be read (`Soup.fromFile`) | code `GenericFailure`, message starts `I/O error:` |
 | `parseBatch` failure | code `InvalidArg`, message `document N: ...` |
+| Argument of the wrong type, or a `maxDepth` that is not an integer from 0 to 4294967295 | thrown before anything is parsed |
 
 ## Configuration
 
@@ -128,7 +129,7 @@ The thread count follows Rayon's global pool; set `RAYON_NUM_THREADS` to limit i
 
 ## Things to know
 
-- **`Tag` identity.** Every getter creates a new wrapper, so `soup.find('li') === soup.find('li')` is `false`. Compare stable data such as an `id` attribute.
+- **`Tag` identity.** Every getter creates a new wrapper, so `soup.find('li') === soup.find('li')` is `false`. Use `a.equals(b)` to ask whether two wrappers are the same element.
 - **No `compileSelector` function.** Compile with `CompiledSelector.compile(sel)`.
 - **Not available:** streaming parsing, `explain`, tree modification.
 

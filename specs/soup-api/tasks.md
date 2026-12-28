@@ -121,16 +121,18 @@ graph LR
 ## Gap and follow-up tasks
 
 ### T-SOUP-030: Do not escape raw-text element content
+**Status**: resolved by #374.
 **Context**: `serialize_node` escapes text inside `<script>`/`<style>` (`serialize.rs`).
-- [ ] Decision recorded; serializer emits raw text for `script`, `style` (and other raw-text elements)
-- [ ] Regression test for `<script>if(a<b){}</script>` round trip
-- [ ] `CHANGELOG.md` entry (behavior change)
+- [x] Decision recorded; serializer emits raw text for `script`, `style` (and other raw-text elements)
+- [x] Regression test for `<script>if(a<b){}</script>` round trip
+- [x] `CHANGELOG.md` entry (behavior change)
 **Dependencies**: T-SOUP-009. **Files**: `serialize.rs`. **Complexity**: low
 
 ### T-SOUP-031: Deterministic attribute order
+**Status**: resolved by #351: source order is preserved.
 **Context**: attributes live in a `HashMap`; output order varies.
-- [ ] Either preserve source order in the DOM or sort on serialization; document the choice
-- [ ] Test asserting exact multi-attribute `outer_html()`
+- [x] Either preserve source order in the DOM or sort on serialization; document the choice
+- [x] Test asserting exact multi-attribute `outer_html()`
 **Dependencies**: T-SOUP-009, DOM capability. **Files**: `serialize.rs`, `dom/node.rs`. **Complexity**: medium
 
 ### T-SOUP-032: `from_file` coverage and configurability

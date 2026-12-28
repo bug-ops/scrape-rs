@@ -15,7 +15,7 @@ You already scrape with BeautifulSoup, Cheerio, or `scraper`, and you wonder wha
 | Whitespace-only text | Dropped by default | `text` of `<a>x</a> <b>y</b>` is `xy`, not `x y` |
 | Text trimming | `text` never trims or collapses | Add `strip()` / `trim()` where you relied on it |
 | Class attribute | A single string via `get("class")`; split list via `classes` | BeautifulSoup returns a list from `["class"]` |
-| Selector extensions | `:has()`, `:is()`, `:where()`, `:contains()`, `:eq()` are rejected; `:nth-child` is currently unreliable | Rewrite with code (see [selectors](../intermediate/selectors.md)) |
+| Selector extensions | `:has()`, `:is()`, `:where()`, `:contains()`, `:eq()` are rejected | Rewrite with code (see [selectors](../intermediate/selectors.md)) |
 | Mutation | None: the tree is read-only | Rewrite flows that call `append`, `decompose`, `.remove()` |
 | Input | UTF-8 text | Decode bytes first (no encoding sniffing) |
 | XML | Not supported; HTML only | Use an XML parser for feeds |

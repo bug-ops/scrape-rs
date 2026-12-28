@@ -66,6 +66,9 @@ Compiled selectors have their own query methods, on both `Soup` and `Tag`:
 |------|------|--------|-----------------------|
 | First match | `find_compiled(&sel)` | `find_compiled(sel)` | `findCompiled(sel)` |
 | All matches | `select_compiled(&sel)` | `select_compiled(sel)` | `selectCompiled(sel)` |
+| Test one element (`Tag` only) | `matches_compiled(&sel)` | `matches_compiled(sel)` | `matchesCompiled(sel)` |
+
+Testing one element counts its siblings afresh on every call. With `:nth-child` and other counting pseudo-classes, do not filter a long list this way: one `select_compiled` query does the counting once.
 
 Because the selector is already valid, these methods cannot fail with a selector error. In Rust they return `Option<Tag>` and `Vec<Tag>` directly, without `Result`:
 
@@ -87,7 +90,7 @@ A compiled selector is an ordinary value: clone it, store it in a struct, or bui
 
 ## When it matters
 
-Compiling removes selector parsing from the loop; it does not change how matching works. The saving is largest when the selector is complex and documents are small. For a single query on a large page, parsing the selector is a negligible share of the time and `find` is just as good. Measure before you restructure code for it ([Performance Tuning](../advanced/performance.md)).
+Compiling removes selector parsing from the loop; it does not change how matching works. A document-wide query for a bare `#id` or `.class` is answered from the index, compiled or not. The saving is largest when the selector is complex and documents are small. For a single query on a large page, parsing the selector is a negligible share of the time and `find` is just as good. Measure before you restructure code for it ([Performance Tuning](../advanced/performance.md)).
 
 Compile errors surface early, which is a benefit of its own: a typo in a selector fails at start-up instead of in the middle of a crawl.
 
@@ -123,7 +126,7 @@ Description: Elements matching a child selector
 Estimated matches: 2
 ```
 
-`explain(selector)` is the same without a document, so `estimated_matches` is `None`. The hints cover only a few patterns: the universal selector (`*`), the descendant combinator, and ID selectors.
+`explain(selector)` is the same without a document, so `estimated_matches` is `None`. The hints cover only a few patterns: the universal selector (`*`), the descendant combinator, and lone ID or class selectors.
 
 The same report is available from the command line:
 
@@ -131,7 +134,7 @@ The same report is available from the command line:
 scrape --explain 'div.content > p'
 ```
 
-> **Note.** The specificity numbers are an approximation. Structural pseudo-classes such as `:first-child` add nothing, and `:not(...)` counts as one class regardless of its argument. Do not use them to reason about stylesheets.
+> **Note.** For a selector list, `explain` reports the specificity of its most specific selector.
 
 ## What's Next
 

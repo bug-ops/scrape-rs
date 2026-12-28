@@ -1,6 +1,7 @@
 //! Acceptance tests for #272 (`--url`, `--timeout`, `-o html`, `:tree`) and the #281 fetch log.
 
 use std::{
+    ffi::OsStr,
     fs,
     io::{Read, Write},
     net::TcpListener,
@@ -14,10 +15,19 @@ use tempfile::TempDir;
 
 const LIMIT: usize = 10 * 1024 * 1024;
 
+/// The variables a proxy is read from, in the order they are checked.
+const PROXY_VARS: [&str; 6] =
+    ["ALL_PROXY", "all_proxy", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"];
+
+/// The name `variable` is reported under. Windows ignores the case of variable names, so the
+/// uppercase spelling, which is checked first, matches there.
+fn reported_name(variable: &str) -> String {
+    if cfg!(windows) { variable.to_ascii_uppercase() } else { variable.to_string() }
+}
+
 fn scrape() -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_scrape"));
-    for var in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]
-    {
+    for var in PROXY_VARS.into_iter().chain(["NO_PROXY", "no_proxy"]) {
         cmd.env_remove(var);
     }
     cmd.env_remove("RUST_LOG").timeout(Duration::from_secs(30));
@@ -205,4 +215,232 @@ fn test_url_malformed_redirect_does_not_leak_location_into_stderr() {
         .stdout("")
         .stderr(predicate::str::contains("SECRET_TOKEN_123").not())
         .stderr(predicate::str::contains("cb?code").not());
+}
+
+/// A listener that no client is expected to reach.
+fn untouched_listener() -> (TcpListener, String) {
+    let Ok(listener) = TcpListener::bind("127.0.0.1:0") else { panic!("bind failed") };
+    let Ok(()) = listener.set_nonblocking(true) else { panic!("cannot poll") };
+    let Ok(addr) = listener.local_addr() else { panic!("no local address") };
+    (listener, format!("http://{addr}"))
+}
+
+fn assert_proxy_is_refused(variable: &str, proxy: impl AsRef<OsStr>, message: &str) {
+    let (listener, url) = untouched_listener();
+    let proxy = proxy.as_ref();
+
+    scrape()
+        .env(variable, proxy)
+        .args(["--url", &url, "h1"])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(predicate::str::contains(message))
+        .stderr(predicate::str::contains("secret").not());
+
+    assert!(listener.accept().is_err(), "{variable}={}: the server was contacted", proxy.display());
+}
+
+const NO_SOCKS: &str = "SOCKS proxies are not supported";
+
+#[test]
+fn test_url_with_a_socks_proxy_in_any_variable_is_refused() {
+    for variable in PROXY_VARS {
+        assert_proxy_is_refused(variable, "socks5://user:secret@127.0.0.1:9", NO_SOCKS);
+    }
+}
+
+#[test]
+fn test_url_with_any_socks_scheme_is_refused() {
+    for scheme in ["socks", "socks4", "socks4a", "socks5", "socks5h", "SOCKS5"] {
+        assert_proxy_is_refused("ALL_PROXY", format!("{scheme}://127.0.0.1:9"), NO_SOCKS);
+    }
+}
+
+#[test]
+fn test_url_uses_the_proxy_variable_checked_first() {
+    let proxy = serve_once(response("200 OK", "<h1>Proxied</h1>"), Duration::ZERO);
+
+    scrape()
+        .env("ALL_PROXY", &proxy)
+        .env("HTTP_PROXY", "socks5://127.0.0.1:9")
+        .args(["--url", "http://example.invalid/", "h1"])
+        .assert()
+        .success()
+        .stdout("Proxied\n");
+
+    scrape()
+        .env("ALL_PROXY", "socks5://127.0.0.1:9")
+        .env("HTTP_PROXY", &proxy)
+        .args(["--url", "http://example.invalid/", "h1"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("SOCKS proxies are not supported"));
+}
+
+#[test]
+fn test_url_of_a_no_proxy_host_is_fetched_despite_a_socks_proxy() {
+    for variable in ["NO_PROXY", "no_proxy"] {
+        let url = serve_once(response("200 OK", "<h1>Direct</h1>"), Duration::ZERO);
+
+        scrape()
+            .env("ALL_PROXY", "socks5://127.0.0.1:9")
+            .env(variable, "127.0.0.1")
+            .args(["--url", &url, "h1"])
+            .assert()
+            .success()
+            .stdout("Direct\n");
+    }
+}
+
+#[test]
+fn test_url_of_a_no_proxy_host_does_not_redirect_past_a_socks_proxy() {
+    let (target, target_url) = untouched_listener();
+    let location = target_url.replace("127.0.0.1", "localhost");
+    let url = serve_once(
+        format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n")
+            .into_bytes(),
+        Duration::ZERO,
+    );
+
+    scrape()
+        .env("ALL_PROXY", "socks5://127.0.0.1:9")
+        .env("NO_PROXY", "127.0.0.1")
+        .args(["--url", &url, "h1"])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(predicate::str::contains("refused a redirect"));
+
+    assert!(target.accept().is_err(), "the redirect target was contacted");
+}
+
+#[test]
+fn test_repl_url_reports_a_socks_proxy() {
+    let (listener, url) = untouched_listener();
+
+    scrape()
+        .env("ALL_PROXY", "socks5://127.0.0.1:9")
+        .arg("-i")
+        .write_stdin(format!(":url {url}\n:quit\n"))
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Error fetching URL: SOCKS proxies are not supported"));
+
+    assert!(listener.accept().is_err(), "the server was contacted");
+}
+
+#[test]
+fn test_url_with_an_unparsable_proxy_variable_is_refused() {
+    for variable in PROXY_VARS {
+        assert_proxy_is_refused(
+            variable,
+            "socks5://user:secret@127.0.0.1:9 ",
+            &format!("the proxy in {} cannot be parsed", reported_name(variable)),
+        );
+    }
+}
+
+#[test]
+fn test_url_with_any_unparsable_proxy_value_is_refused() {
+    for value in
+        ["http://user:my secret@127.0.0.1:9", "ftp://secret@127.0.0.1:9", " ", "http://[secret"]
+    {
+        assert_proxy_is_refused("HTTPS_PROXY", value, "the proxy in HTTPS_PROXY cannot be parsed");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn test_url_with_a_proxy_variable_that_is_not_unicode_is_refused() {
+    use std::os::unix::ffi::OsStrExt;
+
+    assert_proxy_is_refused(
+        "ALL_PROXY",
+        OsStr::from_bytes(b"http://\xff:9"),
+        "the proxy in ALL_PROXY cannot be parsed",
+    );
+}
+
+#[test]
+fn test_url_ignores_an_unparsable_variable_checked_after_the_proxy() {
+    let proxy = serve_once(response("200 OK", "<h1>Proxied</h1>"), Duration::ZERO);
+
+    scrape()
+        .env("ALL_PROXY", &proxy)
+        .env("HTTP_PROXY", "http://bad proxy")
+        .args(["--url", "http://example.invalid/", "h1"])
+        .assert()
+        .success()
+        .stdout("Proxied\n");
+
+    scrape()
+        .env("ALL_PROXY", "http://bad proxy")
+        .env("HTTP_PROXY", &proxy)
+        .args(["--url", "http://example.invalid/", "h1"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("the proxy in ALL_PROXY cannot be parsed"));
+}
+
+#[test]
+fn test_url_treats_an_empty_proxy_variable_as_unset() {
+    let url = serve_once(response("200 OK", "<h1>Direct</h1>"), Duration::ZERO);
+
+    scrape().env("ALL_PROXY", "").args(["--url", &url, "h1"]).assert().success().stdout("Direct\n");
+}
+
+#[test]
+fn test_url_of_a_no_proxy_host_is_fetched_despite_an_unparsable_variable() {
+    for excluded in ["127.0.0.1", "example.com, 127.0.0.1", "127.0.*", "*"] {
+        let url = serve_once(response("200 OK", "<h1>Direct</h1>"), Duration::ZERO);
+
+        scrape()
+            .env("ALL_PROXY", "http://bad proxy")
+            .env("NO_PROXY", excluded)
+            .args(["--url", &url, "h1"])
+            .assert()
+            .success()
+            .stdout("Direct\n");
+    }
+}
+
+#[test]
+fn test_url_of_a_no_proxy_host_does_not_redirect_past_an_unparsable_variable() {
+    let (target, target_url) = untouched_listener();
+    let location = target_url.replace("127.0.0.1", "localhost");
+    let url = serve_once(
+        format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n")
+            .into_bytes(),
+        Duration::ZERO,
+    );
+
+    scrape()
+        .env("ALL_PROXY", "http://bad proxy")
+        .env("no_proxy", "127.0.0.1")
+        .args(["--url", &url, "h1"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("refused a redirect"));
+
+    assert!(target.accept().is_err(), "the redirect target was contacted");
+}
+
+#[test]
+fn test_repl_url_reports_an_unparsable_proxy_variable() {
+    let (listener, url) = untouched_listener();
+
+    scrape()
+        .env("http_proxy", "http://user:secret@127.0.0.1:9 ")
+        .arg("-i")
+        .write_stdin(format!(":url {url}\n:quit\n"))
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(format!(
+            "Error fetching URL: the proxy in {}",
+            reported_name("http_proxy")
+        )))
+        .stdout(predicate::str::contains("secret").not());
+
+    assert!(listener.accept().is_err(), "the server was contacted");
 }
