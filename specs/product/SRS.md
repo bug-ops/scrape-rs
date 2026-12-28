@@ -69,14 +69,14 @@ See [[BRD]] sections 7-8 and [[constitution]].
 | streaming | FR-STRM-001 .. FR-STRM-026 | 26 | [[../streaming/spec]] |
 | simd | FR-SIMD-001 .. FR-SIMD-017 | 17 | [[../simd/spec]] |
 | parallel | FR-PAR-001 .. FR-PAR-012 | 10 | [[../parallel/spec]] |
-| cli | FR-CLI-001 .. FR-CLI-052 | 52 | [[../cli/spec]] |
+| cli | FR-CLI-001 .. FR-CLI-053 | 53 | [[../cli/spec]] |
 | bindings-python | FR-PY-001 .. FR-PY-030 | 30 | [[../bindings-python/spec]] |
 | bindings-node | FR-NODE-001 .. FR-NODE-024 | 24 | [[../bindings-node/spec]] |
 | bindings-wasm | FR-WASM-001 .. FR-WASM-023 | 23 | [[../bindings-wasm/spec]] |
 | build-ci | FR-CI-001 .. FR-CI-033 | 33 | [[../build-ci/spec]] |
 | release | FR-REL-001 .. FR-REL-025 | 25 | [[../release/spec]] |
 
-Total: 391 functional requirements.
+Total: 392 functional requirements.
 
 ### 3.2 External interfaces
 

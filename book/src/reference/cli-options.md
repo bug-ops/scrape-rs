@@ -84,7 +84,7 @@ With several files, a file that cannot be read or parsed makes the exit code `2`
 
 - The fetch fails with exit code `2` on an HTTP status of 400 or above, on timeout, or when the response body exceeds 10 MiB.
 - An `https` URL stays on `https`: a redirect to `http` is refused.
-- HTTP and HTTPS proxies from the environment are used. SOCKS proxies are not supported: the fetch fails unless `NO_PROXY` excludes the host, and then its redirects are refused.
+- HTTP and HTTPS proxies from the environment are used. SOCKS proxies are not supported: with a SOCKS or unparsable proxy value the fetch fails unless `NO_PROXY` excludes the host, and then its redirects are refused.
 - Input must be valid UTF-8 for files and standard input.
 
 ## Interactive commands

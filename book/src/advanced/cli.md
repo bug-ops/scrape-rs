@@ -142,7 +142,7 @@ scrape -u https://example.com --timeout 10 'h1'
 
 `--url` replaces file input, so combining it with files is an error. The fetch fails (exit code `2`) when the server answers with status 400 or above, the timeout expires, or the body is larger than 10 MiB. `--timeout` is in seconds (default 30, at most 86400). A redirect from `https` to plain `http` is refused. URL support is the `url` feature of `scrape-cli`, enabled by default.
 
-An HTTP or HTTPS proxy set in `ALL_PROXY`, `HTTPS_PROXY` or `HTTP_PROXY`, or their lowercase forms, is used; they are checked in that order, whatever the URL scheme, and `NO_PROXY` excludes hosts. A plain `http` URL is forwarded to the proxy instead of being tunnelled with `CONNECT`, so an error answer from the proxy is reported as the response status. `https` URLs are still tunnelled. SOCKS proxies are not supported: when the variable in effect names one, the fetch fails with exit code `2` unless `NO_PROXY` excludes the host. A redirect from such an excluded host is not followed and also fails.
+An HTTP or HTTPS proxy set in `ALL_PROXY`, `HTTPS_PROXY` or `HTTP_PROXY`, or their lowercase forms, is used; they are checked in that order, whatever the URL scheme, and `NO_PROXY` excludes hosts. A plain `http` URL is forwarded to the proxy instead of being tunnelled with `CONNECT`, so an error answer from the proxy is reported as the response status. `https` URLs are still tunnelled. SOCKS proxies are not supported: when the variable in effect names one, or holds a value that cannot be parsed as a proxy address, the fetch fails with exit code `2` unless `NO_PROXY` excludes the host. An empty variable counts as unset. A redirect from such an excluded host is not followed and also fails.
 
 ## Step 7: use it in pipelines
 

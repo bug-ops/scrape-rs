@@ -42,7 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI prints a JSON document for inputs without matches and `-i` loads the given input (PR)
 - Python `Tag` is always truthy, and WASM no longer traps on non-string arguments or moves a config on use (PR)
 - `cargo test --lib --bins` no longer fails on an unused `assert_cmd` dependency (PR)
-- `scrape --url` and `:url` fail with an error when a SOCKS proxy is configured instead of connecting directly, and do not follow redirects for `NO_PROXY` hosts in that case (PR)
+- `scrape --url` and `:url` fail with an error when the proxy variable in effect names a SOCKS proxy or cannot be parsed, instead of connecting directly, and do not follow redirects for `NO_PROXY` hosts in that case (PR)
 - `-o html` comments can no longer be closed early by a file or selector name (PR)
 - The CI gate fails when the change-detection job fails (PR)
 

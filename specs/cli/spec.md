@@ -338,11 +338,11 @@ THE SYSTEM SHALL NOT include the URL, userinfo, path, query or `Location` header
 **Source**: `fetch.rs` `FetchError`, `describe`; `fetch_url` (`debug_span!("fetch_url", host)`)
 **Verified by**: `fetch.rs` `test_unlisted_errors_hide_their_message`, `test_listed_transport_errors_are_spelled_out`, `test_tls_errors_are_spelled_out`; `acceptance_272.rs` `test_url_debug_log_names_host_but_not_path_or_query`, `test_url_malformed_redirect_does_not_leak_location_into_stderr`
 
-### FR-CLI-053: SOCKS proxies are refused
-The proxy is the one `ureq` picks up: the first of `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY` (each also in lowercase) that parses. WHEN it is a SOCKS proxy and `NO_PROXY` does not exclude the host of the URL, THE SYSTEM SHALL fail before connecting with `SOCKS proxies are not supported: ...` and exit 2, without echoing the proxy value. WHEN the host is excluded THE SYSTEM SHALL fetch it directly and SHALL refuse a redirect (`refused a redirect: ...`, exit 2), because the next hop may not be excluded. The same applies to `:url` in the REPL.
+### FR-CLI-053: Unusable proxies are refused
+The proxy is the one `ureq` picks up: the first of `ALL_PROXY`, `HTTPS_PROXY`, `HTTP_PROXY` (each also in lowercase) that parses. WHEN it is a SOCKS proxy and `NO_PROXY` does not exclude the host of the URL, THE SYSTEM SHALL fail before connecting with `SOCKS proxies are not supported: ...` and exit 2, without echoing the proxy value. WHEN the host is excluded THE SYSTEM SHALL fetch it directly and SHALL refuse a redirect (`refused a redirect: ...`, exit 2), because the next hop may not be excluded. WHEN the first non-empty of those variables holds a value that cannot be parsed (`ureq` would skip it) THE SYSTEM SHALL fail with `the proxy in <NAME> cannot be parsed: ...` and exit 2, without echoing the value, with the same `NO_PROXY` and redirect rules. An empty variable counts as unset. The same applies to `:url` in the REPL.
 **Priority**: must
-**Source**: `fetch.rs` `Route`, `FetchError::SocksProxy`, `FetchError::UnproxiedRedirect`
-**Verified by**: `acceptance_272.rs` `test_url_with_a_socks_proxy_in_any_variable_is_refused`, `test_url_with_any_socks_scheme_is_refused`, `test_url_uses_the_proxy_variable_checked_first`, `test_url_of_a_no_proxy_host_is_fetched_despite_a_socks_proxy`, `test_url_of_a_no_proxy_host_does_not_redirect_past_a_socks_proxy`, `test_repl_url_reports_a_socks_proxy`
+**Source**: `fetch.rs` `unparsable_proxy_variable`, `excluded_by_no_proxy`, `FetchError::UnparsableProxy`, `Route`, `FetchError::SocksProxy`, `FetchError::UnproxiedRedirect`
+**Verified by**: `acceptance_272.rs` `test_url_with_a_socks_proxy_in_any_variable_is_refused`, `test_url_with_any_socks_scheme_is_refused`, `test_url_uses_the_proxy_variable_checked_first`, `test_url_of_a_no_proxy_host_is_fetched_despite_a_socks_proxy`, `test_url_of_a_no_proxy_host_does_not_redirect_past_a_socks_proxy`, `test_repl_url_reports_a_socks_proxy`, `test_url_with_an_unparsable_proxy_variable_is_refused`, `test_url_with_any_unparsable_proxy_value_is_refused`, `test_url_with_a_proxy_variable_that_is_not_unicode_is_refused`, `test_url_ignores_an_unparsable_variable_checked_after_the_proxy`, `test_url_treats_an_empty_proxy_variable_as_unset`, `test_url_of_a_no_proxy_host_is_fetched_despite_an_unparsable_variable`, `test_url_of_a_no_proxy_host_does_not_redirect_past_an_unparsable_variable`, `test_repl_url_reports_an_unparsable_proxy_variable`
 
 ### Interactive REPL
 
@@ -468,7 +468,7 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 | `Output` (trait) | `output/mod.rs` | `format_single`, `format_named`, default `format` dispatching on `Matches` |
 | `TextOutput`, `JsonOutput`, `HtmlOutput`, `CsvOutput` | `output/*.rs` | Formatters; `PipeWriter<W>` wraps stdout |
 | `FetchConfig` | `fetch.rs` | `timeout` (30 s), `user_agent`, `max_size` (10 MiB) |
-| `FetchError` | `fetch.rs` | `Status(u16)`, `Timeout`, `InvalidUrl`, `InsecureRedirect`, `SocksProxy`, `UnproxiedRedirect`, `TooLarge{max}`, `Transport(ureq::Error)` |
+| `FetchError` | `fetch.rs` | `Status(u16)`, `Timeout`, `InvalidUrl`, `InsecureRedirect`, `SocksProxy`, `UnparsableProxy(&str)`, `UnproxiedRedirect`, `TooLarge{max}`, `Transport(ureq::Error)` |
 | `Repl` | `repl.rs` | `soup: Option<Soup>`, `history: Vec<String>`, `fetch: FetchConfig` (feature `url`) |
 | `Flow` | `repl.rs` | `Continue`, `Quit` |
 
@@ -564,7 +564,7 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 > "10-50x faster" and "50-70% memory reduction" in the CLI README have no benchmark in this crate. Severity: low (docs).
 
 > [!question] OQ-CLI-014 Redirect limit and proxy behaviour are implicit
-> `fetch.rs` leaves redirect count and environment proxy detection to `ureq` defaults; the redirect count is not documented or tested (SOCKS handling is FR-CLI-053). Related: PQC provider of `rustls` (NFR-SEC-CLI-005) per project policy should be confirmed in the workspace dependency tree.
+> `fetch.rs` leaves redirect count and environment proxy detection to `ureq` defaults; the redirect count is not documented or tested (SOCKS and unparsable values are FR-CLI-053). Related: PQC provider of `rustls` (NFR-SEC-CLI-005) per project policy should be confirmed in the workspace dependency tree.
 
 > [!question] OQ-CLI-015 `-j 0`
 > `-j 0` is passed to rayon (`num_threads(0)` selects the default); not validated or tested.
