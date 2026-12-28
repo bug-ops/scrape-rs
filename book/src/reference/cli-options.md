@@ -80,6 +80,7 @@ With several files, a file that cannot be read or parsed makes the exit code `2`
 
 - The fetch fails with exit code `2` on an HTTP status of 400 or above, on timeout, or when the response body exceeds 10 MiB.
 - An `https` URL stays on `https`: a redirect to `http` is refused.
+- `--url` and `:url` decode HTML using a supported `charset` from the HTTP `Content-Type` header. They assume UTF-8 if the charset is missing or unknown. A `<meta charset>` tag alone does not change the decoding.
 - Input must be valid UTF-8 for files and standard input.
 
 ## Interactive commands
