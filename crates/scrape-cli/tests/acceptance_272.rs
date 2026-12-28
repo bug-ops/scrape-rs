@@ -19,6 +19,12 @@ const LIMIT: usize = 10 * 1024 * 1024;
 const PROXY_VARS: [&str; 6] =
     ["ALL_PROXY", "all_proxy", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"];
 
+/// The name `variable` is reported under. Windows ignores the case of variable names, so the
+/// uppercase spelling, which is checked first, matches there.
+fn reported_name(variable: &str) -> String {
+    if cfg!(windows) { variable.to_ascii_uppercase() } else { variable.to_string() }
+}
+
 fn scrape() -> Command {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_scrape"));
     for var in PROXY_VARS.into_iter().chain(["NO_PROXY", "no_proxy"]) {
@@ -330,7 +336,7 @@ fn test_url_with_an_unparsable_proxy_variable_is_refused() {
         assert_proxy_is_refused(
             variable,
             "socks5://user:secret@127.0.0.1:9 ",
-            &format!("the proxy in {variable} cannot be parsed"),
+            &format!("the proxy in {} cannot be parsed", reported_name(variable)),
         );
     }
 }
@@ -430,7 +436,10 @@ fn test_repl_url_reports_an_unparsable_proxy_variable() {
         .write_stdin(format!(":url {url}\n:quit\n"))
         .assert()
         .success()
-        .stdout(predicate::str::contains("Error fetching URL: the proxy in http_proxy"))
+        .stdout(predicate::str::contains(format!(
+            "Error fetching URL: the proxy in {}",
+            reported_name("http_proxy")
+        )))
         .stdout(predicate::str::contains("secret").not());
 
     assert!(listener.accept().is_err(), "the server was contacted");
