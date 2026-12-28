@@ -19,11 +19,9 @@ scrape-rs does not implement CSS selectors from scratch. It uses the `selectors`
 | Combinators | descendant (space), `>`, `+`, `~` | `ul > li + li` |
 | Selector list | `a, b` | `h1, h2, h3` |
 | Negation | `:not(...)` | `a:not(.external)` |
-| Structure | `:first-child`, `:last-child`, `:only-child`, `:empty`, `:root` | `li:first-child` |
+| Structure | `:first-child`, `:last-child`, `:only-child`, `:empty`, `:root`, `:scope` | `li:first-child` |
 | Links | `:link`, `:any-link` | `a:link` |
-| Counting | `:nth-child()`, `:nth-last-child()`, `:first-of-type`, `:last-of-type`, `:only-of-type`, `:nth-of-type()`, `:nth-last-of-type()` | see the warning below |
-
-> **Warning: positional counting is currently unreliable.** `:nth-child(n)` for any `n` other than the first, `:nth-last-child(n)` other than the last, and the `*-of-type` family can return **wrong results** (in release builds) or **panic** (in debug builds) when several sibling elements are tested in one query. For example, `li:nth-child(2)` can match nothing and `li:nth-child(odd)` can match every item. `:first-child`, `:last-child`, `:only-child`, and `:empty` are not affected. Until this is fixed, pick elements by position in code, as shown in [Picking by position](#picking-by-position).
+| Counting | `:nth-child()`, `:nth-last-child()`, `:first-of-type`, `:last-of-type`, `:only-of-type`, `:nth-of-type()`, `:nth-last-of-type()` | `li:nth-child(odd)` |
 
 ## How matching treats case
 
@@ -116,25 +114,40 @@ assert_eq!(texts(":root")?, ["OneTwoThree"]); // :root is the <html> element
 
 `:empty` matches elements with no element children and no text. A comment does not count as content. `:root` matches the `html` element.
 
-### Picking by position
+### Counting
 
-To get "the second item" or "every odd row" reliably, select the parent's children and index them in code:
+The counting pseudo-classes pick elements by their position among siblings:
 
 ```rust
 use scrape_core::Soup;
 
 let soup = Soup::parse("<ul><li>One</li><li>Two</li><li>Three</li><li>Four</li></ul>");
-let ul = soup.find("ul")?.expect("a list");
+let texts = |sel: &str| -> Result<Vec<String>, scrape_core::QueryError> {
+    Ok(soup.find_all(sel)?.iter().map(|t| t.text()).collect())
+};
 
-let second = ul.children().nth(1).map(|li| li.text());
-assert_eq!(second.as_deref(), Some("Two"));
+assert_eq!(texts("li:nth-child(2)")?, ["Two"]);
+assert_eq!(texts("li:nth-child(odd)")?, ["One", "Three"]);
+assert_eq!(texts("li:nth-last-child(-n+2)")?, ["Three", "Four"]);
+# Ok::<(), scrape_core::QueryError>(())
+```
 
-let odd: Vec<String> = ul.children().step_by(2).map(|li| li.text()).collect();
-assert_eq!(odd, ["One", "Three"]);
+### `:scope`
+
+In a query that starts from an element, `:scope` is that element, as in `querySelectorAll`. Use it to select direct children only:
+
+```rust
+use scrape_core::Soup;
+
+let soup = Soup::parse("<div><p>a</p><section><p>b</p></section></div>");
+let div = soup.find("div")?.expect("a div");
+
+assert_eq!(div.select_text("p")?, ["a", "b"]);
+assert_eq!(div.select_text(":scope > p")?, ["a"]);
 # Ok::<(), scrape_core::Error>(())
 ```
 
-In Python use `ul.children[1]` and `ul.children[::2]`; in JavaScript use `ul.children[1]` and `ul.children.filter((_, i) => i % 2 === 0)`.
+In a query over the whole document, `:scope` is the root element.
 
 ## What is rejected
 

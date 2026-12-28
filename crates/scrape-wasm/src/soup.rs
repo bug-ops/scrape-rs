@@ -5,7 +5,12 @@ use std::rc::Rc;
 use scrape_core::Soup as CoreSoup;
 use wasm_bindgen::prelude::*;
 
-use crate::{config::SoupConfig, selector::CompiledSelector, tag::Tag};
+use crate::{
+    config::{SoupConfig, SoupConfigLike},
+    error::{js_error, string_arg},
+    selector::CompiledSelector,
+    tag::Tag,
+};
 
 /// A parsed HTML document.
 ///
@@ -28,6 +33,7 @@ pub struct Soup {
 }
 
 #[wasm_bindgen]
+#[expect(clippy::needless_pass_by_value, reason = "wasm-bindgen passes arguments by value")]
 impl Soup {
     /// Parses an HTML string into a Soup document.
     ///
@@ -36,12 +42,15 @@ impl Soup {
     ///
     /// # Errors
     ///
-    /// Returns an error if the document fails to parse.
+    /// Returns an error if the document fails to parse or an argument is rejected.
     #[wasm_bindgen(constructor)]
-    pub fn new(html: &str, config: Option<SoupConfig>) -> Result<Self, JsError> {
-        let core_config = config.map_or_default(|c| c.to_core());
-        let soup = CoreSoup::parse_with_config(html, core_config)
-            .map_err(|e| JsError::new(&e.to_string()))?;
+    pub fn new(
+        #[wasm_bindgen(unchecked_param_type = "string")] html: JsValue,
+        config: Option<SoupConfigLike>,
+    ) -> Result<Self, JsValue> {
+        let html = string_arg(&html, "html")?;
+        let core_config = SoupConfig::core_from_arg(config)?;
+        let soup = CoreSoup::parse_with_config(&html, core_config).map_err(js_error)?;
         Ok(Self { inner: Rc::new(soup) })
     }
 
@@ -53,11 +62,15 @@ impl Soup {
     ///
     /// # Errors
     ///
-    /// Returns an error if the selector is invalid.
-    pub fn find(&self, selector: &str) -> Result<Option<Tag>, JsError> {
+    /// Returns an error if the selector is invalid or not a string.
+    pub fn find(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] selector: JsValue,
+    ) -> Result<Option<Tag>, JsValue> {
+        let selector = string_arg(&selector, "selector")?;
         self.inner
-            .find(selector)
-            .map_err(|e| JsError::new(&e.to_string()))
+            .find(&selector)
+            .map_err(js_error)
             .map(|opt| opt.map(|tag| Tag::new(Rc::clone(&self.inner), tag.node_id())))
     }
 
@@ -69,10 +82,14 @@ impl Soup {
     ///
     /// # Errors
     ///
-    /// Returns an error if the selector is invalid.
+    /// Returns an error if the selector is invalid or not a string.
     #[wasm_bindgen(js_name = "findAll")]
-    pub fn find_all(&self, selector: &str) -> Result<Vec<Tag>, JsError> {
-        self.inner.find_all(selector).map_err(|e| JsError::new(&e.to_string())).map(|tags| {
+    pub fn find_all(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] selector: JsValue,
+    ) -> Result<Vec<Tag>, JsValue> {
+        let selector = string_arg(&selector, "selector")?;
+        self.inner.find_all(&selector).map_err(js_error).map(|tags| {
             tags.into_iter().map(|tag| Tag::new(Rc::clone(&self.inner), tag.node_id())).collect()
         })
     }
@@ -84,8 +101,11 @@ impl Soup {
     ///
     /// # Errors
     ///
-    /// Returns an error if the selector is invalid.
-    pub fn select(&self, selector: &str) -> Result<Vec<Tag>, JsError> {
+    /// Returns an error if the selector is invalid or not a string.
+    pub fn select(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] selector: JsValue,
+    ) -> Result<Vec<Tag>, JsValue> {
         self.find_all(selector)
     }
 
@@ -175,19 +195,26 @@ impl Soup {
     ///
     /// # Errors
     ///
-    /// Returns an error if the document fails to parse.
+    /// Returns an error if the document fails to parse or an argument is rejected.
     #[wasm_bindgen(js_name = "parseFragment")]
-    #[expect(clippy::needless_pass_by_value, reason = "wasm-bindgen passes arguments by value")]
     pub fn parse_fragment(
-        html: &str,
-        context: Option<String>,
-        config: Option<SoupConfig>,
-    ) -> Result<Self, JsError> {
-        let core_config = config.map_or_default(|c| c.to_core());
+        #[wasm_bindgen(unchecked_param_type = "string")] html: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "string")] context: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "SoupConfig")] config: Option<
+            SoupConfigLike,
+        >,
+    ) -> Result<Self, JsValue> {
+        let html = string_arg(&html, "html")?;
+        let context = if context.is_undefined() || context.is_null() {
+            None
+        } else {
+            Some(string_arg(&context, "context")?)
+        };
+        let core_config = SoupConfig::core_from_arg(config)?;
         let ctx = context.as_deref().unwrap_or("body");
 
-        let soup = CoreSoup::parse_fragment_with_config(html, ctx, core_config)
-            .map_err(|e| JsError::new(&e.to_string()))?;
+        let soup =
+            CoreSoup::parse_fragment_with_config(&html, ctx, core_config).map_err(js_error)?;
         Ok(Self { inner: Rc::new(soup) })
     }
 
@@ -208,10 +235,14 @@ impl Soup {
     ///
     /// # Errors
     ///
-    /// Returns an error if the selector is invalid.
+    /// Returns an error if the selector is invalid or not a string.
     #[wasm_bindgen(js_name = "selectText")]
-    pub fn select_text(&self, selector: &str) -> Result<Vec<String>, JsError> {
-        self.inner.select_text(selector).map_err(|e| JsError::new(&e.to_string()))
+    pub fn select_text(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] selector: JsValue,
+    ) -> Result<Vec<String>, JsValue> {
+        let selector = string_arg(&selector, "selector")?;
+        self.inner.select_text(&selector).map_err(js_error)
     }
 
     /// Extract attribute values from all elements matching a selector.
@@ -230,17 +261,18 @@ impl Soup {
     ///
     /// # Errors
     ///
-    /// Returns an error if the selector is invalid.
+    /// Returns an error if the selector is invalid or not a string.
     #[wasm_bindgen(js_name = "selectAttr")]
-    pub fn select_attr(&self, selector: &str, attr: &str) -> Result<Vec<JsValue>, JsError> {
-        self.inner.select_attr(selector, attr).map_err(|e| JsError::new(&e.to_string())).map(
-            |values| {
-                values
-                    .into_iter()
-                    .map(|opt| opt.map_or(JsValue::UNDEFINED, JsValue::from))
-                    .collect()
-            },
-        )
+    pub fn select_attr(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] selector: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "string")] attr: JsValue,
+    ) -> Result<Vec<JsValue>, JsValue> {
+        let selector = string_arg(&selector, "selector")?;
+        let attr = string_arg(&attr, "attr")?;
+        self.inner.select_attr(&selector, &attr).map_err(js_error).map(|values| {
+            values.into_iter().map(|opt| opt.map_or(JsValue::UNDEFINED, JsValue::from)).collect()
+        })
     }
 }
 

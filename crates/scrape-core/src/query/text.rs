@@ -1,6 +1,6 @@
 //! Iterator over text nodes in a DOM subtree.
 
-use crate::dom::{Document, NodeId, NodeKind};
+use crate::dom::{Document, Node, NodeId, NodeKind};
 
 /// Iterator over text content within an element subtree.
 ///
@@ -20,14 +20,27 @@ use crate::dom::{Document, NodeId, NodeKind};
 /// ```
 pub struct TextNodesIter<'a> {
     doc: &'a Document,
-    stack: Vec<NodeId>,
+    root: NodeId,
+    cursor: Option<NodeId>,
 }
 
 impl<'a> TextNodesIter<'a> {
     /// Creates a new text nodes iterator rooted at the given node.
     #[must_use]
     pub fn new(doc: &'a Document, root: NodeId) -> Self {
-        Self { doc, stack: vec![root] }
+        Self { doc, root, cursor: Some(root) }
+    }
+
+    /// The node that follows the whole subtree of `id` within the subtree of the root.
+    fn after(&self, mut id: NodeId, mut node: &'a Node) -> Option<NodeId> {
+        while id != self.root {
+            if node.next_sibling.is_some() {
+                return node.next_sibling;
+            }
+            id = node.parent?;
+            node = self.doc.get(id)?;
+        }
+        None
     }
 }
 
@@ -35,28 +48,11 @@ impl<'a> Iterator for TextNodesIter<'a> {
     type Item = &'a str;
 
     fn next(&mut self) -> Option<Self::Item> {
-        while let Some(id) = self.stack.pop() {
-            let Some(node) = self.doc.get(id) else {
-                continue;
-            };
-
-            match &node.kind {
-                NodeKind::Text { content } => {
-                    return Some(content.as_str());
-                }
-                NodeKind::Element { .. } => {
-                    // Push children in reverse order for depth-first traversal
-                    // Collect required: ChildrenIter does not implement DoubleEndedIterator
-                    #[expect(
-                        clippy::needless_collect,
-                        reason = "`ChildrenIter` is not double-ended"
-                    )]
-                    let children: Vec<_> = self.doc.children(id).collect();
-                    for child_id in children.into_iter().rev() {
-                        self.stack.push(child_id);
-                    }
-                }
-                NodeKind::Comment { .. } => {}
+        while let Some(id) = self.cursor {
+            let node = self.doc.get(id)?;
+            self.cursor = node.first_child.or_else(|| self.after(id, node));
+            if let NodeKind::Text { content } = &node.kind {
+                return Some(content.as_str());
             }
         }
         None
@@ -73,6 +69,14 @@ mod tests {
         let div = soup.find("div").unwrap().unwrap();
         let texts: Vec<_> = div.text_nodes().collect();
         assert_eq!(texts, vec!["Hello"]);
+    }
+
+    #[test]
+    fn test_text_nodes_stay_inside_the_subtree() {
+        let soup = Soup::parse("<div><p><b></b></p>a</div>b<p>c</p>");
+        let div = soup.find("div").unwrap().unwrap();
+        let texts: Vec<_> = div.text_nodes().collect();
+        assert_eq!(texts, vec!["a"]);
     }
 
     #[test]

@@ -80,7 +80,8 @@ console.log(soup.findAll('li.item').map(li => li.text));   // [ 'Hammer', 'Saw',
 | Next sibling | `h2 + ul` | a `<ul>` right after an `<h2>` |
 | Any element | `*` | every element |
 | List | `h1, h2` | elements matching either selector |
-| First or last child | `li:first-child`, `li:last-child` | positional matches |
+| Position among siblings | `li:first-child`, `li:nth-child(2)` | positional matches |
+| Direct child of a `Tag` | `:scope > li` | children of the element you query from |
 | Negation | `li:not(.sale)` | elements that do not match the inner selector |
 
 ```rust
@@ -131,7 +132,7 @@ if table is None:
     print("no table on this page")
 ```
 
-Compare with `is None`, not truthiness. A Python `Tag` with no child elements counts as falsy (`bool(tag)` is `False`), so `if tag:` can skip an element that exists.
+Compare with `is None`: `find` returns `None` for no match, and a found `Tag` is always truthy.
 
 **Node.js and WebAssembly**
 

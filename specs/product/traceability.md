@@ -383,6 +383,7 @@ Totals: 393 functional requirements; covered 318, partial 2, none 73; 116 non-fu
 | [[../release/spec#FR-REL-023\|FR-REL-023]] | Security policy | should | `.github/SECURITY.md` | none found | none |
 | [[../release/spec#FR-REL-024\|FR-REL-024]] | Release documentation for maintainers | should | `CONTRIBUTING.md` "Releasing"; `scripts/bump-version.sh` closing hints | none found; parts are inaccurate, see section 9 | none |
 | [[../release/spec#FR-REL-025\|FR-REL-025]] | Package identities and platform coverage | must | `crates/scrape-py/pyproject.toml`, `crates/scrape-node/package.json`, `crates/scrape-node/npm/*`, `release.yml` | `release.yml` assertions in FR-REL-005 and FR-REL-009 | covered |
+| [[../release/spec#FR-REL-026\|FR-REL-026]] | Release file check | must | `release.yml` job `collect`, `scripts/check-release-files.sh` | none found | none |
 
 ## simd
 

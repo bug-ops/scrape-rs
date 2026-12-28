@@ -56,7 +56,7 @@ assert!(finished.stats().bytes_processed > 0);
 # Ok::<(), scrape_core::Error>(())
 ```
 
-`on_element` handlers receive a `StreamingElement` with `tag_name()`, `get_attribute(name)`, `has_attribute(name)`, and `attributes()`. Return `Ok(())`, or an `Err` to abort the stream.
+`on_element` handlers receive a `StreamingElement` with `tag_name()`, `get_attribute(name)`, `has_attribute(name)`, and `attributes()`. Attribute values are decoded, as in `Soup`, and `set_attribute` takes plain text. Return `Ok(())`, or an `Err` to abort the stream.
 
 ## Text and end tags
 
@@ -85,7 +85,7 @@ assert_eq!(*text.lock().expect("lock"), "Hello &amp; worldtwo");
 # Ok::<(), scrape_core::Error>(())
 ```
 
-`on_end_tag(selector, |name| ...)` runs when a matching element's end tag is seen. Void elements such as `<br>` have no end tag and never reach it.
+`on_end_tag(selector, |name| ...)` runs when a matching element's end tag is seen. Void elements such as `<br>` and implicitly closed elements, such as an `<li>` ended by the next one, have no end tag and never reach it.
 
 ## Rewrite HTML
 

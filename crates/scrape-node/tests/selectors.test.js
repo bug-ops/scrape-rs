@@ -172,22 +172,20 @@ describe("CSS Selectors", () => {
 			assert.ok(last.text.includes("Third"));
 		});
 
-		// Note: :nth-child selectors have limited support in scrape-core
-		// These tests are skipped as they're a core limitation, not bindings issue
-		it.skip("should match :nth-child", () => {
+		it("should match :nth-child", () => {
 			const soup = new Soup(html);
 			const second = soup.find("li:nth-child(2)");
 			assert.ok(second !== null);
 			assert.ok(second.text.includes("Second"));
 		});
 
-		it.skip("should match :nth-child(odd)", () => {
+		it("should match :nth-child(odd)", () => {
 			const soup = new Soup(html);
 			const odds = soup.findAll("li:nth-child(odd)");
 			assert.strictEqual(odds.length, 2);
 		});
 
-		it.skip("should match :nth-child(even)", () => {
+		it("should match :nth-child(even)", () => {
 			const soup = new Soup(html);
 			const evens = soup.findAll("li:nth-child(even)");
 			assert.strictEqual(evens.length, 1);

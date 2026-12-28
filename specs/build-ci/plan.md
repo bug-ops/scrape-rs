@@ -69,7 +69,7 @@ Docs run in a separate workflow (`docs.yml`): rustdoc, doc-tests, mdBook, Pages 
 .github/actions/setup-mise/action.yml
 .github/{dependabot.yml,labeler.yml,codecov.yml,SECURITY.md,PULL_REQUEST_TEMPLATE.md}
 .github/ISSUE_TEMPLATE/{bug_report,feature_request,config}.yml
-.config/mise/config.toml, config.{py311,py313,py314,py315,py315t,node22,node25}.toml, mise*.lock
+.config/mise/config.toml, config.{py311,py313,py314,py315,py315t,node22,node26}.toml, mise*.lock
 deny.toml  rust-toolchain.toml  rustfmt.toml  clippy.toml  .cargo/config.toml  .gitattributes
 fuzz/Cargo.toml  fuzz/fuzz_targets/{parse,selector}.rs
 benches/{comparison.rs,navigation.rs,compare_python.py,compare_node.mjs,compare_wasm.html,fixtures/generate.py}

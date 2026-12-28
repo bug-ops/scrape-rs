@@ -88,7 +88,7 @@ assert_eq!(tidy, "Many spaces here");
 |------|------|--------|-----------------------|
 | Read one | `get("href")` returns `Option<&str>` | `get("href")` or `tag["href"]` | `get("href")` or `attr("href")` |
 | Does it exist? | `has_attr("href")` | `has_attr("href")`, `"href" in tag` | `hasAttr("href")` |
-| Read all | `attrs()` returns `Option<&HashMap>` | `attrs` (dict) | `attrs` (object) |
+| Read all | `attrs()` returns `Option<&Attributes>` | `attrs` (dict) | `attrs` (object) |
 | Classes | `classes()` iterator, `has_class("x")` | `classes` (list), `has_class("x")` | `classes` (array), `hasClass("x")` |
 
 A missing attribute is `None` (Python), `null` (Node.js), or `undefined` (WebAssembly), never an empty string. In Python, `tag["missing"]` raises `KeyError`; use `get` when absence is normal.
@@ -110,7 +110,7 @@ assert_eq!(a.classes().collect::<Vec<_>>(), ["btn", "primary"]); // split on ASC
 # Ok::<(), scrape_core::Error>(())
 ```
 
-Attribute values are decoded too (`href="/buy?a=1&amp;b=2"` reads as `/buy?a=1&b=2`). Attribute **names** are lowercase. Maps such as `attrs` have no guaranteed order.
+Attribute values are decoded too (`href="/buy?a=1&amp;b=2"` reads as `/buy?a=1&b=2`). Attribute **names** are lowercase, except for the SVG and MathML names that HTML spells in camel case, such as `viewBox`; namespaced ones keep their prefix (`xlink:href`). `attrs` lists attributes in source order; JavaScript objects move integer-like names such as `1` to the front.
 
 ## HTML
 
@@ -192,7 +192,7 @@ for card in soup.find_all(".card"):
     ))
 ```
 
-Write `is not None` here. A Python `Tag` without child elements, such as these leaf `<h3>` and `<b>` tags, is falsy, so `name.text if name else None` would return `None` for an element that exists.
+A Python `Tag` is always truthy, also without children, so `name.text if name else None` works as well.
 
 **Node.js and WebAssembly**
 

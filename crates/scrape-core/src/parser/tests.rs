@@ -3,7 +3,7 @@
 use std::assert_matches;
 
 use super::{Html5everParser, ParseConfig, ParseError, Parser};
-use crate::dom::{Document, NodeId, NodeKind};
+use crate::dom::{Document, Namespace, NodeId, NodeKind};
 
 #[test]
 fn test_parse_config_default() {
@@ -124,9 +124,9 @@ fn test_parse_preserves_attributes() {
     let root_id = doc.root().unwrap();
     let anchor = find_anchor(&doc, root_id).expect("Should find anchor element");
     if let NodeKind::Element { attributes, .. } = &anchor.kind {
-        assert_eq!(attributes.get("href"), Some(&"https://example.com".to_string()));
-        assert_eq!(attributes.get("class"), Some(&"link".to_string()));
-        assert_eq!(attributes.get("data-id"), Some(&"123".to_string()));
+        assert_eq!(attributes.get("href"), Some("https://example.com"));
+        assert_eq!(attributes.get("class"), Some("link"));
+        assert_eq!(attributes.get("data-id"), Some("123"));
     } else {
         panic!("Expected element node");
     }
@@ -250,4 +250,41 @@ fn test_default_parser() {
     let parser = Html5everParser;
     let doc = parser.parse("<p>Test</p>").unwrap();
     assert!(doc.root().is_some());
+}
+
+#[test]
+fn test_parse_records_element_namespaces() {
+    let doc = Html5everParser
+        .parse(
+            "<p></p><svg><title></title><foreignObject><b></b></foreignObject></svg><math></math>",
+        )
+        .unwrap();
+    let namespace_of = |tag: &str| {
+        doc.nodes().find_map(|(_, node)| match &node.kind {
+            NodeKind::Element { name, namespace, .. } if name == tag => Some(*namespace),
+            _ => None,
+        })
+    };
+
+    assert_eq!(namespace_of("p"), Some(Namespace::Html));
+    assert_eq!(namespace_of("svg"), Some(Namespace::Svg));
+    assert_eq!(namespace_of("title"), Some(Namespace::Svg));
+    assert_eq!(namespace_of("b"), Some(Namespace::Html));
+    assert_eq!(namespace_of("math"), Some(Namespace::MathMl));
+}
+
+#[test]
+fn test_repeated_body_tags_append_only_missing_attributes_in_order() {
+    let doc = Html5everParser.parse("<body b=1 a=2><body c=3 a=4><body d=5 c=6>").unwrap();
+    let body = doc
+        .nodes()
+        .find_map(|(_, node)| (node.kind.tag_name() == Some("body")).then_some(node))
+        .expect("document has a body");
+
+    let attributes = body.kind.attributes().expect("body is an element");
+
+    assert_eq!(
+        attributes.iter().collect::<Vec<_>>(),
+        [("b", "1"), ("a", "2"), ("c", "3"), ("d", "5")]
+    );
 }

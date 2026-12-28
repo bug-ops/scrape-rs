@@ -15,20 +15,20 @@ scrape [OPTIONS] [SELECTOR] [FILES]...
 
 | Option | Short | Argument | Description |
 |--------|-------|----------|-------------|
-| `--select` | `-s` | `NAME=SELECTOR` | Named extraction. Repeatable. Replaces the positional selector |
+| `--select` | `-s` | `NAME=SELECTOR` | Named extraction. Repeatable, with unique names. Replaces the positional selector |
 | `--output` | `-o` | `text`, `json`, `html`, `csv` | Output format. Default `text`. `csv` requires `--select` |
-| `--attribute` | `-a` | `ATTR` | Extract an attribute value instead of text |
+| `--attribute` | `-a` | `ATTR` | Extract an attribute value instead of text. Elements without the attribute have no value |
 | `--first` | `-1` | | Return only the first match |
 | `--pretty` | `-p` | | Indent JSON output |
-| `--null` | `-0` | | End each result with a NUL byte instead of a newline |
+| `--null` | `-0` | | End each text or HTML result with a NUL byte instead of a newline |
 | `--color` | `-c` | `auto`, `always`, `never` | Color text output (file names and selector names). Default `auto` |
 | `--quiet` | `-q` | | Suppress error messages |
 | `--parallel` | `-j` | `N` | Number of threads for several files. Default: all cores |
-| `--with-filename` | `-H` | | Prefix results with the file name |
-| `--no-filename` | | | Never prefix with the file name |
+| `--with-filename` | `-H` | | Show the file name, also for a single file |
+| `--no-filename` | | | Never show the file name. Cannot be combined with `-H` |
 | `--url` | `-u` | `URL` | Fetch HTML from a URL instead of reading files. Cannot be combined with `FILES` |
 | `--timeout` | | `SECONDS` | Fetch timeout. Default 30, at most 86400 |
-| `--interactive` | `-i` | | Start the interactive prompt |
+| `--interactive` | `-i` | | Start the interactive prompt, with the file or `--url` document loaded. Cannot be combined with `-s`, `-o`, `-a`, `-1`, `-p`, `-0`, `-j`, `-H`, `--no-filename` or `--explain` |
 | `--explain` | | | Explain the selector (specificity, hints) and exit |
 | `--help` | `-h` | | Print help |
 | `--version` | `-V` | | Print the version |
@@ -39,7 +39,7 @@ scrape [OPTIONS] [SELECTOR] [FILES]...
 
 ### `text`
 
-One value per line. With several files, each line is prefixed with `file: `. With `--select`, lines look like `name: value`, grouped by name in alphabetical order.
+One value per line. With several files, each line is prefixed with `file: `. With `--select`, lines look like `name: value`, grouped by name in the order of the `--select` options.
 
 ### `json`
 
@@ -53,26 +53,30 @@ Each match is an object:
 |------------|-------|
 | One selector | An array of match objects |
 | `--select` | An object mapping each name to an array of match objects |
-| Several files | One JSON document per file, one per line |
+| Several files | One document per input file, one per line: `{"file": "a.html", "results": ...}` |
 
-With `-a ATTR`, `text` holds the attribute value. The key order inside `attrs` is sorted; the attribute order inside `html` is unspecified.
+Every input that can be read yields a document, `[]` when nothing matches. `results` is the array or object described above. `-H` adds the wrapper for a single file and `--no-filename` removes it.
+
+With `-a ATTR`, `text` holds the attribute value, or `null` for an element without the attribute. Named results, `attrs` and `html` keep the requested and source order.
 
 ### `html`
 
-The outer HTML of each match, one per line.
+The outer HTML of each match, one per line. With `-a ATTR`, elements without the attribute are left out.
 
 ### `csv`
 
-Requires `--select`. The first row holds the names; row *n* holds the *n*th match of every selector, with an empty cell where a selector has fewer matches.
+Requires `--select`. The first row holds the names in the order given; row *n* holds the *n*th match of every selector, with an empty cell where a selector has fewer matches or the element lacks the `-a` attribute.
+
+Several files make one table with one header. When the file name is shown it is the first column, `file`, and no selector may have that name.
 
 ## Exit codes
 
 | Code | Meaning |
 |------|---------|
 | `0` | Success, at least one match |
-| `1` | No matches |
+| `1` | No matches, or no matched element has the `-a` attribute |
 | `2` | Runtime error: invalid selector, unreadable or invalid input file, failed fetch, document nested deeper than 512 elements, conflicting options |
-| `4` | Argument validation error: no selector, or CSV without `--select` |
+| `4` | Argument validation error: no selector, CSV without `--select`, a `--select` value without `=` or with a repeated name, a selector named `file` next to the CSV file column, or `-i` with more than one input |
 
 With several files, a file that cannot be read or parsed makes the exit code `2` even if the others matched; their results are still printed. A closed output pipe (`scrape ... | head`) does not change the exit code.
 

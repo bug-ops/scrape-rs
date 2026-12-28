@@ -99,7 +99,7 @@ graph LR
 **Spec**: [[spec#FR-QRY-030]], [[spec#FR-QRY-031]]
 - [x] `Specificity` ordering, `value`, `display`
 - [x] ids/classes/elements counting for id, class, attribute, type
-- [ ] Structural pseudo-classes counted (see T-QRY-031)
+- [x] Structural pseudo-classes counted (see T-QRY-031)
 **Dependencies**: T-QRY-009. **Files**: `query/specificity.rs`, `query/explain.rs`. **Complexity**: low
 
 ### T-QRY-011: Attribute `Filter`
@@ -149,8 +149,8 @@ graph LR
 
 ### T-QRY-031: Specificity ignores structural pseudo-classes
 **Context**: `calculate_specificity` has no arm for `FirstChild`, `Nth*`, `Empty`, `Root`, etc.; `:not` is +1 flat; `Is/Where/Has` arms are unreachable (`query/explain.rs`).
-- [ ] Decision recorded (fix to CSS rules or document the deviation)
-- [ ] Test asserts `li:first-child` specificity
+- [x] Decision recorded (fix to CSS rules or document the deviation)
+- [x] Test asserts `li:first-child` specificity
 **Dependencies**: T-QRY-010. **Files**: `query/explain.rs`. **Complexity**: low
 
 ### T-QRY-032: Dead `OptimizationHint` variants
@@ -169,8 +169,8 @@ graph LR
 
 ### T-QRY-035: Selector error text and positions
 **Context**: duplicated "invalid selector" prefix; `span` always `None` for parser errors.
-- [ ] Message deduplicated or span populated from `cssparser::SourceLocation`
-- [ ] Test asserts exact `Display`
+- [x] Message deduplicated or span populated from `cssparser::SourceLocation`
+- [x] Test asserts exact `Display`
 **Dependencies**: T-QRY-002. **Files**: `query/selector.rs`, `query/error.rs`. **Complexity**: low
 
 ### T-QRY-036: Docs for supported selectors

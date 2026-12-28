@@ -37,15 +37,15 @@ Provide a single contiguous arena of nodes addressed by cheap `Copy` handles (`N
 
 ### US-DOM-001: Build a tree incrementally
 
-**AS A** parser or library integrator **I WANT** to create elements, text and comments and link them **SO THAT** an HTML tree can be assembled node by node.
+**AS A** parser author **I WANT** to create elements, text and comments and link them **SO THAT** an HTML tree can be assembled node by node.
 
 - **GIVEN** a `DocumentImpl<Building>` **WHEN** I call `create_element`, `create_text`, `append_child` and `set_root` **THEN** the nodes are linked and reachable through `children`/`parent`.
 
 ### US-DOM-002: Compile-time lifecycle safety
 
-**AS A** library user **I WANT** query/index APIs to exist only on built documents and mutators only on documents under construction **SO THAT** misuse is a compile error.
+**AS A** library user **I WANT** query/index APIs to exist only on built documents and mutators only inside the crate **SO THAT** misuse is a compile error.
 
-- **GIVEN** a `Document` (queryable) **WHEN** I call `create_element` **THEN** compilation fails (E0599).
+- **GIVEN** code outside the crate **WHEN** it calls `append_child`, `insert_before`, `reparent_children` or `set_root` **THEN** compilation fails (E0624).
 
 ### US-DOM-003: Navigate the tree lazily
 
@@ -86,7 +86,7 @@ THE SYSTEM SHALL identify nodes by `NodeId`, a `Copy + Eq + Hash` wrapper over `
 **Verified by**: `dom/node.rs` test `node_id_equality`; out-of-range ids tolerated by `Tag::new` in `tests/acceptance_275.rs` `test_tag_new_out_of_range_id_yields_nothing`
 
 ### FR-DOM-004: Node kinds
-THE SYSTEM SHALL represent every node as one of `NodeKind::Element { tag_id, name, attributes: HashMap<String,String> }`, `NodeKind::Text { content }` or `NodeKind::Comment { content }`.
+THE SYSTEM SHALL represent every node as one of `NodeKind::Element { tag_id, name, namespace, attributes }` (`namespace` is `Namespace::{Html, Svg, MathMl}`, `attributes` is `Attributes`: unique names in source order, the first occurrence wins), `NodeKind::Text { content }` or `NodeKind::Comment { content }`.
 **Priority**: must
 **Source**: `dom/node.rs` (`NodeKind`)
 **Verified by**: `dom/node.rs` tests `node_kind_element`, `node_kind_text`, `node_kind_comment`
@@ -139,11 +139,11 @@ WHEN `DocumentImpl<Building>::build()` is called THE SYSTEM SHALL consume the do
 **Source**: `dom/document.rs` (`build`, `seal`)
 **Verified by**: doctest on `DocumentImpl::build`; `seal()` has no test (none found)
 
-### FR-DOM-013: Mutators only while building
-THE SYSTEM SHALL expose `create_element`, `create_text`, `create_comment`, `append_child`, `insert_before`, `remove_from_parent`, `reparent_children`, `try_append_text_to_last_child`, `try_append_text_to_node` and `set_root` only on `DocumentImpl<Building>`; calling them on a `Document` SHALL be a compile error.
+### FR-DOM-013: Mutators only while building, and only in the crate
+THE SYSTEM SHALL define `create_element`, `create_text`, `create_comment`, `append_child`, `insert_before`, `remove_from_parent`, `reparent_children`, `try_append_text_to_last_child`, `try_append_text_to_node` and `set_root` only on `DocumentImpl<Building>` and keep them `pub(crate)`, so a tree with a cycle or a twice-attached node cannot be built from outside.
 **Priority**: must
 **Source**: `dom/document.rs` (`impl DocumentImpl<Building>`)
-**Verified by**: `compile_fail,E0599` doctest on `DocumentImpl::build`
+**Verified by**: `compile_fail,E0624` doctests on `DocumentImpl`
 
 ### FR-DOM-014: Public `Document` alias and default
 THE SYSTEM SHALL define `Document = DocumentImpl<Queryable>`; `Document::default()` SHALL be an empty queryable document (no root, no nodes); `DocumentImpl<Building>::default()` SHALL equal `new()`.
@@ -329,7 +329,7 @@ classDiagram
 |---|---|---|
 | `NodeId(usize)` | arena index | `Copy`, `Eq`, `Hash`; opaque outside the crate |
 | `Node` | `kind` + 5 optional links | links are crate-private |
-| `NodeKind::Element` | `tag_id: TagId`, `name: String`, `attributes: HashMap<String,String>` | attribute iteration order is unspecified |
+| `NodeKind::Element` | `tag_id: TagId`, `name: String`, `namespace: Namespace`, `attributes: Attributes` | attributes iterate in source order |
 | `TagId` | 113 variants (`Unknown` + 112) | `repr(u8)` |
 | `DocumentIndex` | `by_id`, `by_class` | vectors in document order |
 | States | `Building`, `Queryable`, `Sealed` | ZST |
@@ -353,7 +353,7 @@ classDiagram
 ## 7. Success Criteria
 
 - SC-DOM-001: All unit tests in `dom/*.rs` and doctests of `DocumentImpl`/`Node` pass.
-- SC-DOM-002: The `compile_fail,E0599` doctest on `build()` keeps failing to compile (lifecycle enforcement).
+- SC-DOM-002: The `compile_fail,E0624` doctests on `DocumentImpl` keep failing to compile (mutators stay private).
 - SC-DOM-003: `descendants` of a 100-level nested document visits every node exactly once (`tests/phase19_edge_cases.rs` `test_very_deep_nesting`).
 - SC-DOM-004: Indexed id/class lookups agree with full selector matching (`tests/acceptance_274.rs` `assert_fast_matches_full`).
 
@@ -377,13 +377,7 @@ classDiagram
 ## 9. Open Questions
 
 > [!question] Silent failure on invalid ids in release builds
-> `append_child` validates ids with `debug_assert!` only (`dom/document.rs` ~line 125). In release, an invalid `parent_id` still writes `child.parent = Some(parent_id)`, leaving a dangling link. All current callers are the parser, so the severity is low, but the method is `pub`.
-
-> [!question] Building mutators remain public
-> CHANGELOG [0.3.0] (#321) states "document mutators after build ... are no longer public"; `Building`-state mutators (`create_*`, `append_child`, `insert_before`, `remove_from_parent`, `reparent_children`, `set_root`) are still `pub` and re-exported through `DocumentImpl`/`Building`. Intentional (doctests rely on them) or leftover?
-
-> [!question] No cycle or double-parent protection
-> `append_child`/`insert_before` do not detect attaching an already-attached node or creating a cycle; a cycle would make `descendants`/`ancestors` loop forever. `insert_before` documents the precondition only in prose.
+> `append_child` validates ids with `debug_assert!` only. The method is crate-private and its callers are the parser, so ids are always valid.
 
 > [!question] Deprecated alias retained
 > `NodeKind::as_element_name` is `#[deprecated(since = "0.2.0")]` (`dom/node.rs`), contradicting the pre-1.0 "remove obsolete constructs" rule; it also has no test.

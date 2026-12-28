@@ -1,6 +1,6 @@
 # Tool pins and tasks shared by CI and contributors. Rust stays on rustup (rust-toolchain.toml).
 # After changing a pin, refresh the lock files, see CONTRIBUTING.md.
-# wasm-pack, pnpm and git-cliff versions are mirrored in .github/workflows/release.yml.
+# wasm-pack and git-cliff versions are mirrored in .github/workflows/release.yml.
 
 [settings]
 lockfile = true
@@ -8,15 +8,20 @@ lockfile_platforms = ["linux-x64", "linux-arm64", "macos-arm64", "windows-x64"]
 
 [tools]
 node = "24"
-pnpm = "10.34.10"
+pnpm = "12.31.0"
 python = "3.12"
-uv = "0.13"
-"aqua:wasm-bindgen/wasm-pack" = "0.15.1"
+uv = "0.14"
+"aqua:wasm-bindgen/wasm-pack" = "0.15.2"
 "github:rust-lang/mdBook" = "0.5"
 cargo-nextest = "0.9"
 cargo-deny = "0.22"
 "aqua:taiki-e/cargo-llvm-cov" = "0.9"
 git-cliff = "2"
+zizmor = "1.33"
+# The release links Linux binaries against an old glibc. `core:zig` cannot install in mise safe mode.
+"aqua:ziglang/zig" = "0.16.0"
+cargo-zigbuild = "0.25"
+"cargo:cargo-fuzz" = "0.13"
 "github:obi1kenobi/cargo-semver-checks" = "0.52"
 
 [env]
@@ -45,7 +50,7 @@ run = "cargo clippy --workspace --all-targets --all-features -- -D warnings"
 
 [tasks.deny]
 description = "CI job: Security"
-run = "cargo deny check"
+run = ["cargo deny check", "cargo deny --manifest-path fuzz/Cargo.toml check"]
 
 [tasks.msrv]
 description = "CI job: MSRV (version read from rust-version in Cargo.toml)"
@@ -139,7 +144,7 @@ run = "pnpm install --frozen-lockfile"
 description = "CI job: WASM (chrome), biome"
 dir = "{{ config_root }}/crates/scrape-wasm"
 depends = ["wasm:install"]
-run = "pnpm exec biome check js/ scripts/"
+run = "pnpm exec biome check js/ scripts/ tests/"
 
 [tasks."wasm:build"]
 description = "CI job: WASM, release build"
@@ -155,6 +160,19 @@ run = "node scripts/check-dts.mjs pkg/scrape_wasm.d.ts js/index.d.ts"
 description = "CI job: WASM, headless browser tests (BROWSER=firefox|chrome|safari, default firefox)"
 env = { RUSTFLAGS = "-D warnings" }
 run = "wasm-pack test --headless --{{ env.BROWSER | default(value='firefox') }} crates/scrape-wasm"
+
+[tasks."wasm:test-args"]
+description = "CI job: WASM (chrome), argument checks through the JavaScript glue (after wasm:build)"
+dir = "{{ config_root }}/crates/scrape-wasm"
+run = 'node --test "tests/*.test.mjs"'
+
+[tasks.zizmor]
+description = "CI job: Workflow audit"
+run = "zizmor --offline .github/"
+
+[tasks.fuzz]
+description = "CI job: Fuzz (short), FUZZ_SECONDS per target (default 30); needs nightly"
+run = "bash scripts/fuzz.sh"
 
 [tasks.docs]
 description = "Documentation workflow: mdBook"
@@ -194,6 +212,7 @@ run = [
     { task = "lint:clippy" },
     { task = "lint:clippy-all" },
     { task = "deny" },
+    { task = "zizmor" },
     { task = "msrv" },
     { task = "test:rust" },
     { task = "test:rust-all" },
@@ -207,6 +226,8 @@ run = [
     { task = "wasm:build" },
     { task = "wasm:check-dts" },
     { task = "wasm:test" },
+    { task = "wasm:test-args" },
+    { task = "fuzz" },
     { task = "docs:api" },
     { task = "test:doc" },
     { task = "docs" },

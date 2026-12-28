@@ -66,6 +66,8 @@ assert_eq!(soup.title().as_deref(), Some("Saved"));
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
+`from_file` fails when the file cannot be read, and also when its content exceeds a parser limit such as the maximum depth.
+
 **Python**
 
 ```python
@@ -97,7 +99,7 @@ assert_eq!(
 
 `to_html()` (`toHtml()` in JavaScript) serializes the repaired tree. It is the quickest way to see what the parser understood when a selector does not match what you expect.
 
-> **Note.** Attribute order in serialized HTML is not specified: attributes are stored in a hash map. Do not compare serialized output byte for byte when an element has more than one attribute. Text inside `<script>` and `<style>` is HTML-escaped when serialized (for example `<` becomes `&lt;`), so `to_html()` output is not safe to run as a script.
+> **Note.** Serialization keeps attributes in source order. Text is escaped, except inside the elements whose content the parser does not decode (`script`, `style`, `xmp`, `iframe`, `noembed`, `noframes`, `plaintext`, `noscript`), which is written as it is. `to_html()` does not sanitize: do not treat its output as safe for untrusted input.
 
 ## Empty input
 
@@ -141,7 +143,7 @@ assert_eq!(soup.root().and_then(|r| r.name().map(str::to_owned)).as_deref(), Som
 assert!(soup.text().contains("Hi"));
 ```
 
-`title` is the text of the first `<title>` element, exactly as written (not trimmed). `root` is the top element, usually `html`. `text` is every text node concatenated.
+`title` is the text of the first HTML `<title>` element, exactly as written (not trimmed); the `<title>` of an inline SVG does not count. `root` is the top element, usually `html`. `text` is every text node concatenated.
 
 ## What's Next
 

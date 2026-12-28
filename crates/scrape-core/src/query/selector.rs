@@ -11,7 +11,7 @@ use std::{
     hash::{Hash, Hasher},
 };
 
-use cssparser::ToCss;
+use cssparser::{BasicParseErrorKind, ParseErrorKind, SourceLocation, ToCss};
 use selectors::{
     Element, OpaqueElement, SelectorList,
     attr::{AttrSelectorOperation, CaseSensitivity, NamespaceConstraint},
@@ -20,8 +20,14 @@ use selectors::{
     parser::{ParseRelative, Parser, SelectorImpl, SelectorParseErrorKind},
 };
 
-use super::error::{QueryError, QueryResult};
-use crate::dom::{Document, NodeId};
+use super::{
+    error::{QueryError, QueryResult},
+    filter::lists_class,
+};
+use crate::{
+    SourcePosition, SourceSpan,
+    dom::{Document, NodeId},
+};
 
 macro_rules! css_newtype {
     ($(#[$meta:meta])* $name:ident, $normalize:expr, $to_css:expr) => {
@@ -184,15 +190,66 @@ impl Parser<'_> for SelectorParser {
 pub fn parse_selector(selector: &str) -> QueryResult<SelectorList<ScrapeSelector>> {
     let mut parser = cssparser::Parser::new(selector);
 
-    SelectorList::parse(&SelectorParser, &mut parser, ParseRelative::No).map_err(|_| {
-        // Sanitize error messages to expose only position info, avoiding potential
-        // information disclosure from internal parser state in public error messages.
-        let location = parser.current_source_location();
-        QueryError::invalid_selector(format!(
-            "invalid selector at line {}, column {}",
-            location.line, location.column
-        ))
+    SelectorList::parse(&SelectorParser, &mut parser, ParseRelative::No).map_err(|error| {
+        let offset = parser.position().byte_index();
+        QueryError::InvalidSelector {
+            message: reason(&error.kind).to_string(),
+            span: Some(stop_span(selector, offset, parser.current_source_location())),
+        }
     })
+}
+
+/// The span of the character the parser stopped at, empty at the end of the input.
+fn stop_span(selector: &str, offset: usize, location: SourceLocation) -> SourceSpan {
+    // `cssparser` counts lines from 0 and columns, in UTF-16 units, from 1.
+    let start = SourcePosition::new(location.line as usize + 1, location.column as usize, offset);
+    let end = selector.get(offset..).and_then(|rest| rest.chars().next()).map_or(start, |c| {
+        SourcePosition::new(start.line, start.column + c.len_utf16(), offset + c.len_utf8())
+    });
+    SourceSpan::new(start, end)
+}
+
+/// Words a parser error ourselves, so that no internal parser state reaches public messages.
+fn reason(kind: &ParseErrorKind<SelectorParseErrorKind>) -> &'static str {
+    use SelectorParseErrorKind as Kind;
+
+    let custom = match kind {
+        ParseErrorKind::Basic(basic) => {
+            return match basic {
+                BasicParseErrorKind::UnexpectedToken => "unexpected token",
+                BasicParseErrorKind::EndOfInput => "unexpected end of input",
+                BasicParseErrorKind::AtRuleInvalid
+                | BasicParseErrorKind::AtRuleBodyInvalid
+                | BasicParseErrorKind::QualifiedRuleInvalid => "invalid rule",
+                BasicParseErrorKind::TooManyNestedBlocks => "too many nested blocks",
+            };
+        }
+        ParseErrorKind::Custom(custom) => custom,
+    };
+
+    match custom {
+        Kind::EmptySelector => "empty selector",
+        Kind::DanglingCombinator => "combinator without a selector after it",
+        Kind::NonCompoundSelector => "a compound selector is required here",
+        Kind::NoQualifiedNameInAttributeSelector | Kind::InvalidQualNameInAttr => {
+            "invalid attribute name"
+        }
+        Kind::UnexpectedTokenInAttributeSelector | Kind::ExpectedBarInAttr => {
+            "unexpected token in an attribute selector"
+        }
+        Kind::BadValueInAttr => "invalid attribute value",
+        Kind::ClassNeedsIdent => "a class name is expected after '.'",
+        Kind::NoIdentForPseudo | Kind::PseudoElementExpectedIdent => "a name is expected after ':'",
+        Kind::UnsupportedPseudoClassOrElement | Kind::InvalidState => {
+            "unsupported pseudo-class or pseudo-element"
+        }
+        Kind::NonPseudoElementAfterSlotted
+        | Kind::InvalidPseudoElementAfterSlotted
+        | Kind::InvalidPseudoElementInsideWhere
+        | Kind::PseudoElementExpectedColon => "misplaced pseudo-element",
+        Kind::ExpectedNamespace | Kind::ExplicitNamespaceUnexpectedToken => "invalid namespace",
+        Kind::UnexpectedIdent => "unexpected identifier",
+    }
 }
 
 /// Adapter wrapping a DOM node for selector matching.
@@ -229,7 +286,9 @@ impl Element for ElementWrapper<'_> {
     type Impl = ScrapeSelector;
 
     fn opaque(&self) -> OpaqueElement {
-        OpaqueElement::new(self)
+        // The nth-index cache and `:scope` compare this address, so it has to be the node in the
+        // arena: the wrapper is a temporary.
+        self.doc.get(self.id).map_or_else(|| OpaqueElement::new(self.doc), OpaqueElement::new)
     }
 
     fn parent_element(&self) -> Option<Self> {
@@ -394,9 +453,7 @@ impl Element for ElementWrapper<'_> {
         let Some(attrs) = node.kind.attributes() else { return false };
         let Some(class_attr) = attrs.get("class") else { return false };
 
-        class_attr
-            .split_ascii_whitespace()
-            .any(|class| case_sensitivity.eq(class.as_bytes(), name.as_str().as_bytes()))
+        lists_class(class_attr, name.as_str(), case_sensitivity)
     }
 
     fn imported_part(
@@ -451,11 +508,9 @@ impl Element for ElementWrapper<'_> {
     }
 }
 
-/// Checks if an element matches a selector list.
+/// Checks if an element on its own matches a selector list, with `:scope` bound to it.
 ///
-/// This creates new [`SelectorCaches`] for each call. For batch operations
-/// (e.g., iterating over many elements), use [`matches_selector_with_caches`]
-/// to reuse caches and avoid allocation overhead.
+/// For many elements use [`matches_selector_with_caches`], which reuses the caches.
 #[must_use]
 pub fn matches_selector(
     doc: &Document,
@@ -463,19 +518,18 @@ pub fn matches_selector(
     selectors: &SelectorList<ScrapeSelector>,
 ) -> bool {
     let mut caches = SelectorCaches::default();
-    matches_selector_with_caches(doc, id, selectors, &mut caches)
+    matches_selector_with_caches(doc, id, selectors, Some(id), &mut caches)
 }
 
 /// Checks if an element matches a selector list, reusing provided caches.
 ///
-/// This is more efficient than [`matches_selector`] when matching many elements
-/// against the same selector, as it avoids creating new [`SelectorCaches`]
-/// for each element.
+/// `scope` is the element `:scope` stands for; without one it stands for the root element.
 #[must_use]
 pub fn matches_selector_with_caches(
     doc: &Document,
     id: NodeId,
     selectors: &SelectorList<ScrapeSelector>,
+    scope: Option<NodeId>,
     caches: &mut SelectorCaches,
 ) -> bool {
     let element = ElementWrapper::new(doc, id);
@@ -487,6 +541,7 @@ pub fn matches_selector_with_caches(
         NeedsSelectorFlags::No,
         MatchingForInvalidation::No,
     );
+    context.scope_element = scope.map(|scope| ElementWrapper::new(doc, scope).opaque());
 
     selectors.slice().iter().any(|selector| {
         selectors::matching::matches_selector(selector, 0, None, element, &mut context)
@@ -832,7 +887,7 @@ mod tests {
         let last_id = matches[0];
         let node = doc.get(*last_id).unwrap();
         let attrs = node.kind.attributes().unwrap();
-        assert_eq!(attrs.get("id"), Some(&"last".to_string()));
+        assert_eq!(attrs.get("id"), Some("last"));
     }
 
     // ==================== Sibling Combinator Selectors ====================
@@ -901,9 +956,20 @@ mod tests {
             .nodes()
             .filter(|(id, n)| {
                 n.kind.is_element()
-                    && matches_selector_with_caches(&doc, *id, &selectors, &mut caches)
+                    && matches_selector_with_caches(&doc, *id, &selectors, None, &mut caches)
             })
             .count();
         assert_eq!(count, 3);
+    }
+
+    #[test]
+    fn test_parse_error_span_offsets_are_bytes() {
+        for (selector, stop) in [("li, \u{1d4b3}[", ""), ("\u{e9}:hover, p", ", p")] {
+            let error = parse_selector(selector).unwrap_err();
+            let span = error.span().unwrap();
+
+            assert_eq!(&selector[span.start.offset..], stop, "{selector}");
+            assert_eq!(span.len(), stop.chars().next().map_or(0, char::len_utf8), "{selector}");
+        }
     }
 }

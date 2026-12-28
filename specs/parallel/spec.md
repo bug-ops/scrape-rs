@@ -15,7 +15,7 @@ Parsing many independent HTML documents sequentially leaves CPU cores idle. Bind
 
 ### Goal
 
-The `parallel` feature (`parallel = ["dep:rayon", "dep:tracing"]`, `crates/scrape-core/Cargo.toml:45`) exposes `scrape_core::parallel::{parse_batch, parse_batch_owned, parse_batch_with_config}`, implemented as a Rayon `par_iter().map(..).collect()` over `Soup::parse` / `Soup::parse_with_config`, wrapped in a `tracing` debug span. Results always have the input's length and order.
+The `parallel` feature (`parallel = ["dep:rayon", "dep:tracing"]`, `crates/scrape-core/Cargo.toml:45`) exposes `scrape_core::parallel::parse_batch_with_config`, implemented as a Rayon `par_iter().map(..).collect()` over `Soup::parse_with_config`, wrapped in a `tracing` debug span. Results always have the input's length and order.
 
 Implementation: `crates/scrape-core/src/parallel/{mod.rs,batch.rs}`.
 
@@ -31,9 +31,9 @@ Implementation: `crates/scrape-core/src/parallel/{mod.rs,batch.rs}`.
 
 ### US-PAR-001: Parse many documents quickly
 **AS A** Rust user with many pages
-**I WANT** `parse_batch(&[&str])`
+**I WANT** `parse_batch_with_config(&[&str], &SoupConfig)`
 **SO THAT** documents are parsed on all cores and results line up with the inputs.
-- **GIVEN** 100 documents `<div>{i}</div>` **WHEN** `parse_batch` is called **THEN** result `i` finds `div` text `i`.
+- **GIVEN** 100 documents `<div>{i}</div>` **WHEN** `parse_batch_with_config` is called **THEN** result `i` finds `div` text `i`.
 
 ### US-PAR-002: Know which document failed
 **AS A** developer using limits (`max_depth`, strict mode)
@@ -41,12 +41,7 @@ Implementation: `crates/scrape-core/src/parallel/{mod.rs,batch.rs}`.
 **SO THAT** a bad document does not hide the others.
 - **GIVEN** `[ok, too_deep, ok]` with `max_depth = 5` **WHEN** `parse_batch_with_config` is called **THEN** results are `Ok, Err(MaxDepthExceeded), Ok`.
 
-### US-PAR-003: Batch from owned strings
-**AS A** user holding `Vec<String>`
-**I WANT** `parse_batch_owned(&[String])`
-**SO THAT** I do not build a `Vec<&str>` first.
-
-### US-PAR-004: Observe batches
+### US-PAR-003: Observe batches
 **AS A** operator
 **I WANT** a `parse_batch` debug span with the document count
 **SO THAT** batch timings are visible in traces.
@@ -55,10 +50,10 @@ Implementation: `crates/scrape-core/src/parallel/{mod.rs,batch.rs}`.
 
 Test locations: in-file tests in `crates/scrape-core/src/parallel/batch.rs` and `crates/scrape-core/tests/acceptance_271.rs`; all need `--features parallel`.
 
-### FR-PAR-001: Batch parse with defaults
-WHEN `parse_batch(documents)` is called, THE SYSTEM SHALL parse each `&str` with `Soup::parse` in parallel and return `Vec<Soup>` of equal length.
+### FR-PAR-001: One batch function
+WHEN `parse_batch_with_config(documents, &config)` is called, THE SYSTEM SHALL parse each `&str` with `Soup::parse_with_config` in parallel and return one `ParseResult<Soup>` per input.
 **Priority**: must
-**Source**: `crates/scrape-core/src/parallel/batch.rs:parse_batch`
+**Source**: `crates/scrape-core/src/parallel/batch.rs`
 **Verified by**: `batch.rs::tests::test_parse_batch_basic`, `test_parse_batch_complex_documents`, `test_parse_batch_unicode_content`
 
 ### FR-PAR-002: Order preservation
@@ -68,7 +63,7 @@ WHEN the batch contains N documents, THE SYSTEM SHALL return result `i` for inpu
 **Verified by**: `test_parse_batch_order_preserved` (100 docs), `test_parse_batch_large_batch` (1000 docs), `test_parse_batch_mixed_document_sizes`
 
 ### FR-PAR-003: Empty and single batches
-WHEN `documents` is empty, THE SYSTEM SHALL return an empty `Vec`; WHEN it has one element, it SHALL return one `Soup`.
+WHEN `documents` is empty, THE SYSTEM SHALL return an empty `Vec`; WHEN it has one element, it SHALL return one result.
 **Priority**: must
 **Source**: `batch.rs`
 **Verified by**: `test_parse_batch_empty`, `test_parse_batch_single_document`
@@ -79,18 +74,6 @@ WHEN `parse_batch_with_config(documents, &config)` is called, THE SYSTEM SHALL c
 **Source**: `batch.rs:parse_batch_with_config`
 **Verified by**: `tests/acceptance_271.rs::test_parse_batch_with_config_reports_each_document_in_order`; `batch.rs::tests::test_parse_batch_with_config_preserves_whitespace`; `test_parse_batch_with_config_max_depth` asserts length only
 
-### FR-PAR-005: Owned-string batch
-WHEN `parse_batch_owned(documents)` is called with `&[String]`, THE SYSTEM SHALL behave as `parse_batch` over the string slices without consuming the strings.
-**Priority**: should
-**Source**: `batch.rs:parse_batch_owned`
-**Verified by**: `test_parse_batch_owned`
-
-### FR-PAR-006: Lenient default parsing swallows errors
-WHEN `parse_batch` or `parse_batch_owned` encounters a document that `Soup::parse_with_config` would reject, THE SYSTEM SHALL return an empty `Soup` for that document (via `Soup::parse`, `unwrap_or_else(|_| Self::empty())`, `crates/scrape-core/src/soup.rs:173`) and report no error. With `SoupConfig::default()` no failure is possible unless the default `max_depth` is exceeded.
-**Priority**: must
-**Source**: `batch.rs:parse_batch`, `soup.rs:Soup::parse`
-**Verified by**: `test_parse_batch_with_malformed_html` (malformed HTML recovers; empty string yields empty soup); depth-exceeded default behavior: none found
-
 ### FR-PAR-007: Malformed and empty documents do not abort the batch
 WHEN a batch contains unclosed, deeply nested or empty documents, THE SYSTEM SHALL parse every document and return all results.
 **Priority**: must
@@ -98,7 +81,7 @@ WHEN a batch contains unclosed, deeply nested or empty documents, THE SYSTEM SHA
 **Verified by**: `test_parse_batch_with_malformed_html` (asserts results[0..3]; the empty-string result (index 4) is not asserted)
 
 ### FR-PAR-008: Thread safety and concurrent callers
-WHEN several threads call `parse_batch` concurrently, THE SYSTEM SHALL return correct results to each caller.
+WHEN several threads call `parse_batch_with_config` concurrently, THE SYSTEM SHALL return correct results to each caller.
 **Priority**: must
 **Source**: `batch.rs` (no shared mutable state; Rayon global pool)
 **Verified by**: `test_parse_batch_concurrent_calls` (4 threads x 3 docs)
@@ -116,7 +99,7 @@ WHEN any batch function is called, THE SYSTEM SHALL enter a `parse_batch` debug 
 **Verified by**: none found
 
 ### FR-PAR-011: Feature gating and re-export
-WHERE `parallel` is disabled, THE SYSTEM SHALL compile neither `scrape_core::parallel` nor `rayon`/`tracing` (optional deps); where enabled, the three functions are exported from `scrape_core::parallel`.
+WHERE `parallel` is disabled, THE SYSTEM SHALL compile neither `scrape_core::parallel` nor `rayon`/`tracing` (optional deps); where enabled, the function is exported from `scrape_core::parallel`.
 **Priority**: must
 **Source**: `crates/scrape-core/src/lib.rs:78-79`, `parallel/mod.rs`, `Cargo.toml:29,32,45`
 **Verified by**: CI feature matrix; no dedicated test
@@ -130,7 +113,7 @@ WHERE Python or Node.js call `parse_batch_with_config`, THE SYSTEM SHALL report 
 ## 4. Non-Functional Requirements
 
 ### NFR-PERF-PAR-001: Scaling claim is unmeasured
-`parse_batch` docs state "near-linear" speedup (3.5-4x on 4 cores) and CHANGELOG.md:363 repeats it. `benches/batch_processing.rs` (small/medium/large/mixed documents, query after parse) measures it but no test or CI gate asserts speedup. Treat as an expectation, not a guarantee.
+The `parse_batch_with_config` docs state "near-linear" speedup (3.5-4x on 4 cores) and CHANGELOG.md:363 repeats it. `benches/batch_processing.rs` (small/medium/large/mixed documents, query after parse) measures it but no test or CI gate asserts speedup. Treat as an expectation, not a guarantee.
 
 ### NFR-PERF-PAR-002: Small-batch overhead
 For small documents or batches Rayon overhead can exceed gains (documented in `parse_batch` docs).
@@ -157,8 +140,6 @@ Core uses Rayon's global pool; callers needing a custom size wrap calls in `Thre
 
 | Item | Type |
 |------|------|
-| `parse_batch(&[&str]) -> Vec<Soup>` | infallible |
-| `parse_batch_owned(&[String]) -> Vec<Soup>` | infallible |
 | `parse_batch_with_config(&[&str], &SoupConfig) -> Vec<ParseResult<Soup>>` | per-document `Result<Soup, ParseError>` |
 | `batch_span(usize) -> EnteredSpan` | private |
 
@@ -171,7 +152,6 @@ No new types. Config type: `SoupConfig` (see [[../parser/spec]]).
 | Empty batch | `[]` | `test_parse_batch_empty` |
 | Empty/whitespace document | Empty `Soup` | `Soup::parse_with_config`; `test_parse_batch_with_malformed_html` (index 4 unasserted) |
 | Document exceeds `max_depth` (configured) | `Err(MaxDepthExceeded)` at that index only | `acceptance_271.rs` |
-| Default `parse_batch` with unparseable doc | Silent empty `Soup` | code (`soup.rs:173`) |
 | Mixed sizes | Order kept | `test_parse_batch_mixed_document_sizes` |
 | 1000 documents | Order kept | `test_parse_batch_large_batch` |
 | Panic inside a parse | Propagates to caller | Rayon semantics; untested |
@@ -179,20 +159,17 @@ No new types. Config type: `SoupConfig` (see [[../parser/spec]]).
 
 ## 7. Success Criteria
 
-- SC-PAR-001: For any batch, `result.len() == documents.len()` and result `i` equals sequential `Soup::parse(documents[i])` in observable content.
+- SC-PAR-001: For any batch, `result.len() == documents.len()` and result `i` equals sequential `Soup::parse_with_config(documents[i], config)` in observable content.
 - SC-PAR-002: `parse_batch_with_config` reports each failure at its own index.
 - SC-PAR-003: `cargo nextest run -p scrape-core --features parallel` passes `batch.rs` tests and `acceptance_271.rs`.
 
 ## 8. Agent Boundaries
 
 **Always**: preserve input order; keep per-document error isolation in the configured variant; keep rayon/tracing optional.
-**Ask first**: changing the default functions to return `Result`; adding thread-count parameters; moving to a custom pool; enabling `parallel` for WASM.
+**Ask first**: adding thread-count parameters; moving to a custom pool; enabling `parallel` for WASM.
 **Never**: share mutable state between documents; add `unsafe`; claim speedups in docs without benchmark evidence; edit source while only reverse-engineering specs.
 
 ## 9. Open Questions
-
-> [!question] Infallible functions hide parse errors
-> `parse_batch` / `parse_batch_owned` return `Vec<Soup>` and map any failure to an empty document, while `parse_batch_with_config` returns results. CHANGELOG #321 made the configured variant fallible but left these. With default config the default `max_depth` can still be exceeded. Severity: medium (silent data loss; API inconsistency). [NEEDS CLARIFICATION: intended to stay lenient?]
 
 > [!question] Weak test for configured depth
 > `test_parse_batch_with_config_max_depth` only asserts `results.len() == 2` although the doc comment implies depth behavior; `acceptance_271.rs` covers it properly. Severity: low (redundant weak test).

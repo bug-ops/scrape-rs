@@ -1,16 +1,13 @@
 //! Plain text output formatter.
 
-use std::{
-    collections::HashMap,
-    io::{self, Write},
-};
+use std::io::{self, Write};
 
-use super::{Extraction, Output};
+use super::{Extraction, Output, OutputContext};
 
 /// Plain text output formatter.
+///
+/// Elements without a value, such as those lacking the `--attribute`, are left out.
 pub struct TextOutput {
-    /// Line delimiter (newline or NUL).
-    pub delimiter: u8,
     /// Whether to colorize output.
     pub color: bool,
 }
@@ -20,18 +17,14 @@ impl Output for TextOutput {
         &self,
         writer: &mut dyn Write,
         results: &[Extraction],
-        filename: Option<&str>,
+        context: &OutputContext<'_>,
     ) -> io::Result<()> {
-        for result in results {
-            if let Some(name) = filename {
-                if self.color {
-                    write!(writer, "\x1b[35m{name}\x1b[0m: ")?;
-                } else {
-                    write!(writer, "{name}: ")?;
-                }
+        for text in results.iter().filter_map(|e| e.text.as_deref()) {
+            if let Some(filename) = context.filename {
+                self.write_label(writer, "35", filename)?;
             }
-            writer.write_all(result.text.as_bytes())?;
-            writer.write_all(&[self.delimiter])?;
+            writer.write_all(text.as_bytes())?;
+            writer.write_all(&[context.delimiter])?;
         }
         Ok(())
     }
@@ -39,84 +32,86 @@ impl Output for TextOutput {
     fn format_named(
         &self,
         writer: &mut dyn Write,
-        results: &HashMap<String, Vec<Extraction>>,
-        filename: Option<&str>,
+        results: &[(String, Vec<Extraction>)],
+        context: &OutputContext<'_>,
     ) -> io::Result<()> {
-        let mut keys: Vec<_> = results.keys().collect();
-        keys.sort();
-
-        for name in keys {
-            let extractions = &results[name];
-            for extraction in extractions {
-                if let Some(fname) = filename {
-                    if self.color {
-                        write!(writer, "\x1b[35m{fname}\x1b[0m: ")?;
-                    } else {
-                        write!(writer, "{fname}: ")?;
-                    }
+        for (name, extractions) in results {
+            for text in extractions.iter().filter_map(|e| e.text.as_deref()) {
+                if let Some(filename) = context.filename {
+                    self.write_label(writer, "35", filename)?;
                 }
-                if self.color {
-                    writeln!(writer, "\x1b[36m{name}\x1b[0m: {}", extraction.text)?;
-                } else {
-                    writeln!(writer, "{name}: {}", extraction.text)?;
-                }
+                self.write_label(writer, "36", name)?;
+                writer.write_all(text.as_bytes())?;
+                writer.write_all(&[context.delimiter])?;
             }
         }
         Ok(())
     }
 }
 
+impl TextOutput {
+    /// Writes `label: `, in the ANSI colour `ansi` if colour is on.
+    fn write_label(&self, writer: &mut dyn Write, ansi: &str, label: &str) -> io::Result<()> {
+        if self.color {
+            write!(writer, "\x1b[{ansi}m{label}\x1b[0m: ")
+        } else {
+            write!(writer, "{label}: ")
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        super::fixtures::{context, missing, texts},
+        *,
+    };
+
+    const PLAIN: TextOutput = TextOutput { color: false };
+
+    fn single(results: &[Extraction], context: &OutputContext<'_>) -> String {
+        let mut buf = Vec::new();
+        PLAIN.format_single(&mut buf, results, context).unwrap();
+        String::from_utf8(buf).unwrap()
+    }
+
+    fn named(output: &TextOutput, context: &OutputContext<'_>) -> String {
+        let results = [("title".into(), texts(&["Hello"])), ("link".into(), vec![missing()])];
+        let mut buf = Vec::new();
+        output.format_named(&mut buf, &results, context).unwrap();
+        String::from_utf8(buf).unwrap()
+    }
 
     #[test]
     fn test_format_single() {
-        let output = TextOutput { delimiter: b'\n', color: false };
-        let results = vec![
-            Extraction { text: "Hello".into(), attrs: None, html: None },
-            Extraction { text: "World".into(), attrs: None, html: None },
-        ];
-
-        let mut buf = Vec::new();
-        output.format_single(&mut buf, &results, None).unwrap();
-        assert_eq!(String::from_utf8(buf).unwrap(), "Hello\nWorld\n");
+        assert_eq!(single(&texts(&["Hello", "World"]), &context(None)), "Hello\nWorld\n");
     }
 
     #[test]
     fn test_format_single_with_filename() {
-        let output = TextOutput { delimiter: b'\n', color: false };
-        let results = vec![Extraction { text: "Hello".into(), attrs: None, html: None }];
-
-        let mut buf = Vec::new();
-        output.format_single(&mut buf, &results, Some("test.html")).unwrap();
-        assert_eq!(String::from_utf8(buf).unwrap(), "test.html: Hello\n");
+        assert_eq!(single(&texts(&["Hello"]), &context(Some("test.html"))), "test.html: Hello\n");
     }
 
     #[test]
     fn test_format_single_null_delimiter() {
-        let output = TextOutput { delimiter: b'\0', color: false };
-        let results = vec![
-            Extraction { text: "A".into(), attrs: None, html: None },
-            Extraction { text: "B".into(), attrs: None, html: None },
-        ];
+        let null = OutputContext { delimiter: b'\0', ..context(None) };
 
-        let mut buf = Vec::new();
-        output.format_single(&mut buf, &results, None).unwrap();
-        assert_eq!(String::from_utf8(buf).unwrap(), "A\0B\0");
+        assert_eq!(single(&texts(&["A", "B"]), &null), "A\0B\0");
     }
 
     #[test]
     fn test_format_named() {
-        let output = TextOutput { delimiter: b'\n', color: false };
-        let mut results = HashMap::new();
-        results.insert(
-            "title".into(),
-            vec![Extraction { text: "Hello".into(), attrs: None, html: None }],
-        );
+        assert_eq!(named(&PLAIN, &context(None)), "title: Hello\n");
+    }
 
-        let mut buf = Vec::new();
-        output.format_named(&mut buf, &results, None).unwrap();
-        assert_eq!(String::from_utf8(buf).unwrap(), "title: Hello\n");
+    #[test]
+    fn test_format_named_null_delimiter_and_color() {
+        let null = OutputContext { delimiter: b'\0', ..context(Some("a.html")) };
+
+        assert_eq!(named(&PLAIN, &null), "a.html: title: Hello\0");
+        assert_eq!(
+            named(&TextOutput { color: true }, &null),
+            "\x1b[35ma.html\x1b[0m: \x1b[36mtitle\x1b[0m: Hello\0"
+        );
     }
 }

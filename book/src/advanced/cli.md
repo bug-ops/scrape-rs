@@ -53,6 +53,8 @@ scrape -1 '.price' page.html     # -1 / --first: stop after the first match
 # $19.99
 ```
 
+An element without the attribute has no value: text and HTML output skip it, JSON reports `null`, and CSV leaves the cell empty. If no matched element has the attribute, the exit code is `1`.
+
 ## Step 3: choose an output format
 
 `-o` selects the format:
@@ -79,7 +81,7 @@ Every JSON match is an object with three keys:
 | `attrs` | The element's attributes |
 | `html` | The element's outer HTML |
 
-Attribute order inside `html` is not guaranteed, and whitespace-only text is dropped, just as in the library (`Widget</a><span` has lost its space).
+Attributes keep their source order, and whitespace-only text is dropped, just as in the library (`Widget</a><span` has lost its space).
 
 ## Step 4: extract several fields at once
 
@@ -101,7 +103,7 @@ scrape -o json -s name='li.product a' -s price='.price' page.html
 # {"name":[{...}],"price":[{...}]}
 ```
 
-Named text output is grouped by name in alphabetical order. CSV pairs the *n*th match of each selector into row *n* and leaves a cell empty when a selector has fewer matches. That works when every record has every field; when a field can be missing, the later values shift up a row, so extract as JSON and join the fields in your own code.
+Named output follows the order of the `-s` options, and each name must be unique. CSV pairs the *n*th match of each selector into row *n* and leaves a cell empty when a selector has fewer matches. That works when every record has every field; when a field can be missing, the later values shift up a row, so extract as JSON and join the fields in your own code.
 
 ## Step 5: many files at once
 
@@ -115,17 +117,19 @@ scrape h1 page.html page2.html
 
 | Option | Effect |
 |--------|--------|
-| `-H`, `--with-filename` | Always prefix results with the file name |
-| `--no-filename` | Never prefix |
+| `-H`, `--with-filename` | Always show the file name |
+| `--no-filename` | Never show the file name |
 | `-j N`, `--parallel N` | Use `N` threads (default: all cores) |
 
-With `-o json`, every file prints one JSON document per line, in input order:
+With `-o json`, every file prints one JSON document per line, in input order, also when nothing matches:
 
 ```bash
 scrape -o json h1 page.html page2.html
-# [{"attrs":{},"html":"<h1>...</h1>","text":"Welcome to the Shop"}]
-# [{"attrs":{},"html":"<h1>...</h1>","text":"Welcome to the Shop"}]
+# {"file":"page.html","results":[{"attrs":{},"html":"<h1>...</h1>","text":"Welcome to the Shop"}]}
+# {"file":"page2.html","results":[{"attrs":{},"html":"<h1>...</h1>","text":"Welcome to the Shop"}]}
 ```
+
+With `-o csv`, all files make one table with a single header, and the file name is its first column.
 
 An unreadable file does not stop the others: its error is printed to standard error, the remaining files are processed, and the exit code is `2`.
 
@@ -137,6 +141,8 @@ scrape -u https://example.com --timeout 10 'h1'
 ```
 
 `--url` replaces file input, so combining it with files is an error. The fetch fails (exit code `2`) when the server answers with status 400 or above, the timeout expires, or the body is larger than 10 MiB. `--timeout` is in seconds (default 30, at most 86400). A redirect from `https` to plain `http` is refused. URL support is the `url` feature of `scrape-cli`, enabled by default.
+
+An HTTP or HTTPS proxy set in `ALL_PROXY`, `HTTPS_PROXY` or `HTTP_PROXY`, or their lowercase forms, is used; they are checked in that order, whatever the URL scheme, and `NO_PROXY` excludes hosts. A plain `http` URL is forwarded to the proxy instead of being tunnelled with `CONNECT`, so an error answer from the proxy is reported as the response status. `https` URLs are still tunnelled. SOCKS proxies are not supported: with one configured, the request goes directly to the server.
 
 ## Step 7: use it in pipelines
 
@@ -171,8 +177,11 @@ Set `RUST_LOG=debug` to see log lines on standard error. A URL fetch logs the ho
 `scrape -i` opens a prompt for trying selectors against a document without re-reading the file each time:
 
 ```bash
-scrape -i
+scrape -i                 # load a document with :load or :url
+scrape -i page.html       # start with page.html loaded
 ```
+
+`scrape -i -u URL` starts with the fetched page. A document that cannot be loaded exits with code `2`. Extraction options such as `-s` or `-o` cannot be combined with `-i`.
 
 ```text
 > :load page.html
@@ -202,9 +211,9 @@ Anything else is treated as a selector and run against the loaded document.
 | Code | Meaning |
 |------|---------|
 | `0` | Success, matches found |
-| `1` | No matches |
+| `1` | No matches, or no matched element has the `-a` attribute |
 | `2` | Runtime error: invalid selector, unreadable file or URL, document nested too deeply, conflicting options |
-| `4` | Argument validation error, such as no selector given |
+| `4` | Argument validation error, such as no selector given or a repeated `--select` name |
 
 The full option list is in [CLI Options and Exit Codes](../reference/cli-options.md).
 

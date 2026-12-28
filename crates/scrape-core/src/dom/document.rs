@@ -4,8 +4,9 @@ use std::{collections::HashMap, marker::PhantomData};
 
 use super::{
     arena::Arena,
+    attributes::Attributes,
     index::DocumentIndex,
-    node::{Node, NodeId, NodeKind},
+    node::{Namespace, Node, NodeId, NodeKind},
     state::{Building, DocumentState, MutableState, Queryable, QueryableState, Sealed},
 };
 
@@ -36,6 +37,37 @@ use super::{
 /// Internally, the document uses typestate pattern to enforce lifecycle
 /// guarantees at compile time. The type parameter `S` tracks whether
 /// the document is being built, is queryable, or is sealed.
+///
+/// Only the parser changes a document. The mutating methods are crate-private, so a tree with a
+/// cycle or a node attached twice cannot be built from outside:
+///
+/// ```compile_fail,E0624
+/// use scrape_core::{Building, DocumentImpl, NodeId};
+/// fn mutate(doc: &mut DocumentImpl<Building>, a: NodeId, b: NodeId) {
+///     doc.append_child(a, b);
+/// }
+/// ```
+///
+/// ```compile_fail,E0624
+/// use scrape_core::{Building, DocumentImpl, NodeId};
+/// fn mutate(doc: &mut DocumentImpl<Building>, a: NodeId, b: NodeId) {
+///     doc.insert_before(a, b);
+/// }
+/// ```
+///
+/// ```compile_fail,E0624
+/// use scrape_core::{Building, DocumentImpl, NodeId};
+/// fn mutate(doc: &mut DocumentImpl<Building>, a: NodeId, b: NodeId) {
+///     doc.reparent_children(a, b);
+/// }
+/// ```
+///
+/// ```compile_fail,E0624
+/// use scrape_core::{Building, DocumentImpl, NodeId};
+/// fn mutate(doc: &mut DocumentImpl<Building>, a: NodeId) {
+///     doc.set_root(a);
+/// }
+/// ```
 #[derive(Debug)]
 pub struct DocumentImpl<S: DocumentState = Queryable> {
     arena: Arena<Node>,
@@ -92,7 +124,7 @@ impl DocumentImpl<Building> {
     }
 
     /// Sets the root node ID.
-    pub fn set_root(&mut self, id: NodeId) {
+    pub(crate) fn set_root(&mut self, id: NodeId) {
         self.root = Some(id);
     }
 
@@ -104,22 +136,32 @@ impl DocumentImpl<Building> {
         self.template_contents.insert(template, contents);
     }
 
-    /// Creates a new element node and returns its ID.
-    pub fn create_element(
+    /// Creates a new HTML element node and returns its ID.
+    pub(crate) fn create_element(
         &mut self,
         name: impl Into<String>,
-        attributes: HashMap<String, String>,
+        attributes: Attributes,
     ) -> NodeId {
-        NodeId::new(self.arena.alloc(Node::element(name, attributes)))
+        self.create_element_in(Namespace::Html, name, attributes)
+    }
+
+    /// Creates a new element node in `namespace` and returns its ID.
+    pub(crate) fn create_element_in(
+        &mut self,
+        namespace: Namespace,
+        name: impl Into<String>,
+        attributes: Attributes,
+    ) -> NodeId {
+        NodeId::new(self.arena.alloc(Node::element(namespace, name, attributes)))
     }
 
     /// Creates a new text node and returns its ID.
-    pub fn create_text(&mut self, content: impl Into<String>) -> NodeId {
+    pub(crate) fn create_text(&mut self, content: impl Into<String>) -> NodeId {
         NodeId::new(self.arena.alloc(Node::text(content)))
     }
 
     /// Creates a new comment node and returns its ID.
-    pub fn create_comment(&mut self, content: impl Into<String>) -> NodeId {
+    pub(crate) fn create_comment(&mut self, content: impl Into<String>) -> NodeId {
         NodeId::new(self.arena.alloc(Node::comment(content)))
     }
 
@@ -130,7 +172,7 @@ impl DocumentImpl<Building> {
     /// # Panics
     ///
     /// Panics in debug builds if `parent_id` or `child_id` are invalid.
-    pub fn append_child(&mut self, parent_id: NodeId, child_id: NodeId) {
+    pub(crate) fn append_child(&mut self, parent_id: NodeId, child_id: NodeId) {
         debug_assert!(parent_id.index() < self.arena.len(), "Invalid parent_id");
         debug_assert!(child_id.index() < self.arena.len(), "Invalid child_id");
 
@@ -163,7 +205,7 @@ impl DocumentImpl<Building> {
     /// Inserts `new_child` immediately before `sibling` in the parent's child list.
     ///
     /// `sibling` must have a parent; `new_child` must not already be in the tree.
-    pub fn insert_before(&mut self, sibling: NodeId, new_child: NodeId) {
+    pub(crate) fn insert_before(&mut self, sibling: NodeId, new_child: NodeId) {
         let Some(parent) = self.arena.get(sibling.index()).and_then(|n| n.parent) else {
             return;
         };
@@ -193,7 +235,7 @@ impl DocumentImpl<Building> {
     }
 
     /// Detaches `target` from its parent, fixing up sibling and parent links.
-    pub fn remove_from_parent(&mut self, target: NodeId) {
+    pub(crate) fn remove_from_parent(&mut self, target: NodeId) {
         let Some(parent) = self.arena.get(target.index()).and_then(|n| n.parent) else {
             return;
         };
@@ -226,7 +268,7 @@ impl DocumentImpl<Building> {
     }
 
     /// Moves all children of `src` to become the last children of `dst`.
-    pub fn reparent_children(&mut self, src: NodeId, dst: NodeId) {
+    pub(crate) fn reparent_children(&mut self, src: NodeId, dst: NodeId) {
         // Collect children of src first to avoid borrow conflicts
         let mut child = self.arena.get(src.index()).and_then(|n| n.first_child);
         while let Some(child_id) = child {
@@ -249,7 +291,7 @@ impl DocumentImpl<Building> {
 
     /// Appends text to the last child of `parent` if it is a text node;
     /// returns `true` when the text was merged, `false` when a new node is needed.
-    pub fn try_append_text_to_last_child(&mut self, parent: NodeId, text: &str) -> bool {
+    pub(crate) fn try_append_text_to_last_child(&mut self, parent: NodeId, text: &str) -> bool {
         let Some(last) = self.arena.get(parent.index()).and_then(|n| n.last_child) else {
             return false;
         };
@@ -264,7 +306,7 @@ impl DocumentImpl<Building> {
 
     /// Appends text to `node` itself if it is a text node;
     /// returns `true` when the text was merged, `false` when a new node is needed.
-    pub fn try_append_text_to_node(&mut self, node: NodeId, text: &str) -> bool {
+    pub(crate) fn try_append_text_to_node(&mut self, node: NodeId, text: &str) -> bool {
         if let Some(n) = self.arena.get_mut(node.index())
             && let NodeKind::Text { content } = &mut n.kind
         {
@@ -282,28 +324,11 @@ impl DocumentImpl<Building> {
     ///
     /// # Examples
     ///
-    /// ```rust
-    /// use std::collections::HashMap;
-    ///
+    /// ```
     /// use scrape_core::{Building, DocumentImpl};
     ///
-    /// let mut doc = DocumentImpl::<Building>::new();
-    /// let root = doc.create_element("div", HashMap::new());
-    /// doc.set_root(root);
-    ///
-    /// // Transition to queryable state
-    /// let doc = doc.build();
-    /// ```
-    ///
-    /// A built document cannot be mutated:
-    ///
-    /// ```compile_fail,E0599
-    /// use std::collections::HashMap;
-    ///
-    /// use scrape_core::Document;
-    ///
-    /// let mut doc = Document::default();
-    /// doc.create_element("div", HashMap::new());
+    /// let doc = DocumentImpl::<Building>::new().build();
+    /// assert!(doc.root().is_none());
     /// ```
     #[must_use]
     pub fn build(self) -> DocumentImpl<Queryable> {
@@ -323,7 +348,7 @@ impl DocumentImpl<Building> {
         for id in std::iter::once(root).chain(self.descendants(root)) {
             let Some(attributes) = self.get(id).and_then(|n| n.kind.attributes()) else { continue };
             if let Some(value) = attributes.get("id") {
-                index.register_id(value.clone(), id);
+                index.register_id(value.to_owned(), id);
             }
             if let Some(value) = attributes.get("class") {
                 index.register_classes(value, id);
@@ -465,20 +490,14 @@ impl<S: DocumentState> DocumentImpl<S> {
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use scrape_core::Soup;
     ///
-    /// use scrape_core::{Building, DocumentImpl};
+    /// let soup = Soup::parse("<div><span></span><span></span></div>");
+    /// let doc = soup.document();
+    /// let parent = soup.find("div")?.expect("the input has one").node_id();
     ///
-    /// let mut doc = DocumentImpl::<Building>::new();
-    /// let parent = doc.create_element("div", HashMap::new());
-    /// let child1 = doc.create_element("span", HashMap::new());
-    /// let child2 = doc.create_element("span", HashMap::new());
-    ///
-    /// doc.append_child(parent, child1);
-    /// doc.append_child(parent, child2);
-    ///
-    /// let children: Vec<_> = doc.children(parent).collect();
-    /// assert_eq!(children.len(), 2);
+    /// assert_eq!(doc.children(parent).count(), 2);
+    /// # Ok::<(), scrape_core::Error>(())
     /// ```
     #[must_use]
     pub fn children(&self, id: NodeId) -> ChildrenIter<'_, S> {
@@ -492,20 +511,14 @@ impl<S: DocumentState> DocumentImpl<S> {
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use scrape_core::Soup;
     ///
-    /// use scrape_core::{Building, DocumentImpl};
+    /// let soup = Soup::parse("<div></div>");
+    /// let doc = soup.document();
+    /// let child = soup.find("div")?.expect("the input has one").node_id();
     ///
-    /// let mut doc = DocumentImpl::<Building>::new();
-    /// let grandparent = doc.create_element("html", HashMap::new());
-    /// let parent = doc.create_element("body", HashMap::new());
-    /// let child = doc.create_element("div", HashMap::new());
-    ///
-    /// doc.append_child(grandparent, parent);
-    /// doc.append_child(parent, child);
-    ///
-    /// let ancestors: Vec<_> = doc.ancestors(child).collect();
-    /// assert_eq!(ancestors.len(), 2); // parent, grandparent
+    /// assert_eq!(doc.ancestors(child).count(), 2); // body, html
+    /// # Ok::<(), scrape_core::Error>(())
     /// ```
     #[must_use]
     pub fn ancestors(&self, id: NodeId) -> AncestorsIter<'_, S> {
@@ -519,22 +532,13 @@ impl<S: DocumentState> DocumentImpl<S> {
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use scrape_core::Soup;
     ///
-    /// use scrape_core::{Building, DocumentImpl};
+    /// let soup = Soup::parse("<div></div>");
+    /// let doc = soup.document();
+    /// let root = doc.root().expect("a parsed document has a root");
     ///
-    /// let mut doc = DocumentImpl::<Building>::new();
-    /// let root = doc.create_element("html", HashMap::new());
-    /// let child1 = doc.create_element("head", HashMap::new());
-    /// let child2 = doc.create_element("body", HashMap::new());
-    /// let grandchild = doc.create_element("div", HashMap::new());
-    ///
-    /// doc.append_child(root, child1);
-    /// doc.append_child(root, child2);
-    /// doc.append_child(child2, grandchild);
-    ///
-    /// let descendants: Vec<_> = doc.descendants(root).collect();
-    /// assert_eq!(descendants.len(), 3); // head, body, div
+    /// assert_eq!(doc.descendants(root).count(), 3); // head, body, div
     /// ```
     #[must_use]
     pub fn descendants(&self, id: NodeId) -> DescendantsIter<'_, S> {
@@ -548,22 +552,14 @@ impl<S: DocumentState> DocumentImpl<S> {
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use scrape_core::Soup;
     ///
-    /// use scrape_core::{Building, DocumentImpl};
+    /// let soup = Soup::parse("<ul><li>a</li><li>b</li><li>c</li></ul>");
+    /// let doc = soup.document();
+    /// let first = soup.find("li")?.expect("the input has one").node_id();
     ///
-    /// let mut doc = DocumentImpl::<Building>::new();
-    /// let parent = doc.create_element("ul", HashMap::new());
-    /// let child1 = doc.create_element("li", HashMap::new());
-    /// let child2 = doc.create_element("li", HashMap::new());
-    /// let child3 = doc.create_element("li", HashMap::new());
-    ///
-    /// doc.append_child(parent, child1);
-    /// doc.append_child(parent, child2);
-    /// doc.append_child(parent, child3);
-    ///
-    /// let next: Vec<_> = doc.next_siblings(child1).collect();
-    /// assert_eq!(next.len(), 2); // child2, child3
+    /// assert_eq!(doc.next_siblings(first).count(), 2);
+    /// # Ok::<(), scrape_core::Error>(())
     /// ```
     #[must_use]
     pub fn next_siblings(&self, id: NodeId) -> NextSiblingsIter<'_, S> {
@@ -578,22 +574,15 @@ impl<S: DocumentState> DocumentImpl<S> {
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use scrape_core::Soup;
     ///
-    /// use scrape_core::{Building, DocumentImpl};
+    /// let soup = Soup::parse("<ul><li>a</li><li>b</li><li>c</li></ul>");
+    /// let doc = soup.document();
+    /// let last = soup.find("li:last-child")?.expect("the input has one").node_id();
     ///
-    /// let mut doc = DocumentImpl::<Building>::new();
-    /// let parent = doc.create_element("ul", HashMap::new());
-    /// let child1 = doc.create_element("li", HashMap::new());
-    /// let child2 = doc.create_element("li", HashMap::new());
-    /// let child3 = doc.create_element("li", HashMap::new());
-    ///
-    /// doc.append_child(parent, child1);
-    /// doc.append_child(parent, child2);
-    /// doc.append_child(parent, child3);
-    ///
-    /// let prev: Vec<_> = doc.prev_siblings(child3).collect();
-    /// assert_eq!(prev.len(), 2); // child2, child1 (reverse order)
+    /// // From the nearest sibling to the first.
+    /// assert_eq!(doc.prev_siblings(last).count(), 2);
+    /// # Ok::<(), scrape_core::Error>(())
     /// ```
     #[must_use]
     pub fn prev_siblings(&self, id: NodeId) -> PrevSiblingsIter<'_, S> {
@@ -607,22 +596,14 @@ impl<S: DocumentState> DocumentImpl<S> {
     /// # Examples
     ///
     /// ```
-    /// use std::collections::HashMap;
+    /// use scrape_core::Soup;
     ///
-    /// use scrape_core::{Building, DocumentImpl};
+    /// let soup = Soup::parse("<ul><li>a</li><li>b</li><li>c</li></ul>");
+    /// let doc = soup.document();
+    /// let middle = soup.find("li:nth-child(2)")?.expect("the input has one").node_id();
     ///
-    /// let mut doc = DocumentImpl::<Building>::new();
-    /// let parent = doc.create_element("ul", HashMap::new());
-    /// let child1 = doc.create_element("li", HashMap::new());
-    /// let child2 = doc.create_element("li", HashMap::new());
-    /// let child3 = doc.create_element("li", HashMap::new());
-    ///
-    /// doc.append_child(parent, child1);
-    /// doc.append_child(parent, child2);
-    /// doc.append_child(parent, child3);
-    ///
-    /// let siblings: Vec<_> = doc.siblings(child2).collect();
-    /// assert_eq!(siblings.len(), 2); // child1, child3
+    /// assert_eq!(doc.siblings(middle).count(), 2);
+    /// # Ok::<(), scrape_core::Error>(())
     /// ```
     #[must_use]
     pub fn siblings(&self, id: NodeId) -> SiblingsIter<'_, S> {
@@ -894,12 +875,12 @@ mod tests {
     fn create_test_doc() -> Document {
         let mut doc = DocumentImpl::<Building>::new();
 
-        let html = doc.create_element("html", HashMap::new());
+        let html = doc.create_element("html", Attributes::default());
         doc.set_root(html);
 
-        let head = doc.create_element("head", HashMap::new());
-        let body = doc.create_element("body", HashMap::new());
-        let div = doc.create_element("div", HashMap::new());
+        let head = doc.create_element("head", Attributes::default());
+        let body = doc.create_element("body", Attributes::default());
+        let div = doc.create_element("div", Attributes::default());
         let text = doc.create_text("Hello");
 
         doc.append_child(html, head);
@@ -913,7 +894,7 @@ mod tests {
     #[test]
     fn document_create_element() {
         let mut doc = DocumentImpl::<Building>::new();
-        let id = doc.create_element("div", HashMap::new());
+        let id = doc.create_element("div", Attributes::default());
         assert_eq!(doc.len(), 1);
 
         let node = doc.get(id).unwrap();
@@ -936,7 +917,7 @@ mod tests {
         let mut doc = DocumentImpl::<Building>::new();
         assert!(doc.root().is_none());
 
-        let root_id = doc.create_element("html", HashMap::new());
+        let root_id = doc.create_element("html", Attributes::default());
         doc.set_root(root_id);
 
         assert_eq!(doc.root(), Some(root_id));
@@ -1038,8 +1019,8 @@ mod tests {
     #[test]
     fn document_parent_child_relationship() {
         let mut doc = DocumentImpl::<Building>::new();
-        let parent_id = doc.create_element("div", HashMap::new());
-        let child_id = doc.create_element("span", HashMap::new());
+        let parent_id = doc.create_element("div", Attributes::default());
+        let child_id = doc.create_element("span", Attributes::default());
 
         doc.append_child(parent_id, child_id);
 
@@ -1054,10 +1035,10 @@ mod tests {
     #[test]
     fn document_sibling_links() {
         let mut doc = DocumentImpl::<Building>::new();
-        let parent_id = doc.create_element("div", HashMap::new());
-        let child1_id = doc.create_element("span", HashMap::new());
-        let child2_id = doc.create_element("span", HashMap::new());
-        let child3_id = doc.create_element("span", HashMap::new());
+        let parent_id = doc.create_element("div", Attributes::default());
+        let child1_id = doc.create_element("span", Attributes::default());
+        let child2_id = doc.create_element("span", Attributes::default());
+        let child3_id = doc.create_element("span", Attributes::default());
 
         doc.append_child(parent_id, child1_id);
         doc.append_child(parent_id, child2_id);
@@ -1079,11 +1060,11 @@ mod tests {
     #[test]
     fn descendants_order_depth_first() {
         let mut doc = DocumentImpl::<Building>::new();
-        let root = doc.create_element("root", HashMap::new());
-        let a = doc.create_element("a", HashMap::new());
-        let b = doc.create_element("b", HashMap::new());
-        let a1 = doc.create_element("a1", HashMap::new());
-        let a2 = doc.create_element("a2", HashMap::new());
+        let root = doc.create_element("root", Attributes::default());
+        let a = doc.create_element("a", Attributes::default());
+        let b = doc.create_element("b", Attributes::default());
+        let a1 = doc.create_element("a1", Attributes::default());
+        let a2 = doc.create_element("a2", Attributes::default());
 
         doc.set_root(root);
         doc.append_child(root, a);
@@ -1137,10 +1118,10 @@ mod tests {
     #[test]
     fn siblings_iteration() {
         let mut doc = DocumentImpl::<Building>::new();
-        let parent = doc.create_element("ul", HashMap::new());
-        let child1 = doc.create_element("li", HashMap::new());
-        let child2 = doc.create_element("li", HashMap::new());
-        let child3 = doc.create_element("li", HashMap::new());
+        let parent = doc.create_element("ul", Attributes::default());
+        let child1 = doc.create_element("li", Attributes::default());
+        let child2 = doc.create_element("li", Attributes::default());
+        let child3 = doc.create_element("li", Attributes::default());
 
         doc.append_child(parent, child1);
         doc.append_child(parent, child2);
@@ -1155,8 +1136,8 @@ mod tests {
     #[test]
     fn siblings_empty_for_only_child() {
         let mut doc = DocumentImpl::<Building>::new();
-        let parent = doc.create_element("div", HashMap::new());
-        let child = doc.create_element("span", HashMap::new());
+        let parent = doc.create_element("div", Attributes::default());
+        let child = doc.create_element("span", Attributes::default());
 
         doc.append_child(parent, child);
 
@@ -1166,9 +1147,9 @@ mod tests {
     #[test]
     fn siblings_excludes_self() {
         let mut doc = DocumentImpl::<Building>::new();
-        let parent = doc.create_element("ul", HashMap::new());
-        let child1 = doc.create_element("li", HashMap::new());
-        let child2 = doc.create_element("li", HashMap::new());
+        let parent = doc.create_element("ul", Attributes::default());
+        let child1 = doc.create_element("li", Attributes::default());
+        let child2 = doc.create_element("li", Attributes::default());
 
         doc.append_child(parent, child1);
         doc.append_child(parent, child2);
@@ -1185,10 +1166,10 @@ mod tests {
     #[test]
     fn test_children_elements() {
         let mut doc = DocumentImpl::<Building>::new();
-        let parent = doc.create_element("div", HashMap::new());
+        let parent = doc.create_element("div", Attributes::default());
         let text = doc.create_text("text");
-        let child1 = doc.create_element("span", HashMap::new());
-        let child2 = doc.create_element("p", HashMap::new());
+        let child1 = doc.create_element("span", Attributes::default());
+        let child2 = doc.create_element("p", Attributes::default());
 
         doc.append_child(parent, text);
         doc.append_child(parent, child1);
@@ -1203,10 +1184,10 @@ mod tests {
     #[test]
     fn test_descendants_elements() {
         let mut doc = DocumentImpl::<Building>::new();
-        let root = doc.create_element("div", HashMap::new());
+        let root = doc.create_element("div", Attributes::default());
         let text = doc.create_text("text");
-        let child = doc.create_element("span", HashMap::new());
-        let grandchild = doc.create_element("b", HashMap::new());
+        let child = doc.create_element("span", Attributes::default());
+        let grandchild = doc.create_element("b", Attributes::default());
 
         doc.append_child(root, text);
         doc.append_child(root, child);
@@ -1218,9 +1199,9 @@ mod tests {
     #[test]
     fn test_ancestors_elements() {
         let mut doc = DocumentImpl::<Building>::new();
-        let root = doc.create_element("html", HashMap::new());
-        let body = doc.create_element("body", HashMap::new());
-        let div = doc.create_element("div", HashMap::new());
+        let root = doc.create_element("html", Attributes::default());
+        let body = doc.create_element("body", Attributes::default());
+        let div = doc.create_element("div", Attributes::default());
 
         doc.set_root(root);
         doc.append_child(root, body);
@@ -1232,10 +1213,10 @@ mod tests {
     #[test]
     fn test_next_siblings_elements() {
         let mut doc = DocumentImpl::<Building>::new();
-        let parent = doc.create_element("ul", HashMap::new());
-        let li1 = doc.create_element("li", HashMap::new());
+        let parent = doc.create_element("ul", Attributes::default());
+        let li1 = doc.create_element("li", Attributes::default());
         let text = doc.create_text(" ");
-        let li2 = doc.create_element("li", HashMap::new());
+        let li2 = doc.create_element("li", Attributes::default());
 
         doc.append_child(parent, li1);
         doc.append_child(parent, text);
@@ -1249,10 +1230,10 @@ mod tests {
     #[test]
     fn test_prev_siblings_elements() {
         let mut doc = DocumentImpl::<Building>::new();
-        let parent = doc.create_element("ul", HashMap::new());
-        let li1 = doc.create_element("li", HashMap::new());
+        let parent = doc.create_element("ul", Attributes::default());
+        let li1 = doc.create_element("li", Attributes::default());
         let text = doc.create_text(" ");
-        let li2 = doc.create_element("li", HashMap::new());
+        let li2 = doc.create_element("li", Attributes::default());
 
         doc.append_child(parent, li1);
         doc.append_child(parent, text);
@@ -1266,11 +1247,11 @@ mod tests {
     #[test]
     fn test_siblings_elements() {
         let mut doc = DocumentImpl::<Building>::new();
-        let parent = doc.create_element("ul", HashMap::new());
-        let li1 = doc.create_element("li", HashMap::new());
+        let parent = doc.create_element("ul", Attributes::default());
+        let li1 = doc.create_element("li", Attributes::default());
         let text = doc.create_text(" ");
-        let li2 = doc.create_element("li", HashMap::new());
-        let li3 = doc.create_element("li", HashMap::new());
+        let li2 = doc.create_element("li", Attributes::default());
+        let li3 = doc.create_element("li", Attributes::default());
 
         doc.append_child(parent, li1);
         doc.append_child(parent, text);

@@ -5,7 +5,11 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-use pyo3::{exceptions::PyKeyError, prelude::*, types::PyDict};
+use pyo3::{
+    exceptions::PyKeyError,
+    prelude::*,
+    types::{PyDict, PyString},
+};
 use scrape_core::{Document, NodeId, Soup, Tag as CoreTag};
 
 use crate::{error::IntoPyErr, selector::PyCompiledSelector};
@@ -21,7 +25,7 @@ use crate::{error::IntoPyErr, selector::PyCompiledSelector};
 ///     div
 ///     >>> print(div.get("class"))
 ///     test
-#[pyclass(name = "Tag")]
+#[pyclass(name = "Tag", frozen)]
 pub struct PyTag {
     soup: Arc<Soup>,
     id: NodeId,
@@ -85,11 +89,18 @@ impl PyTag {
     ///
     /// Args:
     ///     name: The attribute name.
+    ///     default: Returned unchanged if the attribute is not present.
     ///
     /// Returns:
-    ///     The attribute value, or None if not present.
-    fn get(&self, name: &str) -> Option<String> {
-        self.as_core().get(name).map(String::from)
+    ///     The attribute value, or `default` if not present.
+    #[pyo3(signature = (name, default=None))]
+    fn get<'py>(
+        &self,
+        py: Python<'py>,
+        name: &str,
+        default: Option<Bound<'py, PyAny>>,
+    ) -> Option<Bound<'py, PyAny>> {
+        self.as_core().get(name).map_or(default, |value| Some(PyString::new(py, value).into_any()))
     }
 
     /// Check if the element has an attribute.
@@ -193,6 +204,33 @@ impl PyTag {
             .closest(selector)
             .map_err(IntoPyErr::into_py_err)
             .map(|found| found.map(|tag| self.wrap(tag)))
+    }
+
+    /// Check whether this element matches a CSS selector.
+    ///
+    /// The selector is matched against the whole document; `:scope` is this element.
+    ///
+    /// Args:
+    ///     selector: CSS selector string.
+    ///
+    /// Returns:
+    ///     True if the element matches.
+    ///
+    /// Raises:
+    ///     ValueError: If the selector syntax is invalid.
+    fn matches(&self, selector: &str) -> PyResult<bool> {
+        self.as_core().matches(selector).map_err(IntoPyErr::into_py_err)
+    }
+
+    /// Check whether this element matches a pre-compiled selector.
+    ///
+    /// Args:
+    ///     selector: A CompiledSelector instance.
+    ///
+    /// Returns:
+    ///     True if the element matches.
+    fn matches_compiled(&self, selector: &PyCompiledSelector) -> bool {
+        self.as_core().matches_compiled(&selector.inner)
     }
 
     /// Get all following sibling elements.
@@ -348,12 +386,21 @@ impl PyTag {
 
     /// Get attribute value using dict-like access.
     fn __getitem__(&self, name: &str) -> PyResult<String> {
-        self.get(name).ok_or_else(|| PyKeyError::new_err(format!("Attribute '{name}' not found")))
+        self.as_core()
+            .get(name)
+            .map(String::from)
+            .ok_or_else(|| PyKeyError::new_err(format!("Attribute '{name}' not found")))
     }
 
     /// Check if attribute exists: "href" in tag
     fn __contains__(&self, name: &str) -> bool {
         self.has_attr(name)
+    }
+
+    /// A found element is true, also without child elements, which `__len__` alone would deny.
+    #[expect(clippy::unused_self, reason = "Python calls __bool__ on the instance")]
+    fn __bool__(&self) -> bool {
+        true
     }
 
     /// Get number of child elements.

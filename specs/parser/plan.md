@@ -40,8 +40,8 @@ flowchart TD
 | Custom `TreeSink` | `DocBuilderSink` implements html5ever `TreeSink` with `Handle = SinkHandle` | drop `markup5ever_rcdom` (`Rc`/`RefCell`), write straight into the arena | `parser/sink.rs` |
 | `SinkHandle::Phantom` | filtered comments/PIs get a handle never inserted | keep html5ever happy without tree nodes | `sink.rs` |
 | `SinkHandle::Template` | pairs element with detached contents node | templates are inert content (#327) | `sink.rs` |
-| Interior mutability | `RefCell<SinkInner>` plus separate `RefCell<HashMap<NodeId,QualName>>` | `TreeSink` takes `&self`; `elem_name` must borrow independently | `sink.rs` |
-| Depth tracked per node | `depth_map: HashMap<NodeId, usize>`, `depth_exceeded` flag, node dropped when over | bound nesting even when nodes are moved afterwards (#321) | `sink.rs` |
+| Interior mutability | `RefCell<SinkInner>` plus separate `RefCell<NodeTable<Option<QualName>>>` | `TreeSink` takes `&self`; `elem_name` must borrow independently | `sink.rs` |
+| Depth tracked per node | `depth_map: NodeTable<usize>` (a vector indexed by node id), `depth_exceeded` flag, node dropped when over | bound nesting even when nodes are moved afterwards (#321) | `sink.rs` |
 | Error policy in one place | `SinkInner::check`: depth first, then first html5ever error if strict | one rule for documents and fragments | `sink.rs` |
 | Only first parse error kept | `first_error.get_or_insert` | O(1) memory | `sink.rs` |
 | Whitespace run machine | `pending_blank`, `blank_before_table`, `TextSlot`, `skip_comment` | html5ever chunks one run at line breaks and char refs; blank chunks cannot be judged alone (#322) | `sink.rs` |
@@ -96,7 +96,7 @@ Gaps: missing-doctype strict rejection, namespaced attribute keys, `add_attrs_if
 
 - Single pass over input; `StrTendril` accumulation avoids rescanning previous chunks (linear whitespace handling).
 - Arena capacity from `estimate_node_count(html.len())` for documents; 64 for fragments.
-- `depth_map` is a `HashMap<NodeId, usize>` per parse (one entry per attached node); `qual_names` keeps a `QualName` per element until the sink is dropped (documented as intentional).
+- `depth_map` is a vector indexed by node id per parse (no hashing); `qual_names` keeps a `QualName` per element until the sink is dropped (documented as intentional).
 - `recalc_subtree_depths` re-walks moved subtrees; adoption-agency worst cases are bounded by the depth limit that aborts the parse.
 
 ## 7. Security

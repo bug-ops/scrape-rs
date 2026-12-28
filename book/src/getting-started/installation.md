@@ -48,7 +48,13 @@ The `scrape` binary extracts data from HTML files, standard input, or URLs.
 cargo install scrape-cli
 ```
 
-Prebuilt archives for Linux (x86_64, aarch64), macOS (x86_64, aarch64), and Windows (x86_64) are attached to every [GitHub release](https://github.com/bug-ops/scrape-rs/releases). Unpack the archive and put `scrape` on your `PATH`.
+Prebuilt archives for Linux (x86_64, aarch64), macOS (x86_64, aarch64), and Windows (x86_64) are attached to every [GitHub release](https://github.com/bug-ops/scrape-rs/releases). Unpack the archive and put `scrape` on your `PATH`. The Linux binaries need glibc 2.28 or later.
+
+To check that an archive was built by this repository's release workflow, use the [GitHub CLI](https://cli.github.com):
+
+```bash
+gh attestation verify scrape-linux-x86_64.tar.gz --repo bug-ops/scrape-rs
+```
 
 **Check it works:**
 
@@ -74,7 +80,7 @@ python -c "from scrape_rs import Soup; print(Soup('<h1>Hello</h1>').find('h1').t
 
 ## Node.js
 
-Node.js 20 or later is declared in `package.json`; the project's CI tests Node.js 22, 24, and 25. Native binaries ship for Linux (x86_64 glibc and musl, aarch64 glibc), macOS (x86_64, aarch64), and Windows (x86_64). TypeScript types are included.
+Node.js 22 or later is declared in `package.json`; the project's CI tests Node.js 22, 24, and 26. Native binaries ship for Linux (x86_64 glibc and musl, aarch64 glibc), macOS (x86_64, aarch64), and Windows (x86_64). TypeScript types are included.
 
 ```bash
 npm install @fast-scrape/node

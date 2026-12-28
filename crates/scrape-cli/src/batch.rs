@@ -54,7 +54,10 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
-    use crate::extract::{Capture, Extraction, Query};
+    use crate::{
+        args::NamedSelector,
+        extract::{Capture, Extraction, Query},
+    };
 
     fn extractor(query: Query) -> Extractor<'static> {
         Extractor { query, attribute: None, first_only: false, capture: Capture::Text }
@@ -92,8 +95,8 @@ mod tests {
             let extractions = single(&result.result);
             assert_eq!(extractions.len(), 1);
             assert!(
-                extractions[0].text == "File A" || extractions[0].text == "File B",
-                "Unexpected text: {}",
+                matches!(extractions[0].text.as_deref(), Some("File A" | "File B")),
+                "Unexpected text: {:?}",
                 extractions[0].text
             );
         }
@@ -117,7 +120,8 @@ mod tests {
         writeln!(f, "<h1>Title</h1><a href=\"/\">Link</a>").unwrap();
 
         let files = vec![file];
-        let selectors = [("title".into(), "h1".into()), ("link".into(), "a".into())];
+        let selectors = [("title", "h1"), ("link", "a")]
+            .map(|(name, selector)| NamedSelector { name: name.into(), selector: selector.into() });
         let named = extractor(Query::named(&selectors).unwrap());
         let results = process_files(&files, &named, None).unwrap();
 
@@ -126,8 +130,8 @@ mod tests {
         let Ok(Matches::Named(extractions)) = &results[0].result else {
             panic!("expected named matches")
         };
-        assert_eq!(extractions["title"][0].text, "Title");
-        assert_eq!(extractions["link"][0].text, "Link");
+        assert_eq!(extractions[0].1[0].text.as_deref(), Some("Title"));
+        assert_eq!(extractions[1].1[0].text.as_deref(), Some("Link"));
     }
 
     #[test]

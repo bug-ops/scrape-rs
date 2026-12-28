@@ -6,20 +6,23 @@
 //! properties.
 
 use crate::{
-    Document, NodeId, NodeKind, Tag,
+    Document, Namespace, NodeId, NodeKind, Tag,
+    query::TextNodesIter,
     utils::{escape_attr, escape_text, is_void_element},
 };
 
 /// Serializes a DOM node and its subtree to HTML.
 ///
-/// This function recursively serializes an element, its attributes, and all
-/// descendant nodes to an HTML string. The output is appended to the provided
-/// buffer.
+/// Serializes an element, its attributes, and all descendant nodes to an HTML string. The output
+/// is appended to the provided buffer. The traversal does not recurse, so any depth the parser
+/// accepts can be serialized.
 ///
 /// # Serialization Rules
 ///
 /// - **Elements**: Serialized as `<name attrs>children</name>` or `<name attrs>` for void elements
-/// - **Text nodes**: Content is HTML-escaped using [`escape_text`]
+/// - **Text nodes**: Content is HTML-escaped using [`escape_text`], except inside the HTML elements
+///   `script`, `style`, `xmp`, `iframe`, `noembed`, `noframes`, `plaintext` and `noscript`, whose
+///   text the parser does not decode and which is therefore written as it is
 /// - **Comments**: Serialized as `<!--content-->`
 /// - **Attributes**: Values are HTML-escaped using [`escape_attr`]
 ///
@@ -38,37 +41,34 @@ use crate::{
 /// assert!(html.contains("</div>"));
 /// ```
 pub fn serialize_node(doc: &Document, id: NodeId, buf: &mut String) {
-    let Some(node) = doc.get(id) else { return };
-
-    match &node.kind {
-        NodeKind::Element { name, attributes, .. } => {
-            buf.push('<');
-            buf.push_str(name);
-
-            for (attr_name, attr_value) in attributes {
-                buf.push(' ');
-                buf.push_str(attr_name);
-                buf.push_str("=\"");
-                buf.push_str(&escape_attr(attr_value));
-                buf.push('"');
+    let mut current = id;
+    // Template contents are detached from their element, so the way back is remembered here.
+    let mut templates: Vec<(NodeId, NodeId)> = Vec::new();
+    loop {
+        if let Some((holder, child)) = write_start(doc, current, buf) {
+            if holder != current {
+                templates.push((holder, current));
             }
-
-            buf.push('>');
-
-            if !is_void_element(name) {
-                serialize_inner_html(doc, id, buf);
-                buf.push_str("</");
-                buf.push_str(name);
-                buf.push('>');
+            current = child;
+            continue;
+        }
+        loop {
+            write_end(doc, current, buf);
+            if current == id {
+                return;
             }
-        }
-        NodeKind::Text { content } => {
-            buf.push_str(&escape_text(content));
-        }
-        NodeKind::Comment { content } => {
-            buf.push_str("<!--");
-            buf.push_str(content);
-            buf.push_str("-->");
+            if let Some(next) = doc.next_sibling(current) {
+                current = next;
+                break;
+            }
+            let Some(parent) = doc.parent(current) else { return };
+            current = match templates.last() {
+                Some(&(holder, template)) if holder == parent => {
+                    templates.pop();
+                    template
+                }
+                _ => parent,
+            };
         }
     }
 }
@@ -92,16 +92,96 @@ pub fn serialize_node(doc: &Document, id: NodeId, buf: &mut String) {
 /// assert_eq!(html, "<span>A</span><span>B</span>");
 /// ```
 pub fn serialize_inner_html(doc: &Document, id: NodeId, buf: &mut String) {
-    for child_id in doc.children(doc.template_contents(id).unwrap_or(id)) {
+    let mut child = doc.first_child(children_holder(doc, id));
+    while let Some(child_id) = child {
         serialize_node(doc, child_id, buf);
+        child = doc.next_sibling(child_id);
     }
+}
+
+/// The node whose children are serialized as the content of `id`.
+fn children_holder(doc: &Document, id: NodeId) -> NodeId {
+    doc.template_contents(id).unwrap_or(id)
+}
+
+/// Writes what precedes the content of `id`. Returns the first child, if there is one to write,
+/// together with the node that holds it.
+fn write_start(doc: &Document, id: NodeId, buf: &mut String) -> Option<(NodeId, NodeId)> {
+    match &doc.get(id)?.kind {
+        NodeKind::Element { name, attributes, .. } => {
+            buf.push('<');
+            buf.push_str(name);
+
+            for (attr_name, attr_value) in attributes {
+                buf.push(' ');
+                buf.push_str(attr_name);
+                buf.push_str("=\"");
+                buf.push_str(&escape_attr(attr_value));
+                buf.push('"');
+            }
+
+            buf.push('>');
+
+            if is_void_element(name) {
+                return None;
+            }
+            let holder = children_holder(doc, id);
+            doc.first_child(holder).map(|child| (holder, child))
+        }
+        NodeKind::Text { content } => {
+            if doc.parent(id).is_some_and(|parent| holds_raw_text(doc, parent)) {
+                buf.push_str(content);
+            } else {
+                buf.push_str(&escape_text(content));
+            }
+            None
+        }
+        NodeKind::Comment { content } => {
+            buf.push_str("<!--");
+            buf.push_str(content);
+            buf.push_str("-->");
+            None
+        }
+    }
+}
+
+/// Writes the end tag of `id`, if it is an element that has one.
+fn write_end(doc: &Document, id: NodeId, buf: &mut String) {
+    if let Some(NodeKind::Element { name, .. }) = doc.get(id).map(|node| &node.kind)
+        && !is_void_element(name)
+    {
+        buf.push_str("</");
+        buf.push_str(name);
+        buf.push('>');
+    }
+}
+
+/// Whether the parser reads the content of `id` without decoding it. The same names inside SVG or
+/// `MathML` are ordinary elements.
+fn holds_raw_text(doc: &Document, id: NodeId) -> bool {
+    doc.get(id).is_some_and(|node| {
+        matches!(
+            &node.kind,
+            NodeKind::Element { name, namespace: Namespace::Html, .. }
+                if matches!(
+                    name.as_str(),
+                    "script"
+                        | "style"
+                        | "xmp"
+                        | "iframe"
+                        | "noembed"
+                        | "noframes"
+                        | "plaintext"
+                        | "noscript"
+                )
+        )
+    })
 }
 
 /// Collects text content from a node and its descendants.
 ///
-/// This function recursively traverses the DOM subtree and concatenates
-/// all text node content into the provided buffer. Element and comment
-/// nodes are skipped (only their text children are included).
+/// Appends the content of every text node of the subtree to the provided buffer, in document order.
+/// Comments contribute nothing.
 ///
 /// # Examples
 ///
@@ -117,17 +197,7 @@ pub fn serialize_inner_html(doc: &Document, id: NodeId, buf: &mut String) {
 /// assert_eq!(text, "Hello World!");
 /// ```
 pub fn collect_text(doc: &Document, id: NodeId, buf: &mut String) {
-    let Some(node) = doc.get(id) else { return };
-
-    match &node.kind {
-        NodeKind::Text { content } => buf.push_str(content),
-        NodeKind::Element { .. } => {
-            for child_id in doc.children(id) {
-                collect_text(doc, child_id, buf);
-            }
-        }
-        NodeKind::Comment { .. } => {}
-    }
+    TextNodesIter::new(doc, id).for_each(|text| buf.push_str(text));
 }
 
 /// Trait for types that can be serialized to HTML.

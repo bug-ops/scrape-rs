@@ -76,7 +76,7 @@ WHEN a caller invokes `CompiledSelector::compile(s)` or `compile_selector(s)` wi
 **Verified by**: `compiled.rs` tests `test_compile_valid_selector`, `test_compile_selector_function`, `test_selector_list_accessor`
 
 ### FR-QRY-002: Report invalid selectors as a typed error
-WHEN the selector string cannot be parsed, THE SYSTEM SHALL return `QueryError::InvalidSelector` with message `invalid selector at line L, column C` (the position comes from the cssparser location) and `span: None`.
+WHEN the selector string cannot be parsed, THE SYSTEM SHALL return `QueryError::InvalidSelector` with a span: line and column are 1-based, columns in UTF-16 units; `offset` is the byte offset in the selector, and the span covers the character where parsing stopped (empty at the end of the input). `Display` is `invalid selector at line L, column C: <reason>`; the reason is this crate's own wording for the parser error kind, meant for people and not stable.
 **Priority**: must
 **Source**: `crates/scrape-core/src/query/selector.rs` (`parse_selector`); `query/error.rs`
 **Verified by**: `compiled.rs::test_compile_invalid_selector_returns_error`; `tests/phase19_edge_cases.rs` (`test_empty_selector_error`, `test_malformed_bracket_selector`, `test_invalid_pseudo_class`, `test_invalid_combinator_sequence`); `tests/acceptance_274.rs::test_find_invalid_identifier_is_an_error`
@@ -156,7 +156,7 @@ WHEN `find_all(doc, selector)` is called, THE SYSTEM SHALL return every matching
 ### FR-QRY-015: Indexed fast path for plain `#id` and `.class`
 WHEN the whole selector string is `#` or `.` followed by a plain identifier (ASCII letters, digits, `-`, `_`, any non-ASCII char; optional single leading `-`; first char not a digit; no escapes, spaces or combinators), THE SYSTEM SHALL answer `find`/`find_all` from `DocumentIndex` without parsing the selector.
 **Priority**: must
-**Source**: `query/find.rs` (`IndexedSelector::of`, `is_plain_identifier`, `is_indexed`)
+**Source**: `query/find.rs` (`Lookup::of`, `is_plain_identifier`)
 **Verified by**: `find.rs::test_is_plain_identifier`, `test_fast_path_id_selector`, `test_fast_path_class_selector_find`, `test_fast_path_class_selector_find_all`, `test_fast_path_unicode_selectors`, `test_fast_path_very_long_selector`, `test_fast_path_on_manually_built_document`
 
 ### FR-QRY-016: Fast path equals the full matcher
@@ -174,17 +174,17 @@ WHEN a selector such as `#123`, `.123`, `#foo\@bar`, `.a\:b`, `#a.b` or `a#b` is
 ### FR-QRY-018: Scoped search covers descendants only
 WHEN `find_within`, `find_all_within` (or the `_compiled` variants) is called with a scope node, THE SYSTEM SHALL test only the proper descendants of the scope (never the scope itself), in document order, using the full matcher (no index fast path).
 **Priority**: must
-**Source**: `query/find.rs` (`find_within`, `find_all_within`, `find_within_with_selector`, `find_all_within_with_selector`)
+**Source**: `query/find.rs` (`find_within`, `find_all_within`, `scan_within`)
 **Verified by**: `find.rs::test_find_within_scope`, `test_find_all_within_scope`; `tests/shared/test_cases.json` suite `scoped_queries`
 
 ### FR-QRY-019: Scoped matching sees the whole document
-WHEN a selector with combinators is evaluated in a scoped search, THE SYSTEM SHALL evaluate it against the full tree, so ancestors outside the scope (and the scope itself) may satisfy compound parts of the selector (browser `querySelectorAll` semantics, not `:scope`-rooted).
+WHEN a selector is evaluated in a scoped search, THE SYSTEM SHALL evaluate it against the full tree, so ancestors outside the scope may satisfy parts of the selector (browser `querySelectorAll` semantics), and SHALL bind `:scope` to the scope element. In a document-wide search `:scope` is the root element.
 **Priority**: should
-**Source**: `query/find.rs` (`matches_selector_with_caches(doc, id, ..)` has no scope argument)
-**Verified by**: none found
+**Source**: `query/find.rs` (`scan_within`); `query/selector.rs` (`matches_selector_with_caches`)
+**Verified by**: `tests/accept_batch342_query.rs::test_tag_queries_bind_scope_to_the_start_element`, `test_tag_compiled_queries_bind_scope_to_the_start_element`
 
 ### FR-QRY-020: Compiled-selector search
-WHEN `find_compiled`, `find_all_compiled`, `find_within_compiled`, `find_all_within_compiled` are called, THE SYSTEM SHALL behave like their string counterparts without the fast path and without a parse error path.
+WHEN `find_compiled`, `find_all_compiled`, `find_within_compiled`, `find_all_within_compiled` are called, THE SYSTEM SHALL return what their string counterparts return, without a parse error path. A document-wide compiled search for a plain `#id` or `.class` SHALL use `DocumentIndex` (classified once by `compile`).
 **Priority**: must
 **Source**: `query/find.rs`
 **Verified by**: `soup.rs::test_soup_find_compiled`, `test_soup_select_compiled`; `tag.rs::test_tag_find_compiled`, `test_tag_select_compiled`; doc-tests in `find.rs`
@@ -244,10 +244,10 @@ WHEN `explain(selector)` is called, THE SYSTEM SHALL compile the selector and re
 **Verified by**: `explain.rs::test_explain_invalid_selector`; `tests/phase19_edge_cases.rs::test_empty_selector_error`, `test_explain_*`; docs example in `docs/src/user-guide/querying.md`
 
 ### FR-QRY-030: Specificity computation
-WHEN a selector list is analyzed, THE SYSTEM SHALL count across all comma-separated selectors: each `#id` into `ids`; each class, attribute selector, `:link`/`:any-link` pseudo-class and `:not()` into `classes`; each type selector into `elements` (the universal selector counts nothing). Structural pseudo-classes (`:first-child`, `:nth-child()`, `:empty`, `:root`, ...) are NOT counted (see section 9).
+WHEN a selector list is analyzed, THE SYSTEM SHALL report the highest specificity of its selectors as computed by the `selectors` crate (CSS rules: `:not()` counts as its argument, structural pseudo-classes as a class). Each count is clamped at 1023.
 **Priority**: should
 **Source**: `query/explain.rs` (`calculate_specificity`)
-**Verified by**: `explain.rs::test_specificity_calculation`; `tests/phase19_edge_cases.rs::test_explain_multiple_classes`, `test_explain_id_selector`, `test_explain_type_selector`
+**Verified by**: `tests/accept_batch342_query.rs::test_explain_specificity_*`; `explain.rs::test_specificity_calculation`; `tests/phase19_edge_cases.rs::test_explain_multiple_classes`, `test_explain_id_selector`, `test_explain_type_selector`
 
 ### FR-QRY-031: `Specificity` value type
 WHEN `Specificity` values are compared or rendered, THE SYSTEM SHALL order them lexicographically by (ids, classes, elements), expose `value()` as `ids<<32 | classes<<16 | elements`, and format as `(a, b, c)` through `display()`/`Display`; `Default` is `(0, 0, 0)`.
@@ -262,10 +262,10 @@ WHEN a selector list consists solely of one `#id` or one `.class`, THE SYSTEM SH
 **Verified by**: `explain.rs::test_description_generation`, `test_sibling_combinators_are_described`; `tests/acceptance_274.rs::test_explain_whitespace_in_attribute_value_is_not_a_descendant_selector`
 
 ### FR-QRY-033: Performance hints
-WHEN a selector is analyzed, THE SYSTEM SHALL emit: `AvoidUniversalSelector` if an explicit `*` is present; `TooBroad` plus a "Deep descendant chain" note if more than 3 compounds in the longest complex selector; `Optimal` plus an "ID selector" note only when the selector is a lone `#id` that the index fast path serves; `CacheSelector` if the source is longer than 30 bytes or depth > 2; a descendant-combinator note if descendant combinators exist and no child combinator exists.
+WHEN a selector is analyzed, THE SYSTEM SHALL emit: `AvoidUniversalSelector` if an explicit `*` is present; `TooBroad` plus a "Deep descendant chain" note if more than 3 compounds in the longest complex selector; `Optimal` plus an "ID selector" or "Class selector" note only when the selector is a lone `#id` or `.class` that the index fast path serves; `CacheSelector` if the source is longer than 30 bytes or depth > 2; a descendant-combinator note if descendant combinators exist and no child combinator exists.
 **Priority**: could
 **Source**: `query/explain.rs` (`analyze_performance`)
-**Verified by**: `explain.rs::test_explain_performance_hint_universal`, `test_explain_id_selector_optimal`, `test_explain_deep_nesting`, `test_explain_cache_suggestion`, `test_sibling_chain_depth_drives_hints`, `test_escaped_id_is_not_reported_as_indexed`; `tests/acceptance_274.rs::test_explain_asterisk_in_attribute_value_is_not_universal`, `test_explain_compound_id_class_is_not_optimal`
+**Verified by**: `explain.rs::test_explain_performance_hint_universal`, `test_explain_id_selector_optimal`, `test_explain_class_selector_optimal`, `test_explain_deep_nesting`, `test_explain_cache_suggestion`, `test_sibling_chain_depth_drives_hints`, `test_escaped_id_is_not_reported_as_indexed`; `tests/acceptance_274.rs::test_explain_asterisk_in_attribute_value_is_not_universal`, `test_explain_compound_id_class_is_not_optimal`
 
 ### FR-QRY-034: Explanation formatting
 WHEN `SelectorExplanation::format()` is called, THE SYSTEM SHALL render `Selector:`, `Specificity:`, `Description:`, optional `Estimated matches:`, then `Performance:` and `Optimization hints:` sections only if non-empty.
@@ -297,6 +297,12 @@ WHEN the crate is consumed, THE SYSTEM SHALL re-export from `scrape_core::query`
 **Source**: `query/mod.rs`
 **Verified by**: doc-tests in `query/mod.rs`; compile-time use in `soup.rs`, `tag.rs`
 
+### FR-QRY-039: Test one element against a selector
+WHEN `Tag::matches(selector)` or `Tag::matches_compiled(selector)` is called, THE SYSTEM SHALL return `true` iff the element is in the document-wide result of the selector, except that `:scope` is the tag itself. `Tag::matches` SHALL return `Err` only for an invalid selector.
+**Priority**: must
+**Source**: `tag.rs` (`matches`, `matches_compiled`)
+**Verified by**: `tests/accept_batch342_tag_api.rs`
+
 ## 4. Non-Functional Requirements
 
 ### NFR-PERF-QRY-001: Constant-time indexed lookups
@@ -309,7 +315,7 @@ WHEN a plain `#id` or `.class` selector is used, THE SYSTEM SHALL answer in time
 `explain` SHALL average below 1 ms per call for typical selectors. **Verified by**: `explain.rs::test_explain_under_1ms`, `tests/phase19_edge_cases.rs::test_explain_performance_is_fast` (wall-clock; potentially flaky on loaded CI).
 
 ### NFR-SEC-QRY-001: Sanitized selector errors
-Selector error messages SHALL expose only a position, never parser internals (`parse_selector` comment). **Verified by**: none found (message text asserted only via substring `invalid selector`).
+Selector error messages SHALL expose only a position and this crate's own wording, never parser internals. **Verified by**: `tests/accept_batch342_query.rs::test_invalid_selector_error_has_a_position`.
 
 ### NFR-SEC-QRY-002: No unsafe code
 The module SHALL contain no `unsafe` (workspace lint `unsafe_code = "deny"`). **Verified by**: lint configuration in `Cargo.toml`.
@@ -333,7 +339,7 @@ The module SHALL compile warning-free under workspace pedantic and nursery clipp
 
 | Type | Kind | Visibility | Notes |
 |------|------|-----------|-------|
-| `CompiledSelector { selector_list: SelectorList<ScrapeSelector>, source: String }` | struct | pub | `compile`, `source`; `selector_list()` is `pub(crate)` |
+| `CompiledSelector { selector_list: SelectorList<ScrapeSelector>, source: String, lookup: Lookup<Box<str>> }` | struct | pub | `compile`, `source`; `selector_list()` is `pub(crate)` |
 | `ScrapeSelector` | marker `SelectorImpl` | `pub` in private mod | `CssString` (ids, classes, attr values, namespace urls), `CssLocalName` (lowercased names) |
 | `NonTSPseudoClass { Link, AnyLink }` | enum | `pub` in private mod | only extension pseudo-classes |
 | `PseudoElement(!)` | uninhabited | `pub` in private mod | no pseudo-elements |
@@ -392,12 +398,6 @@ The module SHALL compile warning-free under workspace pedantic and nursery clipp
 
 ## 9. Open Questions
 
-> [!question] Doubled prefix in selector error text
-> `parse_selector` stores `"invalid selector at line L, column C"` as the message while `Display` prepends `invalid selector` again, yielding `invalid selector: invalid selector at line 1, column 5`. Also `span` is always `None` there, so `QueryError::line()`/`column()` are `None` for every parser-produced error; `invalid_selector_at` is used only in tests. (`query/selector.rs:184-194`, `query/error.rs:14-17`) Severity: low.
-
-> [!question] Specificity deviates from CSS
-> Structural pseudo-classes (`:first-child`, `:last-child`, `:nth-child`, `:empty`, `:root`, `:only-child`, ...) fall into the `_ => {}` arm and add nothing, so `li:first-child` reports `(0, 0, 1)` where CSS gives `(0, 1, 1)`; `test_explain_with_pseudo_classes` only asserts `is_ok()`. Also `:not(..)` is counted as one class instead of the specificity of its argument; `Is`/`Where`/`Has` branches in `calculate_specificity` are dead because those components cannot be parsed (FR-QRY-006). The universal selector counts zero (correct), but pseudo-elements cannot occur. (`query/explain.rs:121-142`) Severity: low.
-
 > [!question] Dead hint variants
 > `OptimizationHint::UseIdSelector` and `PreferChildCombinator` are public but never emitted (`query/explain.rs`). Either implement or document as reserved. Severity: low.
 
@@ -412,9 +412,6 @@ The module SHALL compile warning-free under workspace pedantic and nursery clipp
 
 > [!question] Selector length and nesting unbounded
 > No limit on selector length or on `:not(:not(...))` nesting is enforced by this module. Behavior depends on `selectors`/`cssparser` recursion limits. [NEEDS CLARIFICATION: is a limit required for untrusted selectors?] Severity: low.
-
-> [!question] Scope semantics undocumented
-> Scoped queries test only proper descendants but evaluate combinators against the whole document (FR-QRY-018, FR-QRY-019). The rustdoc of `find_within` says "only includes its descendants" and does not mention ancestors outside the scope. Severity: low.
 
 ## 10. See Also
 

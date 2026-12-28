@@ -13,14 +13,11 @@ Paths relative to `crates/scrape-core/`.
 
 ```mermaid
 graph TD
-    Caller[Caller / binding] --> PB[parse_batch]
-    Caller --> PO[parse_batch_owned]
+    Caller[Caller / binding] --> PB[parse_batch_with_config]
     Caller --> PC[parse_batch_with_config]
     PB --> Span[batch_span tracing debug span]
-    PO --> Span
     PC --> Span
     PB --> Rayon[rayon par_iter map collect - global pool]
-    PO --> Rayon
     PC --> Rayon
     Rayon --> Parse[Soup::parse]
     Rayon --> ParseCfg[Soup::parse_with_config + config.clone]
@@ -47,7 +44,7 @@ graph TD
 
 ```
 src/parallel/mod.rs     docs, cfg-gated re-exports
-src/parallel/batch.rs   parse_batch, parse_batch_owned, parse_batch_with_config, batch_span, 13 unit tests
+src/parallel/batch.rs   parse_batch_with_config, batch_span, unit tests
 tests/acceptance_271.rs per-document error reporting (parallel test at the end)
 benches/batch_processing.rs  small/medium/large/mixed/query-after-parse
 ../scrape-py/src/lib.rs      parse_batch with n_threads
@@ -57,8 +54,6 @@ benches/batch_processing.rs  small/medium/large/mixed/query-after-parse
 ## API Design
 
 ```rust
-pub fn parse_batch(documents: &[&str]) -> Vec<Soup>
-pub fn parse_batch_owned(documents: &[String]) -> Vec<Soup>
 pub fn parse_batch_with_config(documents: &[&str], config: &SoupConfig) -> Vec<ParseResult<Soup>>
 ```
 
@@ -69,7 +64,7 @@ All are `#[must_use]`; `Soup` must be `Send` (it is built on Rayon workers and r
 - Unit (`batch.rs`): basic, order (100), whitespace config, max_depth (length only), owned, empty, single, complex docs, large batch (1000), malformed, memory stress (100 x 100 KB), concurrent callers (4 threads), unicode, mixed sizes.
 - Acceptance: `tests/acceptance_271.rs::test_parse_batch_with_config_reports_each_document_in_order`.
 - Doc-tests: all three functions have examples wrapped in an uncalled `fn example()` guarded by `cfg(feature = "parallel")` (assertions do not run).
-- Gaps: panic propagation, strict-mode error per slot, default-depth overflow in `parse_batch`, tracing span emission, speedup assertion.
+- Gaps: panic propagation, strict-mode error per slot, tracing span emission, speedup assertion.
 
 ## Performance
 
@@ -102,7 +97,5 @@ Unbounded batch size and per-document size; `max_depth` (via config) limits stac
 
 | Item | Preconditions | Postconditions | Undefined / unspecified |
 |------|---------------|----------------|-------------------------|
-| `parse_batch(documents)` | `parallel` enabled; slices valid UTF-8 (`&str`) | `len` equals input; element `i` is `Soup::parse(documents[i])`; failures become empty `Soup`; never returns `Err` | Execution order and thread assignment are unspecified; panics inside parsing propagate |
-| `parse_batch_owned(documents)` | as above | as `parse_batch`; strings untouched | - |
 | `parse_batch_with_config(documents, config)` | as above | `len` equals input; element `i` is `Soup::parse_with_config(documents[i], config.clone())` | Which element reports first on multiple failures is not defined for callers that short-circuit (bindings report the lowest index because they iterate in order) |
 | `batch_span` (private) | tracing subscriber optional | span entered until dropped at function end | - |

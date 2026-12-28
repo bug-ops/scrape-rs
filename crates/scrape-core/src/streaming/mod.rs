@@ -34,6 +34,7 @@
 //! # Ok::<(), scrape_core::Error>(())
 //! ```
 
+mod attribute_value;
 pub mod config;
 pub mod element;
 pub(crate) mod handlers;

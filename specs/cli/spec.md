@@ -83,16 +83,16 @@ WHEN the user passes positional arguments THE SYSTEM SHALL treat the first as th
 **Verified by**: `crates/scrape-cli/tests/cli_test.rs` `test_basic_extraction`, `test_stdin_input`, `test_multiple_files`
 
 ### FR-CLI-002: Named selectors shift positionals into files
-WHEN `--select NAME=SELECTOR` (`-s`, repeatable) is given THE SYSTEM SHALL treat every positional argument, including the first, as an input file and SHALL ignore any positional selector role.
+WHEN `--select NAME=SELECTOR` (`-s`, repeatable) or `-i` is given THE SYSTEM SHALL treat every positional argument, including the first, as an input file and SHALL ignore any positional selector role.
 **Priority**: must
 **Source**: `args.rs` `Args::parse_and_validate` (`args.selector.take()` then `files.insert(0, ..)`)
 **Verified by**: `cli_test.rs` `test_select_reads_every_positional_as_a_file`, `test_multi_file_errors_name_the_file_unless_quiet`
 
 ### FR-CLI-003: Named selector syntax
-WHEN a `--select` value contains no `=` THE SYSTEM SHALL print `Error: Invalid --select format: <value>. Use NAME=SELECTOR` and exit with code 4. The value is split at the first `=` so selectors may contain `=` (for example `a[href="x"]`).
+WHEN a `--select` value contains no `=` THE SYSTEM SHALL print `Error: Invalid --select format: <value>. Use NAME=SELECTOR` and exit with code 4. The value is split at the first `=` so selectors may contain `=` (for example `a[href="x"]`). WHEN two values have the same name THE SYSTEM SHALL print `Error: Duplicate --select name: <name>` and exit with code 4. The values are parsed once, and the order of the command line is the order of the results (#379).
 **Priority**: must
-**Source**: `args.rs` `parse_and_validate`, `Args::parse_selects`
-**Verified by**: `args.rs` `test_parse_selects` (split only); the exit-4 path has none found
+**Source**: `args.rs` `parse_and_validate`, `parse_named`, `NamedSelector`
+**Verified by**: `args.rs` `test_parse_named_*`; `accept_batch342_cli.rs` `test_select_without_equals_exits_4`, `test_select_duplicate_name_exits_4`, `test_select_keeps_the_requested_order_in_every_format`
 
 ### FR-CLI-004: Selector required
 WHEN neither a positional selector nor `--select` is given (and neither `-i` nor `--explain` is set) THE SYSTEM SHALL print `Error: Either <SELECTOR> or --select must be provided` and exit with code 4.
@@ -107,7 +107,7 @@ WHEN `-o csv` is used without `--select` THE SYSTEM SHALL print `Error: CSV outp
 **Verified by**: `cli_test.rs` `test_csv_requires_named_selectors`
 
 ### FR-CLI-006: Interactive and explain modes skip selector validation
-WHEN `-i` or `--explain` is set THE SYSTEM SHALL return from validation before the "selector required", CSV and `--select` format checks.
+WHEN `-i` or `--explain` is set THE SYSTEM SHALL return from validation before the "selector required", CSV and `--select` format checks. WHEN `-i` comes with more than one input file THE SYSTEM SHALL exit with code 4, and WHEN it comes with `-s`, `-o`, `-a`, `-1`, `-p`, `-0`, `-j`, `-H`, `--no-filename` or `--explain` clap SHALL reject it with code 2 (#408).
 **Priority**: must
 **Source**: `args.rs` `parse_and_validate`
 **Verified by**: `cli_test.rs` `test_explain_simple_selector`, `test_repl_tree_prints_indented_preorder` (indirect)
@@ -125,7 +125,7 @@ WHEN `--timeout SECONDS` is given THE SYSTEM SHALL accept `u64` values from 0 to
 **Verified by**: `cli_test.rs` `test_oversized_timeout_is_rejected`
 
 ### FR-CLI-009: Filename prefix rule
-WHEN `--with-filename` is set THE SYSTEM SHALL show filenames; ELSE WHEN `--no-filename` is set it SHALL hide them; ELSE it SHALL show them only when more than one file is given. `--with-filename` wins over `--no-filename`.
+WHEN `--with-filename` is set THE SYSTEM SHALL show filenames; ELSE WHEN `--no-filename` is set it SHALL hide them; ELSE it SHALL show them only when more than one file is given. `--with-filename` with `--no-filename` is a usage error (exit 2). WHEN CSV output shows file names and a selector is named `file` THE SYSTEM SHALL exit with code 4 (#380).
 **Priority**: must
 **Source**: `args.rs` `Args::show_filename`
 **Verified by**: `args.rs` `test_show_filename_explicit`, `test_show_filename_auto`; `cli_test.rs` `test_no_filename_flag`, `test_with_filename_flag`
@@ -145,10 +145,10 @@ WHEN a run starts THE SYSTEM SHALL compile the positional selector (or each name
 **Verified by**: `cli_test.rs` `test_invalid_selector`, `test_invalid_selector_with_files_exits_2_and_is_reported_once`, `test_invalid_selector_error_names_selector_and_cause`, `test_invalid_named_selector_error_names_selector_and_cause`; `extract.rs` `test_extract_invalid_selector`
 
 ### FR-CLI-012: Text or attribute value
-WHEN `-a ATTR` is not set THE SYSTEM SHALL use `Tag::text()` of each match; WHEN set it SHALL use the attribute value, and an empty string if the element lacks it.
+WHEN `-a ATTR` is not set THE SYSTEM SHALL use `Tag::text()` of each match; WHEN set it SHALL use the attribute value; an element that lacks it has no value: text and HTML output skip it, JSON writes `null`, CSV leaves the cell empty (#407). `-1` still selects the first matching element.
 **Priority**: must
 **Source**: `extract.rs` `to_extraction`
-**Verified by**: `extract.rs` `test_extract_text`, `test_extract_attribute`; `cli_test.rs` `test_attribute_extraction`
+**Verified by**: `extract.rs` `test_extract_text`, `test_extract_attribute`, `test_extract_missing_attribute_has_no_value`; `cli_test.rs` `test_attribute_extraction`; `accept_batch342_cli.rs` `test_attribute_*`
 
 ### FR-CLI-013: First match only
 WHEN `-1` is set THE SYSTEM SHALL return at most one match per selector (`Soup::find_compiled`), for named selectors one per name.
@@ -169,10 +169,10 @@ WHEN a document exceeds the parser's maximum nesting depth (512) THE SYSTEM SHAL
 **Verified by**: `extract.rs` `test_extract_reports_exceeded_depth`; `cli_test.rs` `test_exceeding_max_depth_is_reported_for_stdin`, `test_exceeding_max_depth_is_reported_per_file`
 
 ### FR-CLI-016: Emptiness of results
-WHEN all selectors of a query yield no matches THE SYSTEM SHALL treat the result as empty (`Matches::is_empty`); for named queries all lists must be empty.
+WHEN no selector of a query matches an element that yields a value THE SYSTEM SHALL count the input as not matched (`Matches::has_value`).
 **Priority**: must
-**Source**: `extract.rs` `Matches::is_empty`
-**Verified by**: `extract.rs` `test_matches_are_empty_only_without_any_match`
+**Source**: `extract.rs` `Matches::has_value`
+**Verified by**: `extract.rs` `test_matches_have_a_value_only_with_one`
 
 ### Input handling
 
@@ -201,10 +201,10 @@ WHEN a file cannot be read or queried THE SYSTEM SHALL print `<filename>: <error
 **Verified by**: `cli_test.rs` `test_multi_file_errors_name_the_file_unless_quiet`, `test_nonexistent_file`; `batch.rs` `test_process_files_with_error`
 
 ### FR-CLI-021: Empty results in file mode
-WHEN a file yields no matches for a single selector THE SYSTEM SHALL print nothing for that file; for named selectors it SHALL still call the formatter so each file keeps its columns/keys.
+WHEN a file yields no matches THE SYSTEM SHALL still call the formatter: JSON prints a document (`[]` for a single selector) for every input that was queried, CSV keeps its header, text prints nothing (#403).
 **Priority**: should
 **Source**: `main.rs` `run_files`
-**Verified by**: none found (behaviour read from code)
+**Verified by**: `accept_batch342_cli.rs` `test_json_without_match_prints_one_document_per_input`
 
 ### Output formats
 
@@ -215,7 +215,7 @@ WHEN the format is `text` (default) THE SYSTEM SHALL print each match's text fol
 **Verified by**: `output/text.rs` `test_format_single`, `test_format_single_with_filename`
 
 ### FR-CLI-023: Text output for named selectors
-WHEN named selectors are used with text output THE SYSTEM SHALL print `name: text` lines in alphabetical order of names, one per match, each ending with a newline (the NUL delimiter is not applied; see Open Questions).
+WHEN named selectors are used with text output THE SYSTEM SHALL print `name: text` records in the order of the `--select` options, one per match with a value, each ending with the delimiter.
 **Priority**: must
 **Source**: `output/text.rs` `TextOutput::format_named`
 **Verified by**: `output/text.rs` `test_format_named`
@@ -227,16 +227,16 @@ WHEN `--color always` is set, or `auto` with a terminal stdout, THE SYSTEM SHALL
 **Verified by**: none found
 
 ### FR-CLI-025: NUL delimiter
-WHEN `-0` is set THE SYSTEM SHALL use NUL instead of newline as the terminator for text (single) and HTML output.
+WHEN `-0` is set THE SYSTEM SHALL use NUL instead of newline as the terminator for text (single and named) and HTML output records.
 **Priority**: must
-**Source**: `main.rs` `make_output`; `output/text.rs`, `output/html.rs`
+**Source**: `args.rs` `Args::delimiter`; `output/mod.rs` `OutputContext`
 **Verified by**: `cli_test.rs` `test_null_delimiter`; `output/text.rs` `test_format_single_null_delimiter`
 
 ### FR-CLI-026: JSON output
-WHEN the format is `json` THE SYSTEM SHALL print one JSON document per run (per file in batch) followed by a newline: an array for a single selector, an object of arrays for named selectors. Each entry is an object `{text, attrs, html}` whenever markup was captured, otherwise a plain string. Filenames are not included.
+WHEN the format is `json` THE SYSTEM SHALL print one JSON document per run (per file in batch) followed by a newline: an array for a single selector, an object of arrays in `--select` order for named selectors. Each entry is an object `{attrs, html, text}` whenever markup was captured, otherwise a plain value. `attrs` keeps source order. WHEN the file name is shown the document is wrapped as `{"file": <name>, "results": <document>}` (#380).
 **Priority**: must
-**Source**: `output/json.rs` `JsonOutput`, `to_array`
-**Verified by**: `output/json.rs` `test_format_single_simple`, `test_format_single_with_attrs`, `test_either_kind_of_markup_yields_an_object`, `test_format_named`; `cli_test.rs` `test_json_output`, `test_named_selectors`
+**Source**: `output/json.rs` `JsonOutput`
+**Verified by**: `output/json.rs` `test_format_single_simple`, `test_format_single_with_attrs_in_source_order`, `test_either_kind_of_markup_yields_an_object`, `test_format_named_keeps_the_given_order`; `accept_batch342_cli.rs` `test_json_*`; `cli_test.rs` `test_json_output`, `test_named_selectors`
 
 ### FR-CLI-027: Pretty JSON
 WHEN `-p` is set with JSON output THE SYSTEM SHALL pretty-print the document; the flag has no effect on other formats.
@@ -245,10 +245,10 @@ WHEN `-p` is set with JSON output THE SYSTEM SHALL pretty-print the document; th
 **Verified by**: `output/json.rs` `test_format_single_pretty`; `cli_test.rs` `test_pretty_json`
 
 ### FR-CLI-028: HTML output
-WHEN the format is `html` THE SYSTEM SHALL print the outer HTML of each match followed by the delimiter. With a filename, each match is preceded by `<!-- file -->` and, for named selectors, each group by `<!-- name -->`; `--` inside names is rewritten to `- -` so a comment cannot be closed early.
+WHEN the format is `html` THE SYSTEM SHALL print the outer HTML of each match followed by the delimiter. With a filename, each match is preceded by `<!-- file -->` and, for named selectors, each group by `<!-- name -->`, each comment ending with the delimiter; `--` inside names is rewritten to `- -` so a comment cannot be closed early.
 **Priority**: must
 **Source**: `output/html.rs` `HtmlOutput`
-**Verified by**: `output/html.rs` `test_format_single_with_html`, `test_format_single_with_filename`, `test_format_named`; `acceptance_272.rs` `test_html_output_stdin_prints_outer_html`, `test_html_output_files_prints_outer_html`
+**Verified by**: `output/html.rs` `test_format_single_with_html`, `test_format_single_with_filename`, `test_format_named_keeps_the_group_order`; `cli_test.rs` `test_html_named_comments_end_with_the_record_delimiter`; `acceptance_272.rs` `test_html_output_stdin_prints_outer_html`, `test_html_output_files_prints_outer_html`
 
 ### FR-CLI-029: CSV output (single)
 WHEN CSV is produced for a single result list (formatter level) THE SYSTEM SHALL write a `value` header (or `file,value` with a filename) and one record per match.
@@ -257,15 +257,15 @@ WHEN CSV is produced for a single result list (formatter level) THE SYSTEM SHALL
 **Verified by**: `output/csv.rs` `test_format_single`, `test_format_single_with_filename`. Not reachable from the CLI because FR-CLI-005 forbids CSV without `--select`.
 
 ### FR-CLI-030: CSV output (named)
-WHEN CSV is requested with named selectors THE SYSTEM SHALL write a header of the names sorted alphabetically and one row per index up to the longest column, padding shorter columns with empty fields. Filenames are not included.
+WHEN CSV is requested with named selectors THE SYSTEM SHALL write one header per run, before the first document written, with the names in `--select` order, and one row per index up to the longest column, padding shorter columns with empty fields. WHEN file names are shown the first column is `file` (#380).
 **Priority**: must
 **Source**: `output/csv.rs` `CsvOutput::format_named`
-**Verified by**: `output/csv.rs` `test_format_named`, `test_format_named_uneven_columns`; `cli_test.rs` `test_csv_named_selectors`
+**Verified by**: `output/csv.rs` `test_format_named_*`, `test_later_documents_have_no_header`; `cli_test.rs` `test_csv_named_selectors`; `accept_batch342_cli.rs` `test_csv_*`
 
 ### FR-CLI-031: Closed stdout is a normal end
 WHEN the reader of stdout closes the pipe THE SYSTEM SHALL discard further output without error, print nothing to stderr, and still finish with the run's own status. Other write errors are propagated.
 **Priority**: must
-**Source**: `output/pipe.rs` `PipeWriter`; `main.rs` `run`, `run_repl`
+**Source**: `output/pipe.rs` `PipeWriter`; `main.rs` `run` (`BufWriter` around it, flushed before each per-file error so that stdout and stderr keep their order, #425), `run_repl`
 **Verified by**: `output/pipe.rs` `test_nothing_reaches_a_closed_pipe_again`, `test_a_pipe_closed_at_flush_is_not_an_error`, `test_other_errors_are_passed_on`; `cli_test.rs` `test_closed_stdout_is_a_quiet_normal_end`
 
 ### Exit codes and diagnostics
@@ -283,7 +283,7 @@ WHEN `-q` is set THE SYSTEM SHALL suppress runtime error messages on stderr (mai
 **Verified by**: `cli_test.rs` `test_quiet_mode`, `test_quiet_invalid_selector_with_files_exits_2`, `test_multi_file_errors_name_the_file_unless_quiet`
 
 ### FR-CLI-034: Explain mode
-WHEN `--explain SELECTOR` is given THE SYSTEM SHALL print `scrape_core::query::explain(selector).format()` and exit 0 without reading any input; an invalid selector yields `Invalid selector: <cause>` and exit 2; a missing selector yields `--explain requires a selector` and exit 2.
+WHEN `--explain SELECTOR` is given THE SYSTEM SHALL print `scrape_core::query::explain(selector).format()` and exit 0 without reading any input; an invalid selector yields the error text of the core once (`Error: invalid selector at line <l>, column <c>: <reason>`) and exit 2; a missing selector yields `--explain requires a selector` and exit 2.
 **Priority**: must
 **Source**: `main.rs` `run_explain`
 **Verified by**: `cli_test.rs` `test_explain_simple_selector`, `test_explain_complex_selector`, `test_explain_invalid_selector`, `test_explain_requires_selector`, `test_explain_with_attribute_selector`, `test_explain_with_pseudo_class`, `test_explain_universal_selector`, `test_explain_descendant_combinator`, `test_explain_child_combinator`, `test_explain_adjacent_sibling`, `test_explain_multiple_classes`
@@ -341,7 +341,7 @@ THE SYSTEM SHALL NOT include the URL, userinfo, path, query or `Location` header
 ### Interactive REPL
 
 ### FR-CLI-043: Session loop
-WHEN `-i` is given THE SYSTEM SHALL print a banner (`scrape-rs interactive mode`, a command summary, a blank line), then repeatedly print the prompt `> `, read a line from stdin, trim it, skip blank lines, record non-blank lines in the history, and stop on `:quit`/`:q` or end of input. Lines starting with `:` are commands; others are selectors. `-i` takes precedence over `--explain` and all extraction flags.
+WHEN `-i` is given THE SYSTEM SHALL first load the input file or `--url` document, if one is given (a load failure exits 2), then print a banner (`scrape-rs interactive mode`, a command summary, a blank line), then repeatedly print the prompt `> `, read a line from stdin, trim it, skip blank lines, record non-blank lines in the history, and stop on `:quit`/`:q` or end of input. Lines starting with `:` are commands; others are selectors. Extraction flags and `--explain` are rejected with `-i` (FR-CLI-006).
 **Priority**: must
 **Source**: `repl.rs` `Repl::run` (lines 70-101); `main.rs` `run`, `run_repl`
 **Verified by**: `repl.rs` `test_run_reads_until_quit`, `test_run_stops_at_end_of_input`, `test_history_numbers_the_entered_lines`
@@ -420,7 +420,7 @@ An `https` request SHALL NOT follow redirects to plaintext (FR-CLI-041).
 Response size is capped at 10 MiB and wall time at `--timeout` (max 86400 s). Redirect count is the `ureq` default (not set in code).
 
 ### NFR-SEC-CLI-004: Comment injection in HTML output
-Filenames and selector names written into `<!-- -->` comments SHALL have `--` neutralized (CHANGELOG 0.1.x "HTML comment escaping"). Verified by code only; no test asserts the rewrite.
+Filenames and selector names written into `<!-- -->` comments SHALL have `--` neutralized (CHANGELOG 0.1.x "HTML comment escaping"). Verified by `output/html.rs` `test_format_single_with_filename`.
 
 ### NFR-SEC-CLI-005: PQC status of TLS
 TLS comes from `ureq` with `rustls`. Whether the provider is `aws-lc-rs` with hybrid ML-KEM key exchange is determined by the workspace `ureq`/`rustls` feature set, not asserted in this crate (see Open Questions).
@@ -447,15 +447,17 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 
 | Type | File | Description |
 |------|------|-------------|
-| `Args` | `args.rs` | Parsed flags: `selector: Option<String>`, `files: Vec<PathBuf>`, `selects: Vec<String>`, `output`, `attribute`, `first`, `color`, `pretty`, `null`, `quiet`, `parallel: Option<usize>`, `with_filename`, `no_filename`, `url: Option<String>` and `timeout: u64` (feature `url`), `interactive`, `explain` |
+| `Args` | `args.rs` | Parsed flags: `selector: Option<String>`, `files: Vec<PathBuf>`, `selects: Vec<String>`, `named: Vec<NamedSelector>`, `output`, `attribute`, `first`, `color`, `pretty`, `null`, `quiet`, `parallel: Option<usize>`, `with_filename`, `no_filename`, `url: Option<String>` and `timeout: u64` (feature `url`), `interactive`, `explain` |
+| `NamedSelector` | `args.rs` | `name`, `selector` of one `--select` |
+| `OutputContext<'a>` | `output/mod.rs` | `filename: Option<&str>`, `delimiter: u8`, `first_document: bool` |
 | `OutputFormat` | `args.rs` | `Text` (default), `Json`, `Html`, `Csv` |
 | `ColorMode` | `args.rs` | `Auto` (default), `Always`, `Never` |
 | `Status` | `main.rs` | `Matched` (0), `NoMatch` (1), `Failed` (2) |
 | `Query` | `extract.rs` | `Single(CompiledSelector)` or `Named(Vec<(String, CompiledSelector)>)` |
 | `Capture` | `extract.rs` | `Text` or `Markup` |
 | `Extractor<'a>` | `extract.rs` | `query`, `attribute: Option<&str>`, `first_only`, `capture` |
-| `Extraction` | `extract.rs` | `text: String`, `attrs: Option<HashMap<String,String>>`, `html: Option<String>`; serialized with `attrs`/`html` skipped when `None` |
-| `Matches` | `extract.rs` | `Single(Vec<Extraction>)` or `Named(HashMap<String, Vec<Extraction>>)` |
+| `Extraction` | `extract.rs` | `attrs: Option<OrderedAttributes>`, `html: Option<String>`, `text: Option<String>` (`None` without the `-a` attribute); serialized with `attrs`/`html` skipped when `None` |
+| `Matches` | `extract.rs` | `Single(Vec<Extraction>)` or `Named(Vec<(String, Vec<Extraction>)>)` |
 | `FileResult` | `batch.rs` | `filename: String`, `result: anyhow::Result<Matches>` |
 | `Output` (trait) | `output/mod.rs` | `format_single`, `format_named`, default `format` dispatching on `Matches` |
 | `TextOutput`, `JsonOutput`, `HtmlOutput`, `CsvOutput` | `output/*.rs` | Formatters; `PipeWriter<W>` wraps stdout |
@@ -470,7 +472,8 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 |------|-----------|------|------|
 | No selector, no `--select` | `Error: Either <SELECTOR> or --select must be provided` | 4 | `test_missing_selector` |
 | `-o csv` without `-s` | validation error | 4 | `test_csv_requires_named_selectors` |
-| `-s foo` (no `=`) | `Invalid --select format` | 4 | none |
+| `-s foo` (no `=`) | `Invalid --select format` | 4 | `test_select_without_equals_exits_4` |
+| Repeated `--select` name | `Duplicate --select name` | 4 | `test_select_duplicate_name_exits_4` |
 | `--url` with files | rejected, no stdout | 2 (clap) or 4 (manual check) | `test_url_conflicts_with_files` |
 | `--timeout 86401` / overflow | clap range error | 2 | `test_oversized_timeout_is_rejected` |
 | Invalid selector | `Invalid CSS selector '...'` once | 2 | `test_invalid_selector_with_files_exits_2_and_is_reported_once` |
@@ -478,9 +481,9 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 | Good plus missing file | good output printed, error on stderr | 2 | `test_multi_file_errors_name_the_file_unless_quiet` |
 | Document deeper than 512 | `maximum nesting depth of 512 exceeded` | 2 | `test_exceeding_max_depth_is_reported_for_stdin` |
 | No matches (stdin, text) | empty stdout | 1 | `test_no_matches` |
-| No matches (stdin, JSON) | prints `[]` (formatter always runs on stdin path) | 1 | none |
-| No matches (files, single) | nothing printed for that file | 1 | none |
-| Attribute absent with `-a` | empty string result (counted as a match) | 0 | none |
+| No matches (JSON, any input) | `[]` per input | 1 | `test_json_without_match_prints_one_document_per_input` |
+| Attribute absent on every match with `-a` | nothing in text, `null` in JSON | 1 | `test_attribute_absent_everywhere_exits_1` |
+| `-i` with a missing file | `Error: <file>: <io error>` | 2 | `test_interactive_load_failure_exits_2` |
 | Closed stdout | silent | status of the run | `test_closed_stdout_is_a_quiet_normal_end` |
 | HTTP 4xx/5xx | `HTTP status N` | 2 | `test_url_http_error_status_exits_2` |
 | Body over 10 MiB | `response body exceeds ...` | 2 | `test_url_body_over_limit_exits_2` |
@@ -520,14 +523,8 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 
 ## 9 Open Questions
 
-> [!question] OQ-CLI-001 Text output ignores `-0` for named selectors
-> `output/text.rs` `format_named` uses `writeln!`, so `-0 -s a=p` still ends lines with `\n`, while the flag help says "Use NUL as line delimiter". Severity: low-medium. [NEEDS CLARIFICATION: intended delimiter for named text output.]
-
-> [!question] OQ-CLI-002 Empty single results differ between stdin and files
-> `main.rs` `run_single` always formats (JSON prints `[]`), `run_files` skips empty single results (nothing printed for a file). Batch JSON therefore has fewer lines than files, and one cannot map lines to files because JSON has no filename (FR-CLI-026). Severity: medium for scripting.
-
-> [!question] OQ-CLI-003 Filename is ignored by JSON and by named CSV
-> With several files, `-o json` prints one anonymous document per file; CSV single (unreachable) repeats its header per file. README says "one JSON document per file, one per line" but offers no way to correlate. Severity: medium.
+> [!note] OQ-CLI-001, OQ-CLI-002, OQ-CLI-003
+> Resolved by #380 and #403 (FR-CLI-021, FR-CLI-023, FR-CLI-026, FR-CLI-030).
 
 > [!question] OQ-CLI-004 Two exit codes for one condition
 > `--url` plus files: clap's `conflicts_with` exits 2, the manual check in `parse_and_validate` returns an error that `main` maps to 4. README lists "conflicting options" under code 2 only. `test_url_conflicts_with_files` asserts only `.failure()`. Severity: low.
@@ -538,8 +535,8 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 > [!question] OQ-CLI-006 Project rules mention nonexistent flags
 > `.claude/rules/continuous-improvement.md` suggests `--streaming` and `--batch`; neither exists in `args.rs`. `scrape-core` streaming is not reachable from the CLI although `full` enables it. Severity: low (docs).
 
-> [!question] OQ-CLI-007 Duplicate and empty named selectors
-> `--select a=x --select a=y` silently keeps only the last result for `a` (`Matches::Named` is a `HashMap` built by `collect`); `=sel` (empty name) is accepted. Severity: low.
+> [!question] OQ-CLI-007 Empty selector names
+> `=sel` (empty name) is accepted. Duplicate names are rejected since #379. Severity: low.
 
 > [!question] OQ-CLI-008 Non-UTF-8 inputs
 > Files and stdin use `read_to_string` and fail on invalid UTF-8, whereas fetched bodies are decoded lossily. Severity: low-medium; no test for file/stdin.
@@ -551,7 +548,7 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 > With no files and no `--url`, the tool reads stdin even from a terminal, without hint. Severity: low.
 
 > [!question] OQ-CLI-011 Validation bypass with `-i` / `--explain`
-> `--explain` with `--select` moves the positional selector into `files` (the shift runs before the early return) so `--explain` then reports "requires a selector". REPL silently ignores any extraction flags and files. Severity: low.
+> `--explain` with `--select` moves the positional selector into `files` (the shift runs before the early return) so `--explain` then reports "requires a selector". For `-i` this is resolved by #408. Severity: low.
 
 > [!question] OQ-CLI-012 REPL banner is stale
 > The banner lists `:load, :url, :explain, :history, :help, :quit` but omits `:count` and `:tree`, which `:help` and README document partly (README mentions `:tree` only). `repl.rs` line 74.

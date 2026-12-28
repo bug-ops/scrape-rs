@@ -203,6 +203,7 @@ update_lockfiles() {
     if $DRY_RUN; then
         echo "[dry-run] Would update lock files:"
         echo "  - Cargo.lock (cargo update)"
+        echo "  - fuzz/Cargo.lock (cargo update)"
         echo "  - crates/scrape-py/uv.lock (uv lock)"
         echo "  - crates/scrape-node/pnpm-lock.yaml (pnpm install --lockfile-only)"
         echo "  - crates/scrape-wasm/pnpm-lock.yaml (pnpm install --lockfile-only)"
@@ -216,6 +217,9 @@ update_lockfiles() {
     if command -v cargo &> /dev/null; then
         (cd "$PROJECT_ROOT" && cargo update --quiet)
         echo "Updated: Cargo.lock"
+        # The fuzz package is a workspace of its own and depends on scrape-core by path.
+        cargo update --quiet --manifest-path "$PROJECT_ROOT/fuzz/Cargo.toml"
+        echo "Updated: fuzz/Cargo.lock"
     else
         echo "Warning: cargo not found, skipping Cargo.lock"
     fi

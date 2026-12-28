@@ -7,14 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- `NodeKind::attributes` and `Tag::attrs` return the ordered `Attributes` type, `NodeKind::Element` has a `namespace` field and `create_element` takes `Attributes` (PR)
+- `Building` document mutators are private, `parse_batch` and `parse_batch_owned` are removed (use `parse_batch_with_config`), and `Soup::from_file` fails on a parse error (PR)
+- Namespaced attributes are keyed by prefix (`xlink:href`), raw text such as `script` is no longer escaped, and `title` ignores SVG titles (PR)
+- CLI `-o json` prints `{file, results}` when a file name is shown and one document per input, `-o csv` adds a `file` column, and named output follows `--select` order (PR)
+- CLI rejects duplicate `--select` names, `-H` with `--no-filename` and `-i` with extraction options; `-a` skips elements without the attribute (PR)
+- Streaming `get_attribute` and `attributes` return decoded values; escape them before inserting as HTML (PR)
+- Python and Node.js selector errors no longer start with `Invalid CSS selector: ` (PR)
+- WASM and Node.js throw on arguments and config values of the wrong type or range; WASM Rust signatures take `JsValue` (PR)
+- Node.js engines require 22 or later (PR)
+
+### Added
+
+- `Tag::matches` and `matches_compiled` in Rust and all bindings, `Tag::equals` in Node.js and WASM (PR)
+- Python `Tag.get` default and `parse_batch` config, WASM `parseBatch` config (PR)
+
 ### Changed
 
 - User documentation moved from `docs/` to `book/` and rewritten as a progressive mdBook; the docs workflow validates links and Rust samples and publishes `book/build` (#343)
+- Compiled selectors use the id and class index, `Tag` accessors borrow from the document, and CLI output is buffered (PR)
+- Python parsing releases the GIL; `Soup`, `Tag` and `CompiledSelector` are frozen (PR)
+- Linux CLI binaries and gnu Node.js addons are built for glibc 2.28; releases publish only after every build succeeds, and CLI archives carry provenance attestations (PR)
+- CI tests Node.js 26 instead of 25, moves to pnpm 12, runs zizmor and fuzz targets, and `ureq` is updated to 3.6.1 (PR)
 
 ### Fixed
 
 - Release workflow no longer fails the `linux-aarch64` Python wheel build on a cross-linker warning (#340)
 - Release workflow builds x86_64 macOS artifacts on `macos-latest` because the `macos-14` runner is no longer available (#341)
+- `:nth-child` and `of-type` selectors no longer return wrong results or panic, and `:scope` binds to the queried element (PR)
+- Selector errors report their position without repeating the message, and `explain` specificity is correct (PR)
+- Attribute order is preserved, deep documents serialize without stack overflow, and streaming attributes are decoded, escaped and matched to the right end tag (PR)
+- CLI prints a JSON document for inputs without matches and `-i` loads the given input (PR)
+- Python `Tag` is always truthy, and WASM no longer traps on non-string arguments or moves a config on use (PR)
+- `cargo test --lib --bins` no longer fails on an unused `assert_cmd` dependency (PR)
+
+### Security
+
+- Release jobs get least-privilege permissions, Dependabot updates wait out a cooldown with narrower auto-merge, and `SECURITY.md` names a private reporting channel (PR)
 
 ## [0.3.0] - 2026-12-20
 

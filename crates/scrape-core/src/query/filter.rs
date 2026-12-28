@@ -13,7 +13,18 @@
 
 use std::collections::HashMap;
 
+use selectors::attr::CaseSensitivity;
+
 use crate::dom::{Document, NodeId};
+
+/// Whether the value of a `class` attribute lists `class`.
+pub fn lists_class(classes: &str, class: &str, case: CaseSensitivity) -> bool {
+    #[cfg(feature = "simd")]
+    if case == CaseSensitivity::CaseSensitive {
+        return crate::simd::contains_class(classes, class);
+    }
+    classes.split_ascii_whitespace().any(|token| case.eq(token.as_bytes(), class.as_bytes()))
+}
 
 /// Filter criteria for element queries (BeautifulSoup-style).
 ///
@@ -190,13 +201,8 @@ impl Filter {
             let class_attr = attributes.and_then(|attrs| attrs.get("class"));
 
             for required_class in &self.classes {
-                #[cfg(feature = "simd")]
-                let has_class = class_attr
-                    .is_some_and(|classes| crate::simd::contains_class(classes, required_class));
-
-                #[cfg(not(feature = "simd"))]
                 let has_class = class_attr.is_some_and(|classes| {
-                    classes.split_ascii_whitespace().any(|c| c == required_class)
+                    lists_class(classes, required_class, CaseSensitivity::CaseSensitive)
                 });
 
                 if !has_class {
@@ -507,7 +513,7 @@ mod tests {
 
         let id = result.unwrap();
         let attrs = doc.get(id).unwrap().kind.attributes().unwrap();
-        assert_eq!(attrs.get("id"), Some(&"first".to_string()));
+        assert_eq!(attrs.get("id"), Some("first"));
     }
 
     #[test]

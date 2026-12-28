@@ -1,0 +1,2 @@
+:scope > p
+<!DOCTYPE html><html><head><title>t &amp; u</title></head><body><div id="a" class="b c"><ul><li>one<li>two</ul><p data-x="&lt;&quot;">p<br>q</p></div></body></html>

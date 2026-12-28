@@ -4,7 +4,7 @@
 
 use crate::{
     Result, Tag,
-    dom::Document,
+    dom::{Document, Namespace, NodeKind},
     parser::{Html5everParser, ParseConfig, ParseResult, is_html_whitespace},
     query::{
         CompiledSelector, QueryResult, find, find_all, find_all_compiled, find_compiled,
@@ -224,7 +224,9 @@ impl Soup {
     ///
     /// # Errors
     ///
-    /// Returns an error if the file cannot be read.
+    /// Returns [`Error::Io`](crate::Error::Io) if the file cannot be read, and
+    /// [`Error::Parse`](crate::Error::Parse) if its content exceeds a parser limit, such as the
+    /// default maximum depth.
     ///
     /// # Examples
     ///
@@ -237,7 +239,7 @@ impl Soup {
     /// ```
     pub fn from_file(path: &std::path::Path) -> Result<Self> {
         let html = std::fs::read_to_string(path)?;
-        Ok(Self::parse(&html))
+        Ok(Self::parse_with_config(&html, SoupConfig::default())?)
     }
 
     /// Parses an HTML fragment without wrapping in html/body tags.
@@ -265,6 +267,8 @@ impl Soup {
     /// - `"body"`: Standard HTML elements (default)
     /// - `"table"`: Allows tr/td without explicit tbody
     /// - `"tbody"`: Allows tr directly
+    ///
+    /// Text parsed in a raw-text context such as `"script"` or `"style"` is serialized escaped.
     ///
     /// # Examples
     ///
@@ -483,7 +487,10 @@ impl Soup {
         self.document.root().map(|id| Tag::new(&self.document, id))
     }
 
-    /// Returns the document's title, if present.
+    /// Returns the text of the first HTML `title` element in document order, if there is one.
+    ///
+    /// Like `document.title` in browsers, this ignores the `title` elements of inline SVG, which
+    /// label icons.
     ///
     /// # Examples
     ///
@@ -492,10 +499,22 @@ impl Soup {
     ///
     /// let soup = Soup::parse("<html><head><title>My Page</title></head></html>");
     /// assert_eq!(soup.title(), Some("My Page".to_string()));
+    ///
+    /// let soup = Soup::parse("<svg><title>icon</title></svg>");
+    /// assert_eq!(soup.title(), None);
     /// ```
     #[must_use]
     pub fn title(&self) -> Option<String> {
-        self.find("title").ok()?.map(|tag| tag.text())
+        let root = self.document.root()?;
+        let title = std::iter::once(root).chain(self.document.descendants(root)).find(|&id| {
+            self.document.get(id).is_some_and(|node| {
+                matches!(
+                    node.kind(),
+                    NodeKind::Element { name, namespace: Namespace::Html, .. } if name == "title"
+                )
+            })
+        })?;
+        Some(Tag::new(&self.document, title).text())
     }
 
     /// Returns the document's text content with tags stripped.

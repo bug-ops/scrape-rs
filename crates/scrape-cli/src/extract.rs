@@ -1,24 +1,33 @@
 //! HTML extraction logic.
 
-use std::collections::HashMap;
-
 use anyhow::{Context, Result};
-use scrape_core::{CompiledSelector, ParseError, Soup, SoupConfig, Tag};
-use serde::Serialize;
+use scrape_core::{Attributes, CompiledSelector, ParseError, Soup, SoupConfig, Tag};
+use serde::{Serialize, Serializer};
 
-use crate::args::OutputFormat;
+use crate::args::{NamedSelector, OutputFormat};
+
+/// The attributes of an element, serialized as a map in source order.
+#[derive(Debug, Clone, Default)]
+pub struct OrderedAttributes(pub Attributes);
+
+impl Serialize for OrderedAttributes {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_map(&self.0)
+    }
+}
 
 /// Result of extracting data from HTML.
 #[derive(Debug, Clone, Serialize)]
 pub struct Extraction {
-    /// The text content (or attribute value).
-    pub text: String,
+    // Field order is the key order of the JSON output.
     /// All attributes of the matched element.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub attrs: Option<HashMap<String, String>>,
+    pub attrs: Option<OrderedAttributes>,
     /// The outer HTML of the matched element.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub html: Option<String>,
+    /// The text content or attribute value; `None` if the element lacks the attribute.
+    pub text: Option<String>,
 }
 
 /// How much of a matched element an [`Extraction`] carries.
@@ -60,15 +69,15 @@ impl Query {
             .with_context(|| format!("Invalid CSS selector '{selector}'"))
     }
 
-    /// Compiles the `(name, selector)` pairs.
+    /// Compiles the named selectors.
     ///
     /// # Errors
     ///
     /// Returns an error naming the first invalid selector.
-    pub fn named(selectors: &[(String, String)]) -> Result<Self> {
+    pub fn named(selectors: &[NamedSelector]) -> Result<Self> {
         selectors
             .iter()
-            .map(|(name, selector)| {
+            .map(|NamedSelector { name, selector }| {
                 let compiled = CompiledSelector::compile(selector)
                     .with_context(|| format!("Invalid CSS selector '{selector}' for '{name}'"))?;
                 Ok((name.clone(), compiled))
@@ -83,16 +92,17 @@ impl Query {
 pub enum Matches {
     /// Matches of the positional selector.
     Single(Vec<Extraction>),
-    /// Matches by selector name.
-    Named(HashMap<String, Vec<Extraction>>),
+    /// Matches by selector name, in the order the selectors were given.
+    Named(Vec<(String, Vec<Extraction>)>),
 }
 
 impl Matches {
-    /// Whether no selector matched.
-    pub fn is_empty(&self) -> bool {
+    /// Whether any selector matched an element that yields a value.
+    pub fn has_value(&self) -> bool {
+        let any = |results: &[Extraction]| results.iter().any(|e| e.text.is_some());
         match self {
-            Self::Single(results) => results.is_empty(),
-            Self::Named(results) => results.values().all(Vec::is_empty),
+            Self::Single(results) => any(results),
+            Self::Named(results) => results.iter().any(|(_, results)| any(results)),
         }
     }
 }
@@ -142,14 +152,13 @@ impl Extractor<'_> {
 }
 
 fn to_extraction(tag: &Tag<'_>, attribute: Option<&str>, capture: Capture) -> Extraction {
-    let text =
-        attribute.map_or_else(|| tag.text(), |attr| tag.get(attr).map_or_default(str::to_string));
+    let text = attribute.map_or_else(|| Some(tag.text()), |attr| tag.get(attr).map(str::to_string));
     let (attrs, html) = match capture {
         Capture::Text => (None, None),
-        Capture::Markup => (tag.attrs().cloned(), Some(tag.outer_html())),
+        Capture::Markup => (tag.attrs().cloned().map(OrderedAttributes), Some(tag.outer_html())),
     };
 
-    Extraction { text, attrs, html }
+    Extraction { attrs, html, text }
 }
 
 #[cfg(test)]
@@ -177,7 +186,7 @@ mod tests {
         let results = extract(html, "h1", None, false, Capture::Text).unwrap();
 
         assert_eq!(results.len(), 1);
-        assert_eq!(results[0].text, "Hello World");
+        assert_eq!(results[0].text.as_deref(), Some("Hello World"));
     }
 
     #[test]
@@ -186,7 +195,7 @@ mod tests {
         let results = extract(html, "a", Some("href"), false, Capture::Text).unwrap();
 
         assert_eq!(results.len(), 1);
-        assert_eq!(results[0].text, "/page");
+        assert_eq!(results[0].text.as_deref(), Some("/page"));
     }
 
     #[test]
@@ -195,7 +204,7 @@ mod tests {
         let results = extract(html, "p", None, true, Capture::Text).unwrap();
 
         assert_eq!(results.len(), 1);
-        assert_eq!(results[0].text, "First");
+        assert_eq!(results[0].text.as_deref(), Some("First"));
     }
 
     #[test]
@@ -216,9 +225,13 @@ mod tests {
         assert!(results.is_empty());
     }
 
+    fn named(name: &str, selector: &str) -> NamedSelector {
+        NamedSelector { name: name.into(), selector: selector.into() }
+    }
+
     #[test]
-    fn test_extract_named() {
-        let selectors = [("title".into(), "h1".into()), ("link".into(), "a".into())];
+    fn test_extract_named_keeps_the_given_order() {
+        let selectors = [named("title", "h1"), named("link", "a")];
         let extractor = Extractor {
             query: Query::named(&selectors).unwrap(),
             attribute: None,
@@ -228,9 +241,20 @@ mod tests {
         let matches = extractor.extract("<h1>Title</h1><a href=\"/\">Link</a>").unwrap();
 
         let Matches::Named(results) = matches else { panic!("expected named matches") };
-        assert_eq!(results.len(), 2);
-        assert_eq!(results["title"][0].text, "Title");
-        assert_eq!(results["link"][0].text, "Link");
+        let found: Vec<_> = results
+            .iter()
+            .map(|(name, results)| (name.as_str(), results[0].text.as_deref()))
+            .collect();
+        assert_eq!(found, [("title", Some("Title")), ("link", Some("Link"))]);
+    }
+
+    #[test]
+    fn test_extract_missing_attribute_has_no_value() {
+        let results =
+            extract("<a href=\"\">1</a><a>2</a>", "a", Some("href"), false, Capture::Text).unwrap();
+
+        let values: Vec<_> = results.iter().map(|e| e.text.as_deref()).collect();
+        assert_eq!(values, [Some(""), None]);
     }
 
     #[test]
@@ -256,12 +280,14 @@ mod tests {
     }
 
     #[test]
-    fn test_matches_are_empty_only_without_any_match() {
-        let hit = || vec![Extraction { text: String::new(), attrs: None, html: None }];
+    fn test_matches_have_a_value_only_with_one() {
+        let hit = |text| vec![Extraction { attrs: None, html: None, text }];
+        let some = || hit(Some(String::new()));
 
-        assert!(Matches::Single(Vec::new()).is_empty());
-        assert!(!Matches::Single(hit()).is_empty());
-        assert!(Matches::Named([("a".into(), Vec::new())].into()).is_empty());
-        assert!(!Matches::Named([("a".into(), Vec::new()), ("b".into(), hit())].into()).is_empty());
+        assert!(!Matches::Single(Vec::new()).has_value());
+        assert!(!Matches::Single(hit(None)).has_value());
+        assert!(Matches::Single(some()).has_value());
+        assert!(!Matches::Named(vec![("a".into(), hit(None))]).has_value());
+        assert!(Matches::Named(vec![("a".into(), Vec::new()), ("b".into(), some())]).has_value());
     }
 }

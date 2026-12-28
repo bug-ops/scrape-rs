@@ -6,7 +6,7 @@
 use std::{
     borrow::Cow,
     cell::{Ref, RefCell},
-    collections::HashMap,
+    collections::HashSet,
     sync::OnceLock,
 };
 
@@ -17,7 +17,7 @@ use html5ever::{
 };
 
 use super::{ParseConfig, ParseError, ParseResult, is_html_whitespace};
-use crate::dom::{Building, DocumentImpl, NodeId, NodeKind};
+use crate::dom::{Attributes, Building, DocumentImpl, Namespace, NodeId, NodeKind};
 
 // ── Handle ───────────────────────────────────────────────────────────────────
 
@@ -62,13 +62,44 @@ enum TextSlot {
     Before(NodeId),
 }
 
+// ── Side tables ──────────────────────────────────────────────────────────────
+
+/// Per-node parser state, indexed by node id: ids are dense, so nothing needs hashing.
+/// An id without an entry reads as the default value.
+#[derive(Debug, Default)]
+struct NodeTable<T>(Vec<T>);
+
+impl<T: Default> NodeTable<T> {
+    fn with_capacity(capacity: usize) -> Self {
+        Self(Vec::with_capacity(capacity))
+    }
+
+    fn get(&self, id: NodeId) -> Option<&T> {
+        self.0.get(id.index())
+    }
+
+    /// Removes and returns the entry of `id`, without growing the table.
+    fn take(&mut self, id: NodeId) -> T {
+        self.0.get_mut(id.index()).map_or_default(std::mem::take)
+    }
+
+    /// Returns the entry of `id`, growing the table up to it.
+    fn entry(&mut self, id: NodeId) -> &mut T {
+        let index = id.index();
+        if index >= self.0.len() {
+            self.0.resize_with(index + 1, T::default);
+        }
+        &mut self.0[index]
+    }
+}
+
 // ── Inner mutable state ───────────────────────────────────────────────────────
 
 struct SinkInner {
     document: DocumentImpl<Building>,
     config: ParseConfig,
     /// Depth of each `NodeId`, used for max-depth enforcement.
-    depth_map: HashMap<NodeId, usize>,
+    depth_map: NodeTable<usize>,
     /// Depth of the root element: a fragment's hidden `html` wrapper is charged as in a document.
     root_depth: usize,
     /// Whitespace held back until more text shows whether it belongs to a longer run; html5ever
@@ -76,7 +107,7 @@ struct SinkInner {
     pending_blank: Option<(TextSlot, StrTendril)>,
     /// Held runs that a table took the place of: foster-parented text lands before the table and
     /// continues them.
-    blank_before_table: HashMap<NodeId, StrTendril>,
+    blank_before_table: NodeTable<Option<StrTendril>>,
     /// Comments seen before the root element, which adopts them.
     leading_comments: Vec<NodeId>,
     /// Set to `true` when max depth was exceeded during parsing.
@@ -84,7 +115,10 @@ struct SinkInner {
     /// First error reported by html5ever; only one is kept so memory stays O(1).
     first_error: Option<Cow<'static, str>>,
     /// Set of nodes that are `MathML` annotation-xml integration points.
-    mathml_annotation_integration_points: std::collections::HashSet<NodeId>,
+    mathml_annotation_integration_points: HashSet<NodeId>,
+    /// Attribute names of the elements that repeated tags add to; scanning them per name would be
+    /// quadratic over a document full of repeated `<body>` tags.
+    merged_names: NodeTable<Option<HashSet<String>>>,
 }
 
 impl SinkInner {
@@ -92,21 +126,27 @@ impl SinkInner {
         Self {
             document: DocumentImpl::<Building>::with_capacity(capacity),
             config,
-            depth_map: HashMap::new(),
+            depth_map: NodeTable::with_capacity(capacity),
             root_depth: 1,
             pending_blank: None,
-            blank_before_table: HashMap::new(),
+            blank_before_table: NodeTable::default(),
             leading_comments: Vec::new(),
             depth_exceeded: false,
             first_error: None,
-            mathml_annotation_integration_points: std::collections::HashSet::new(),
+            mathml_annotation_integration_points: HashSet::new(),
+            merged_names: NodeTable::default(),
         }
     }
 
     /// Records `depth` for `node`, flagging the parse when it is over the limit.
     fn set_depth(&mut self, node: NodeId, depth: usize) {
         self.depth_exceeded |= depth > self.config.max_depth;
-        self.depth_map.insert(node, depth);
+        *self.depth_map.entry(node) = depth;
+    }
+
+    /// Returns the recorded depth of `node`, or 0 before it has one.
+    fn depth(&self, node: NodeId) -> usize {
+        self.depth_map.get(node).copied().unwrap_or_default()
     }
 
     /// Recalculates `depth_map` for `node` and all its descendants,
@@ -115,7 +155,7 @@ impl SinkInner {
         self.set_depth(node, new_depth);
         let mut stack = vec![node];
         while let Some(current) = stack.pop() {
-            let child_depth = self.depth_map.get(&current).copied().unwrap_or(new_depth) + 1;
+            let child_depth = self.depth(current) + 1;
             let mut child = self.document.first_child(current);
             while let Some(child_id) = child {
                 self.set_depth(child_id, child_depth);
@@ -134,7 +174,7 @@ impl SinkInner {
             .take_if(|(pending, _)| *pending == slot)
             .map(|(_, blank)| blank)
             .or_else(|| match slot {
-                TextSlot::Before(sibling) => self.blank_before_table.remove(&sibling),
+                TextSlot::Before(sibling) => self.blank_before_table.take(sibling),
                 TextSlot::LastChildOf(_) => None,
             });
         if !self.config.preserve_whitespace && is_html_whitespace(text) {
@@ -190,10 +230,8 @@ impl SinkInner {
         if self.pending_blank.as_ref().is_some_and(|(pending, _)| *pending == slot) {
             self.pending_blank = None;
         }
-        if let TextSlot::Before(sibling) = slot
-            && !self.blank_before_table.is_empty()
-        {
-            self.blank_before_table.remove(&sibling);
+        if let TextSlot::Before(sibling) = slot {
+            self.blank_before_table.take(sibling);
         }
     }
 
@@ -208,7 +246,7 @@ impl SinkInner {
         if let Some((_, run)) = self.pending_blank.take()
             && is_table
         {
-            self.blank_before_table.insert(child, run);
+            *self.blank_before_table.entry(child) = Some(run);
         }
     }
 
@@ -216,11 +254,7 @@ impl SinkInner {
     fn insert_before(&mut self, sibling: NodeId, node: NodeId) {
         self.end_text_run(TextSlot::Before(sibling));
         self.document.insert_before(sibling, node);
-        let parent_depth = self
-            .document
-            .parent(sibling)
-            .and_then(|p| self.depth_map.get(&p).copied())
-            .unwrap_or(0);
+        let parent_depth = self.document.parent(sibling).map_or(0, |parent| self.depth(parent));
         self.recalc_subtree_depths(node, parent_depth + 1);
     }
 
@@ -234,9 +268,7 @@ impl SinkInner {
         };
         let parent_depth = match parent {
             SinkHandle::Document => 0,
-            SinkHandle::Node(id) | SinkHandle::Template(_, id) => {
-                self.depth_map.get(id).copied().unwrap_or(0)
-            }
+            SinkHandle::Node(id) | SinkHandle::Template(_, id) => self.depth(*id),
             SinkHandle::Phantom => return,
         };
 
@@ -252,14 +284,14 @@ impl SinkInner {
             self.depth_exceeded = true;
             return;
         }
-        self.depth_map.insert(child_id, child_depth);
+        *self.depth_map.entry(child_id) = child_depth;
         // The adoption agency fills an element while it is detached, so its subtree moves with it.
         if self.document.first_child(child_id).is_some() {
             self.recalc_subtree_depths(child_id, child_depth);
         }
         // Template contents are detached, so they inherit the template's depth explicitly.
         if let Some(contents_id) = child.template_contents_id() {
-            self.depth_map.insert(contents_id, child_depth);
+            *self.depth_map.entry(contents_id) = child_depth;
         }
 
         match parent {
@@ -306,6 +338,23 @@ impl SinkInner {
         }
     }
 
+    /// Adds the attributes of a repeated `<html>` or `<body>` tag that the element lacks.
+    fn add_missing_attributes(&mut self, node_id: NodeId, attrs: &[Attribute]) {
+        let Some(node) = self.document.get_mut(node_id) else { return };
+        let NodeKind::Element { attributes, .. } = &mut node.kind else { return };
+        let names = self
+            .merged_names
+            .entry(node_id)
+            .get_or_insert_with(|| attributes.iter().map(|(name, _)| name.to_owned()).collect());
+
+        for attr in attrs {
+            let key = attribute_key(&attr.name);
+            if names.insert(key.clone()) {
+                attributes.push_absent(key, attr.value.to_string());
+            }
+        }
+    }
+
     /// Creates an element node from html5ever attributes and stores its `QualName` for `elem_name`
     /// lookups.
     fn make_element(
@@ -313,21 +362,17 @@ impl SinkInner {
         name: &QualName,
         attrs: &[Attribute],
         flags: &ElementFlags,
-        qual_names: &RefCell<HashMap<NodeId, QualName>>,
+        qual_names: &RefCell<NodeTable<Option<QualName>>>,
     ) -> SinkHandle {
         let tag_name = name.local.to_string();
-        let mut attributes = HashMap::with_capacity(attrs.len());
+        // The tokenizer drops repeated names, so every key is new.
+        let mut attributes = Attributes::with_capacity(attrs.len());
         for attr in attrs {
-            let key = if attr.name.ns.is_empty() {
-                attr.name.local.to_string()
-            } else {
-                format!("{}:{}", attr.name.ns, attr.name.local)
-            };
-            attributes.insert(key, attr.value.to_string());
+            attributes.push_absent(attribute_key(&attr.name), attr.value.to_string());
         }
 
-        let node_id = self.document.create_element(tag_name, attributes);
-        qual_names.borrow_mut().insert(node_id, name.clone());
+        let node_id = self.document.create_element_in(namespace_of(name), tag_name, attributes);
+        *qual_names.borrow_mut().entry(node_id) = Some(name.clone());
 
         if flags.mathml_annotation_xml_integration_point {
             self.mathml_annotation_integration_points.insert(node_id);
@@ -335,12 +380,30 @@ impl SinkInner {
 
         if flags.template {
             let contents_id =
-                self.document.create_element("template-contents".to_string(), HashMap::new());
+                self.document.create_element("template-contents", Attributes::default());
             self.document.set_template_contents(node_id, contents_id);
             SinkHandle::Template(node_id, contents_id)
         } else {
             SinkHandle::Node(node_id)
         }
+    }
+}
+
+/// The name an attribute is stored, matched and serialized under.
+fn attribute_key(name: &QualName) -> String {
+    match &name.prefix {
+        Some(prefix) if !prefix.is_empty() => format!("{prefix}:{}", name.local),
+        _ => name.local.to_string(),
+    }
+}
+
+fn namespace_of(name: &QualName) -> Namespace {
+    if name.ns == html5ever::ns!(svg) {
+        Namespace::Svg
+    } else if name.ns == html5ever::ns!(mathml) {
+        Namespace::MathMl
+    } else {
+        Namespace::Html
     }
 }
 
@@ -357,7 +420,7 @@ pub struct DocBuilderSink {
     ///
     /// Kept separate from `inner` so `elem_name` can borrow it independently.
     /// Not cleared after parsing — this is intentional for a single-use sink.
-    qual_names: RefCell<HashMap<NodeId, QualName>>,
+    qual_names: RefCell<NodeTable<Option<QualName>>>,
 }
 
 impl DocBuilderSink {
@@ -365,7 +428,7 @@ impl DocBuilderSink {
     pub(crate) fn new(config: ParseConfig, capacity: usize) -> Self {
         Self {
             inner: RefCell::new(SinkInner::new(config, capacity)),
-            qual_names: RefCell::new(HashMap::new()),
+            qual_names: RefCell::new(NodeTable::with_capacity(capacity)),
         }
     }
 
@@ -416,7 +479,7 @@ impl TreeSink for DocBuilderSink {
     fn elem_name<'a>(&'a self, target: &'a Self::Handle) -> Self::ElemName<'a> {
         Ref::map(self.qual_names.borrow(), |map| {
             if let Some(id) = target.node_id()
-                && let Some(qn) = map.get(&id)
+                && let Some(Some(qn)) = map.get(id)
             {
                 return qn;
             }
@@ -527,19 +590,7 @@ impl TreeSink for DocBuilderSink {
 
     fn add_attrs_if_missing(&self, target: &Self::Handle, attrs: Vec<Attribute>) {
         let Some(node_id) = target.node_id() else { return };
-        let mut inner = self.inner.borrow_mut();
-        if let Some(node) = inner.document.get_mut(node_id)
-            && let NodeKind::Element { attributes, .. } = &mut node.kind
-        {
-            for attr in attrs {
-                let key = if attr.name.ns.is_empty() {
-                    attr.name.local.to_string()
-                } else {
-                    format!("{}:{}", attr.name.ns, attr.name.local)
-                };
-                attributes.entry(key).or_insert_with(|| attr.value.to_string());
-            }
-        }
+        self.inner.borrow_mut().add_missing_attributes(node_id, &attrs);
     }
 
     fn remove_from_parent(&self, target: &Self::Handle) {
@@ -553,7 +604,7 @@ impl TreeSink for DocBuilderSink {
         let mut inner = self.inner.borrow_mut();
         inner.document.reparent_children(src, dst);
         // Recalculate depths for all moved children.
-        let dst_depth = inner.depth_map.get(&dst).copied().unwrap_or(0);
+        let dst_depth = inner.depth(dst);
         let mut child = inner.document.get(dst).and_then(|n| n.first_child);
         while let Some(child_id) = child {
             inner.recalc_subtree_depths(child_id, dst_depth + 1);

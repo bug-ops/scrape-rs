@@ -20,7 +20,8 @@ pub enum QueryError {
     InvalidSelector {
         /// Error message from selector parser.
         message: String,
-        /// Source location, if available.
+        /// Where parsing stopped, if known. `column` counts UTF-16 units, `offset` counts bytes
+        /// of the selector.
         span: Option<SourceSpan>,
     },
 }
@@ -39,6 +40,8 @@ impl QueryError {
     }
 
     /// Creates a new invalid selector error with position.
+    ///
+    /// Without the selector text there is no byte offset, so both `offset`s of the span are 0.
     #[must_use]
     pub fn invalid_selector_at(message: impl Into<String>, line: usize, column: usize) -> Self {
         Self::InvalidSelector {
@@ -64,7 +67,7 @@ impl QueryError {
         self.span().map(|s| s.start.line)
     }
 
-    /// Returns the column number (1-indexed) if available.
+    /// Returns the column number (1-indexed, in UTF-16 units) if available.
     #[must_use]
     pub fn column(&self) -> Option<usize> {
         self.span().map(|s| s.start.column)

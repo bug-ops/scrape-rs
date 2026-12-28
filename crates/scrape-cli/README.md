@@ -64,6 +64,7 @@ scrape -a href 'a.nav-link' page.html
 # Output: /home
 #         /about
 #         /contact
+# Elements without the attribute are skipped (`null` in JSON, an empty CSV cell)
 
 # First match only
 scrape -1 'p' page.html
@@ -112,7 +113,8 @@ scrape -o json \
 ```
 
 Every match is an object with `text`, `attrs`, and `html` (the outer HTML). This is the same for a single
-selector, named selectors, stdin, and batch mode. With `-a`, `text` holds the attribute value.
+selector, named selectors, stdin, and batch mode. With `-a`, `text` holds the attribute value, or `null`
+for an element without it. Names must be unique, and every format lists them in the order given.
 
 With `--select`, every positional argument is an input file:
 
@@ -128,15 +130,16 @@ scrape --select title='h1' page.html
 ```bash
 # Process multiple files (parallel by default)
 scrape 'h1' pages/*.html
-# Output: page1.html: Welcome
-#         page2.html: About Us
-#         page3.html: Contact
+# Output: pages/page1.html: Welcome
+#         pages/page2.html: About Us
+#         pages/page3.html: Contact
 
 # Control parallelism
 scrape -j 4 'h1' pages/*.html
 ```
 
-With `-o json`, batch mode prints one JSON document per file, one per line.
+With `-o json`, batch mode prints one `{"file": ..., "results": ...}` document per file, one per line.
+With `-o csv`, all files make one table whose first column is `file`.
 
 > [!TIP]
 > Batch processing uses all CPU cores by default. Use `-j N` to limit threads.
@@ -203,6 +206,10 @@ scrape --explain 'div.content > p:nth-child(2)'
 scrape -i
 # scrape-rs interactive mode
 # Commands: :load <file>, :url <url>, :explain <selector>, :history, :help, :quit
+
+# Start with a document loaded
+scrape -i page.html
+scrape -i -u https://example.com
 ```
 
 After loading a document, type a selector to query it, or `:tree` to print its elements as an indented
@@ -232,12 +239,12 @@ A URL fetch logs the host only, never the full URL.
 | `--attribute ATTR` | `-a` | Extract attribute instead of text |
 | `--first` | `-1` | Return only first match |
 | `--pretty` | `-p` | Pretty-print JSON output |
-| `--null` | `-0` | Use NUL delimiter (for xargs) |
+| `--null` | `-0` | NUL delimiter for text and HTML (for xargs) |
 | `--color MODE` | `-c` | Colorize: auto, always, never |
 | `--parallel N` | `-j` | Parallel threads for batch |
 | `--quiet` | `-q` | Suppress error messages |
-| `--with-filename` | `-H` | Always show filename prefix |
-| `--no-filename` | | Never show filename prefix |
+| `--with-filename` | `-H` | Always show the file name |
+| `--no-filename` | | Never show the file name |
 | `--url URL` | `-u` | Fetch HTML from a URL instead of a file |
 | `--timeout SECONDS` | | Request timeout for URL fetch (default: 30, maximum: 86400) |
 | `--interactive` | `-i` | Start interactive REPL mode |
@@ -258,9 +265,9 @@ Performance improvements:
 | Code | Meaning |
 |------|---------|
 | 0 | Success, matches found |
-| 1 | No matches found |
+| 1 | No matches found, or no matched element has the `-a` attribute |
 | 2 | Runtime error: an invalid selector, an input that cannot be read or fetched, or a document nested deeper than 512 elements. Also conflicting options |
-| 4 | Argument validation error |
+| 4 | Argument validation error, such as a repeated `--select` name |
 
 With several files, one that cannot be read or exceeds the nesting limit makes the exit code 2, even if other files
 matched. The matches from those other files are still printed.

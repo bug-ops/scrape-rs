@@ -104,7 +104,7 @@ impl Error {
 pub struct SourcePosition {
     /// Line number (1-indexed).
     pub line: usize,
-    /// Column number (1-indexed, in characters not bytes).
+    /// Column number (1-indexed, in UTF-16 code units, not bytes or characters).
     pub column: usize,
     /// Byte offset from start of input.
     pub offset: usize,

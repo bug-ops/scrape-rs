@@ -35,7 +35,7 @@ flowchart LR
 - [x] `--select` turns positionals into files (`test_select_reads_every_positional_as_a_file`)
 - [x] Missing selector and CSV without `--select` exit 4 (`test_missing_selector`, `test_csv_requires_named_selectors`)
 - [x] Filename display rule (`test_show_filename_*`)
-- [ ] Invalid `--select` value without `=` exit 4 is covered by a test
+- [x] Invalid `--select` value without `=` exit 4 is covered by a test
 **Dependencies**: none
 **Files**: `crates/scrape-cli/src/args.rs`
 **Complexity**: low
@@ -70,8 +70,8 @@ flowchart LR
 - [x] Unit tests per formatter (`output/*.rs`)
 - [x] JSON object vs string rule (`test_either_kind_of_markup_yields_an_object`)
 - [x] HTML outer HTML (`test_html_output_stdin_prints_outer_html`)
-- [x] CSV uneven columns (`test_format_named_uneven_columns`)
-- [ ] Colour output is tested (FR-CLI-024)
+- [x] CSV uneven columns (`test_format_named_pads_short_and_missing_cells`)
+- [x] Colour output is tested (FR-CLI-024)
 **Dependencies**: T-CLI-002
 **Files**: `crates/scrape-cli/src/output/*.rs`
 **Complexity**: medium
@@ -163,8 +163,8 @@ flowchart LR
 **Context**: `TextOutput::format_named` uses `writeln!` and ignores the delimiter (OQ-CLI-001).
 **Spec reference**: [[spec#FR-CLI-023]], [[spec#FR-CLI-025]]
 **Acceptance criteria**:
-- [ ] Decide intended behaviour; apply `delimiter` in `format_named` or reject `-0` with `-s`
-- [ ] Test with `-0 -s a=p`
+- [x] Decide intended behaviour; apply `delimiter` in `format_named` or reject `-0` with `-s` (#380: applied)
+- [x] Test with `-0 -s a=p` (`test_null_delimiter_ends_named_text_records`)
 **Dependencies**: T-CLI-004
 **Files**: `crates/scrape-cli/src/output/text.rs`
 **Complexity**: low
@@ -173,9 +173,9 @@ flowchart LR
 **Context**: stdin prints `[]`, files print nothing for empty single results; JSON/CSV carry no filename (OQ-CLI-002, OQ-CLI-003).
 **Spec reference**: [[spec#FR-CLI-021]], [[spec#FR-CLI-026]]
 **Acceptance criteria**:
-- [ ] Specify one rule for empty single results in both paths
-- [ ] Decide how a JSON consumer correlates documents with files (for example a filename field or documented ordering)
-- [ ] Tests for both
+- [x] Specify one rule for empty single results in both paths (#403)
+- [x] Decide how a JSON consumer correlates documents with files (for example a filename field or documented ordering) (#380: `file` field)
+- [x] Tests for both (`accept_batch342_cli.rs`)
 **Dependencies**: T-CLI-004
 **Files**: `crates/scrape-cli/src/main.rs`, `crates/scrape-cli/src/output/json.rs`
 **Complexity**: medium
@@ -194,7 +194,7 @@ flowchart LR
 **Context**: duplicate names collapse, empty names accepted, `-i`/`--explain` bypass the early shift quirk (OQ-CLI-007, OQ-CLI-011).
 **Spec reference**: [[spec#FR-CLI-002]], [[spec#FR-CLI-003]]
 **Acceptance criteria**:
-- [ ] Duplicate or empty names are rejected (exit 4) or documented
+- [x] Duplicate or empty names are rejected (exit 4) or documented (#379: duplicates rejected; empty names in OQ-CLI-007)
 - [ ] `--explain` with `--select` behaves defined
 **Dependencies**: T-CLI-001
 **Files**: `crates/scrape-cli/src/args.rs`
@@ -224,12 +224,12 @@ flowchart LR
 **Context**: behaviours read from code without tests.
 **Spec reference**: [[spec#FR-CLI-003]], [[spec#FR-CLI-018]], [[spec#FR-CLI-021]], [[spec#FR-CLI-024]], [[spec#FR-CLI-028]]
 **Acceptance criteria**:
-- [ ] `-s foo` exit 4
+- [x] `-s foo` exit 4
 - [ ] Batch order equals input order with `-j 4` over many files
 - [ ] `-c always` prefix escape codes
-- [ ] HTML `--` comment rewrite for a filename
+- [x] HTML `--` comment rewrite for a filename (`output/html.rs` `test_format_single_with_filename`)
 - [ ] `-o json` and `-o csv` on stdin with no match
-- [ ] Missing attribute with `-a` yields an empty value
+- [x] Missing attribute with `-a` yields no value (#407)
 **Dependencies**: T-CLI-004
 **Files**: `crates/scrape-cli/tests/cli_test.rs`
 **Complexity**: low

@@ -40,11 +40,11 @@ graph TD
 | Delegate matching to `selectors` | `ScrapeSelector: SelectorImpl`, `ElementWrapper: Element` adapter over the arena DOM | Reuse a spec-compliant engine instead of writing a matcher | `query/selector.rs` |
 | Case-preserving newtypes | `CssString` keeps ids/classes/attr values; `CssLocalName` lowercases names | #321: `div.NavBar` must match case-sensitively | `selector.rs`, `find.rs::test_full_matcher_preserves_id_and_class_case` |
 | Minimal extension grammar | Only `:link`/`:any-link`; `PseudoElement(!)` uninhabited; `:is/:where/:has` off by trait defaults | Static evaluation without browser state | `selector.rs` |
-| Index fast path | `IndexedSelector::of` recognises exactly `#plain` or `.plain`; everything else parses | O(1) lookups; correctness guarded by `is_plain_identifier` (#274) | `find.rs`, `dom/index.rs` |
+| Index fast path | `Lookup::of` recognises exactly `#plain` or `.plain`, for selector strings and once in `CompiledSelector::compile`; everything else is matched element by element | O(1) lookups; correctness guarded by `is_plain_identifier` (#274, #376) | `find.rs`, `dom/index.rs` |
 | Fast path guarded by parity tests | `assert_fast_matches_full` compares with `*#x` / `*.x` | Prevent divergence on duplicates, templates, foster parenting | `tests/acceptance_274.rs` |
 | Shared `SelectorCaches` per search | one cache per `find*` call | avoid per-element allocation | `find.rs`, `selector.rs` |
-| Scoped search = descendants of scope, full-tree matching | `doc.descendants(scope)` + `matches_selector` | browser `querySelectorAll` semantics | `find.rs` |
-| Errors sanitized | closure in `parse_selector` replaces parser error with position text | avoid leaking internals | `selector.rs` |
+| Scoped search = descendants of scope, full-tree matching, `:scope` = scope | one matching iterator for all searches | browser `querySelectorAll` semantics | `find.rs` |
+| Errors sanitized | `parse_selector` maps parser error kinds to own wording and records the position | avoid leaking internals | `selector.rs` |
 | Structure via parsed components, not string scans | `Structure::of` iterates `iter_raw_match_order` | #274 F1: attribute values containing spaces/`*` must not look like combinators | `explain.rs`, `tests/acceptance_274.rs` |
 | `Filter` separate from CSS | plain struct matching, optional SIMD `contains_class` | BeautifulSoup-style API | `filter.rs` |
 | `:empty` custom | whitespace-only text counts as empty, comments ignored | HTML-oriented scraping semantics | `selector.rs::is_empty` |
@@ -56,7 +56,7 @@ crates/scrape-core/src/query/
   mod.rs          module docs, re-exports
   selector.rs     ScrapeSelector, CssString/CssLocalName, ElementWrapper, parse_selector, matches_selector*
   compiled.rs     CompiledSelector, compile_selector
-  find.rs         find*/find_all*/find_within*/find_*_compiled, IndexedSelector, is_plain_identifier
+  find.rs         find*/find_all*/find_within*/find_*_compiled, Lookup, is_plain_identifier
   extraction.rs   select_text(_within), select_attr(_within)
   filter.rs       Filter, find_by_filter, find_first_by_filter
   explain.rs      SelectorExplanation, OptimizationHint, explain, explain_with_document
@@ -128,9 +128,9 @@ The `*_with_selector` functions in `find.rs` are `pub` inside a private module a
 | Risk | Impact | Mitigation |
 |------|--------|-----------|
 | Fast-path grammar drift vs full matcher | wrong results | parity tests; keep `is_plain_identifier` strict |
-| Specificity mismatch with CSS | misleading `explain` | see gap task T-QRY-031 |
+| `selectors` re-counts nth indices in a debug assertion | debug builds quadratic on wide lists | `debug-assertions = false` for `selectors` in the dev profile |
 | `selectors` upgrade changes defaults (`parse_is_and_where`) | grammar silently widens | pin and test rejection (T-QRY-030) |
-| Scoped-search semantics differ from user expectation | surprising results | document (T-QRY-033) |
+| Scoped-search semantics differ from user expectation | surprising results | documented on `find_within` and in the book (FR-QRY-019) |
 | Wall-clock tests flaky | CI noise | relax thresholds (T-QRY-034) |
 
 ## 10. Contracts

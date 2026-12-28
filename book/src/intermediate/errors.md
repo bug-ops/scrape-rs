@@ -19,6 +19,8 @@ Only four things fail:
 
 Everything else, including an empty document, a missing element, and a missing attribute, returns a normal "nothing" value.
 
+Python and JavaScript also reject arguments of the wrong type, which Rust rules out at compile time. WebAssembly throws a `TypeError`, or a `RangeError` for a `maxDepth` out of range, and stays usable afterwards.
+
 ## How each language reports them
 
 | Failure | Rust | Python | Node.js | WebAssembly |
@@ -63,7 +65,7 @@ match soup.find("div[") {
 try:
     soup.find("div[")
 except ValueError as error:
-    print(error)  # Invalid CSS selector: invalid selector at line 0, column 5
+    print(error)  # invalid selector at line 1, column 5: unexpected end of input
 ```
 
 **Node.js**
@@ -72,11 +74,11 @@ except ValueError as error:
 try {
   soup.find('div[');
 } catch (error) {
-  console.log(error.code, error.message); // InvalidArg Invalid CSS selector: ...
+  console.log(error.code, error.message); // InvalidArg invalid selector at line 1, column 5: unexpected end of input
 }
 ```
 
-Treat the message text as a hint for people, not as data. The wording differs between languages (Rust and WebAssembly say `invalid selector: ...`, Python and Node.js prefix `Invalid CSS selector: ...`), and the "line 0, column N" position inside it is only approximate: `line()`, `column()`, and `span()` on `QueryError` return `None` for errors from the parser.
+All languages report the same text. Treat it as a hint for people, not as data. In Rust, `line()`, `column()` (counted in UTF-16 units), and `span()` on `QueryError` give the position.
 
 When the selector comes from a user or a config file, validate it once at the boundary by compiling it. See [Compiled Selectors](compiled-selectors.md):
 

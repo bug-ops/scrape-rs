@@ -91,7 +91,7 @@ WHEN `find`, `findAll`, `select` are called on `Soup` THE SYSTEM SHALL return `T
 **Verified by**: `tests/soup.test.js` ("find"), `tests/selectors.test.js`
 
 ### FR-NODE-009: Selector error mapping
-WHEN a selector is invalid THE SYSTEM SHALL throw `Error` with status `InvalidArg` and message `Invalid CSS selector: <message>` (span dropped).
+WHEN a selector is invalid THE SYSTEM SHALL throw `Error` with status `InvalidArg` and the core error text as message (`invalid selector at line L, column C: <reason>`).
 **Priority**: must
 **Source**: `src/error.rs` (`impl IntoNapiError for QueryError`)
 **Verified by**: `tests/soup.test.js` ("errors": `/selector/i`), `tests/selectors.test.js` ("error handling": invalid syntax, empty selector), `tests/fragment_and_extraction.test.js` ("should throw on invalid selector" for compile, selectText, selectAttr)
@@ -192,7 +192,7 @@ WHEN `pnpm test` runs THE SYSTEM SHALL discover `tests/**/*.test.js`, fail if no
 `parseBatch` SHALL use rayon inside the native call; a 1000-document batch SHALL complete under 10 s (test threshold). Source `src/batch.rs`; verified `tests/batch.test.js`.
 
 ### NFR-POR-NODE-001: Platform and runtime matrix
-Targets: macOS x64/arm64, Linux x64 glibc/musl, Linux arm64 glibc, Windows x64. `engines.node >= 20`; CI runs Node 22, 24, 25 on Ubuntu and 24 on macOS/Windows. Node 20 is declared but not in CI.
+Targets: macOS x64/arm64, Linux x64 glibc/musl, Linux arm64 glibc, Windows x64. `engines.node >= 22`; CI runs Node 22, 24, 26 on Ubuntu and 24 on macOS/Windows.
 
 ### NFR-COM-NODE-001: napi level
 Built with `napi9`; the loader enforces binding version equality only when `NAPI_RS_ENFORCE_VERSION_CHECK` is set.
@@ -226,9 +226,10 @@ npm publish SHALL use `--provenance`; the release job verifies the tarballs befo
 | Invalid selector | `Error` status `InvalidArg` | `error.rs` |
 | Missing attribute | `null` (`get`, `attr`, `selectAttr`) | `tag.rs` |
 | Missing file | `Error` `GenericFailure` `I/O error: ...` | `error.rs` |
-| `maxDepth` negative or > u32 | napi argument conversion error (untested) | `config.rs` |
-| Non-string document in batch | napi conversion error (untested) | `batch.rs` |
-| `===` between two getter results for same element | false (new wrapper) | `tag.rs` |
+| `maxDepth` not an integer in `0..=u32::MAX` | `Error` `InvalidArg` (`tests/arguments.test.js`) | `config.rs` |
+| Non-string document in batch | napi conversion error (`tests/arguments.test.js`) | `batch.rs` |
+| `===` between two getter results for same element | false (new wrapper); `equals(other)` is true | `tag.rs` |
+| `matches(sel)` / `matchesCompiled(c)` | tests the element against the whole document, `:scope` is the element | `tag.rs` |
 | Platform without prebuilt package | loader throws with attempted package list | `index.js` |
 | Child count above `u32::MAX` | saturates | `tag.rs`, `soup.rs` |
 
@@ -249,9 +250,6 @@ npm publish SHALL use `--provenance`; the release job verifies the tarballs befo
 
 > [!question] README references a type that does not exist
 > `crates/scrape-node/README.md` (TypeScript section) imports `type SoupOptions`; the generated declarations export `SoupConfig`, not `SoupOptions`.
-
-> [!question] Node 20 untested
-> `engines.node >= 20` and docs say "Node.js 20 or later", but the CI matrix is 22/24/25.
 
 > [!question] Misnamed tests
 > `tests/fragment_and_extraction.test.js` "should be case sensitive for tag names" asserts that `childrenByName("span")` matches both `SPAN` and `span` (HTML is lowercased by the parser); "should skip elements without attribute" asserts a `null` entry is kept. Neither tests the ASCII-case-insensitive argument (only `acceptance.test.js` does).

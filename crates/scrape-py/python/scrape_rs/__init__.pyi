@@ -1,6 +1,9 @@
 """Type stubs for scrape_rs."""
 
 from collections.abc import Iterator
+from typing import TypeVar, overload
+
+_T = TypeVar("_T")
 
 __version__: str
 
@@ -91,8 +94,14 @@ class Tag:
         """Get all descendant elements."""
         ...
 
+    @overload
     def get(self, name: str) -> str | None:
-        """Get attribute value by name."""
+        """Get attribute value by name, or None if not present."""
+        ...
+
+    @overload
+    def get(self, name: str, default: _T) -> str | _T:
+        """Get attribute value by name, or `default` unchanged if not present."""
         ...
 
     def has_attr(self, name: str) -> bool:
@@ -144,6 +153,18 @@ class Tag:
         """Find the nearest ancestor matching a CSS selector."""
         ...
 
+    def matches(self, selector: str) -> bool:
+        """Check whether this element matches a CSS selector.
+
+        Raises:
+            ValueError: If selector syntax is invalid.
+        """
+        ...
+
+    def matches_compiled(self, selector: CompiledSelector) -> bool:
+        """Check whether this element matches a compiled selector."""
+        ...
+
     def find_compiled(self, selector: CompiledSelector) -> Tag | None:
         """Find the first descendant matching a compiled selector."""
         ...
@@ -182,6 +203,10 @@ class Tag:
 
     def __contains__(self, name: str) -> bool:
         """Check if attribute exists."""
+        ...
+
+    def __bool__(self) -> bool:
+        """Return True: a tag is true also when it has no child elements."""
         ...
 
     def __len__(self) -> int:
@@ -333,6 +358,7 @@ class Soup:
 def parse_batch(
     documents: list[str],
     n_threads: int | None = None,
+    config: SoupConfig | None = None,
 ) -> list[Soup]:
     """Parse multiple HTML documents in parallel.
 
@@ -341,6 +367,7 @@ def parse_batch(
     Args:
         documents: List of HTML strings to parse.
         n_threads: Optional number of threads (defaults to CPU count).
+        config: Optional parsing configuration, applied to every document.
 
     Returns:
         List of Soup instances in the same order as input.

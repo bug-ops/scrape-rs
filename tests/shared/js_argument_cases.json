@@ -1,0 +1,199 @@
+{
+  "description": "Argument checks shared by the Node.js and WASM bindings (#430). `error` is null for an accepted call, otherwise the JavaScript error class WASM throws; Node.js only has to throw. Strings starting with `$` stand for values JSON lacks, and `$missing` ends the argument list.",
+  "html": "<div id=\"d\" class=\"k\"><p>a</p><p>b</p></div>",
+  "nodeOnly": ["Soup.fromFile"],
+  "sets": {
+    "notString": ["$missing", "$undefined", null, 5, -1, true, {}, ["a"]],
+    "notContext": [5, true, {}, ["a"]],
+    "optionalContext": ["$missing", "$undefined", null, "div"],
+    "notDocuments": [
+      "$missing",
+      "$undefined",
+      null,
+      5,
+      "<p>",
+      { "length": 1, "0": "x" },
+      [5],
+      ["a", null],
+      ["a", "$undefined"]
+    ],
+    "notCompiled": ["$missing", "$undefined", null, 5, "p", {}, "$tag"],
+    "notTag": ["$missing", "$undefined", null, 5, "p", {}, "$soup", "$compiled"]
+  },
+  "cases": [
+    {
+      "calls": [
+        "new Soup",
+        "Soup.parseFragment",
+        "Soup.fromFile",
+        "CompiledSelector.compile",
+        "soup.find",
+        "soup.findAll",
+        "soup.select",
+        "soup.selectText",
+        "tag.get",
+        "tag.attr",
+        "tag.hasAttr",
+        "tag.hasClass",
+        "tag.closest",
+        "tag.find",
+        "tag.findAll",
+        "tag.select",
+        "tag.childrenByName",
+        "tag.childrenByClass",
+        "tag.selectText",
+        "tag.matches"
+      ],
+      "args": [{ "each": "notString" }],
+      "error": "TypeError"
+    },
+    {
+      "calls": ["soup.selectAttr", "tag.selectAttr"],
+      "args": [{ "each": "notString" }, "id"],
+      "error": "TypeError"
+    },
+    {
+      "calls": ["soup.selectAttr", "tag.selectAttr"],
+      "args": ["p", { "each": "notString" }],
+      "error": "TypeError"
+    },
+    {
+      "calls": [
+        "CompiledSelector.compile",
+        "soup.find",
+        "soup.findAll",
+        "soup.select",
+        "soup.selectText",
+        "tag.closest",
+        "tag.find",
+        "tag.findAll",
+        "tag.select",
+        "tag.selectText",
+        "tag.matches"
+      ],
+      "args": ["div["],
+      "error": "Error"
+    },
+    {
+      "calls": ["soup.selectAttr", "tag.selectAttr"],
+      "args": ["div[", "id"],
+      "error": "Error"
+    },
+    {
+      "calls": [
+        "CompiledSelector.compile",
+        "soup.find",
+        "soup.findAll",
+        "soup.select",
+        "soup.selectText",
+        "tag.closest",
+        "tag.find",
+        "tag.findAll",
+        "tag.select",
+        "tag.selectText",
+        "tag.matches"
+      ],
+      "args": ["p"],
+      "error": null
+    },
+    {
+      "calls": [
+        "new Soup",
+        "Soup.parseFragment",
+        "tag.get",
+        "tag.attr",
+        "tag.hasAttr",
+        "tag.hasClass",
+        "tag.childrenByName",
+        "tag.childrenByClass"
+      ],
+      "args": ["k"],
+      "error": null
+    },
+    { "calls": ["Soup.fromFile"], "args": ["$file"], "error": null },
+    {
+      "calls": ["soup.selectAttr", "tag.selectAttr"],
+      "args": ["p", "id"],
+      "error": null
+    },
+    {
+      "calls": ["Soup.parseFragment"],
+      "args": ["<p>", { "each": "notContext" }],
+      "error": "TypeError"
+    },
+    {
+      "calls": ["Soup.parseFragment"],
+      "args": ["<p>", { "each": "optionalContext" }],
+      "error": null
+    },
+    {
+      "calls": ["parseBatch"],
+      "args": [{ "each": "notDocuments" }],
+      "error": "TypeError"
+    },
+    { "calls": ["parseBatch"], "args": [[]], "error": null },
+    { "calls": ["parseBatch"], "args": [["<p>a</p>", "<p>b</p>"]], "error": null },
+    {
+      "calls": [
+        "soup.findCompiled",
+        "soup.selectCompiled",
+        "tag.findCompiled",
+        "tag.selectCompiled",
+        "tag.matchesCompiled"
+      ],
+      "args": [{ "each": "notCompiled" }],
+      "error": "Error"
+    },
+    {
+      "calls": [
+        "soup.findCompiled",
+        "soup.selectCompiled",
+        "tag.findCompiled",
+        "tag.selectCompiled",
+        "tag.matchesCompiled"
+      ],
+      "args": ["$compiled"],
+      "error": null
+    },
+    { "calls": ["tag.equals"], "args": [{ "each": "notTag" }], "error": "Error" },
+    { "calls": ["tag.equals"], "args": ["$tag"], "error": null }
+  ],
+  "configCalls": {
+    "new Soup": ["<p>"],
+    "Soup.parseFragment": ["<p>", "div"],
+    "Soup.fromFile": ["$file"],
+    "parseBatch": [["<p>"]]
+  },
+  "configs": [
+    { "value": "$missing", "error": null },
+    { "value": "$undefined", "error": null },
+    { "value": null, "error": null },
+    { "value": {}, "error": null },
+    { "value": { "unknown": 1 }, "error": null },
+    { "value": 5, "error": "TypeError" },
+    { "value": "x", "error": "TypeError" },
+    { "value": true, "error": "TypeError" },
+    { "value": "$function", "error": "TypeError" },
+    { "value": { "maxDepth": "$undefined" }, "error": null },
+    { "value": { "maxDepth": 512 }, "error": null },
+    { "value": { "maxDepth": 4294967295 }, "error": null },
+    { "value": { "maxDepth": 0 }, "error": "Error" },
+    { "value": { "maxDepth": -1 }, "error": "RangeError" },
+    { "value": { "maxDepth": 1.5 }, "error": "RangeError" },
+    { "value": { "maxDepth": "$NaN" }, "error": "RangeError" },
+    { "value": { "maxDepth": "$Infinity" }, "error": "RangeError" },
+    { "value": { "maxDepth": 4294967296 }, "error": "RangeError" },
+    { "value": { "maxDepth": null }, "error": "TypeError" },
+    { "value": { "maxDepth": "100" }, "error": "TypeError" },
+    { "value": { "maxDepth": true }, "error": "TypeError" },
+    { "value": { "strictMode": false }, "error": null },
+    { "value": { "strictMode": null }, "error": "TypeError" },
+    { "value": { "strictMode": 1 }, "error": "TypeError" },
+    { "value": { "preserveWhitespace": true }, "error": null },
+    { "value": { "preserveWhitespace": null }, "error": "TypeError" },
+    { "value": { "preserveWhitespace": "true" }, "error": "TypeError" },
+    { "value": { "includeComments": true }, "error": null },
+    { "value": { "includeComments": null }, "error": "TypeError" },
+    { "value": { "includeComments": 1 }, "error": "TypeError" }
+  ]
+}

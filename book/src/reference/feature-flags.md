@@ -8,7 +8,7 @@ All features are off by default: `default = []`.
 
 | Feature | Enables | Pulls in |
 |---------|---------|----------|
-| `parallel` | `scrape_core::parallel::{parse_batch, parse_batch_owned, parse_batch_with_config}` | `rayon`, `tracing` |
+| `parallel` | `scrape_core::parallel::parse_batch_with_config` | `rayon`, `tracing` |
 | `streaming` | `StreamingSoup`, `StreamingConfig`, `StreamingElement`, `ContentType` | `lol_html` |
 | `simd` | `scrape_core::simd` byte-scanning helpers (no effect on parsing or queries) | none (`memchr` is always present) |
 | `full` | `streaming` + `simd` + `parallel` | all of the above |
@@ -25,7 +25,7 @@ scrape-core = { version = "0.3", features = ["parallel", "streaming"] }
 scrape-core = { version = "0.3", features = ["full"] }
 ```
 
-Without a feature, the matching items do not exist: `use scrape_core::parallel::parse_batch;` fails to compile unless `parallel` is on.
+Without a feature, the matching items do not exist: `use scrape_core::parallel::parse_batch_with_config;` fails to compile unless `parallel` is on.
 
 ### Removed features
 

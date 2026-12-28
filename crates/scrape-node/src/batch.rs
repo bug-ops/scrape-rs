@@ -32,8 +32,11 @@ use crate::{config::SoupConfig, soup::Soup};
 ///
 /// Returns an error naming the first document that fails to parse.
 #[napi(js_name = "parseBatch")]
-pub fn parse_batch(documents: Vec<String>, config: Option<SoupConfig>) -> Result<Vec<Soup>> {
-    let core_config = config.map_or_default(|c| c.to_core());
+pub fn parse_batch(
+    documents: Vec<String>,
+    #[napi(ts_arg_type = "SoupConfig | undefined | null")] config: Option<Unknown<'_>>,
+) -> Result<Vec<Soup>> {
+    let core_config = SoupConfig::core_from_arg(config)?;
     let documents: Vec<&str> = documents.iter().map(String::as_str).collect();
 
     scrape_core::parallel::parse_batch_with_config(&documents, &core_config)

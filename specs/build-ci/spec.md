@@ -94,7 +94,7 @@ WHEN `rust` or `ci` changed THE CI SHALL run clippy with `--all-features` and th
 **Verified by**: none found
 
 ### FR-CI-006: Dependency audit
-WHEN `rust` or `ci` changed THE CI SHALL run `cargo deny check` with only `cargo-deny` installed.
+WHEN `rust` or `ci` changed THE CI SHALL run `cargo deny check` for the workspace and for `fuzz/` with only `cargo-deny` installed.
 **Priority**: must
 **Source**: `ci.yml` job `security`; task `deny`; `deny.toml`
 **Verified by**: none found
@@ -130,15 +130,15 @@ WHEN the matrix leg is `3.15t` THE CI SHALL install the interpreter with `action
 **Verified by**: none found
 
 ### FR-CI-012: Node.js matrix and generated-file drift check
-WHEN `fmt` and `clippy` succeeded and `node`, `core` or `ci` changed THE CI SHALL run `biome check`, build the native addon and run tests on ubuntu Node 22, 24, 25 and on macos and windows Node 24, and on ubuntu SHALL fail if `git diff --exit-code crates/scrape-node/index.js crates/scrape-node/index.d.ts` is non-empty after the build.
+WHEN `fmt` and `clippy` succeeded and `node`, `core` or `ci` changed THE CI SHALL run `biome check`, build the native addon and run tests on ubuntu Node 22, 24, 26 and on macos and windows Node 24, and on ubuntu SHALL fail if `git diff --exit-code crates/scrape-node/index.js crates/scrape-node/index.d.ts` is non-empty after the build.
 **Priority**: must
-**Source**: `ci.yml` job `build-node`; tasks `node:lint`, `node:build`, `node:test`; `.config/mise/config.node22.toml`, `config.node25.toml`
+**Source**: `ci.yml` job `build-node`; tasks `node:lint`, `node:build`, `node:test`; `.config/mise/config.node22.toml`, `config.node26.toml`
 **Verified by**: none found
 
 ### FR-CI-013: WASM matrix
-WHEN `fmt` and `clippy` succeeded and `wasm`, `core` or `ci` changed THE CI SHALL build with `wasm-pack build crates/scrape-wasm --target web --release` and run `wasm-pack test --headless` in Chrome and Firefox on ubuntu; Chrome additionally SHALL run biome lint and `wasm:check-dts` (`crates/scrape-wasm/scripts/check-dts.mjs`).
+WHEN `fmt` and `clippy` succeeded and `wasm`, `core` or `ci` changed THE CI SHALL build with `wasm-pack build crates/scrape-wasm --target web --release` and run `wasm-pack test --headless` in Chrome and Firefox on ubuntu; Chrome additionally SHALL run biome lint, `wasm:check-dts` (`crates/scrape-wasm/scripts/check-dts.mjs`) and `wasm:test-args` (`node --test` over `crates/scrape-wasm/tests/*.test.mjs`, through the JavaScript glue).
 **Priority**: must
-**Source**: `ci.yml` job `build-wasm`; tasks `wasm:lint`, `wasm:build`, `wasm:check-dts`, `wasm:test` (`BROWSER` env, default firefox)
+**Source**: `ci.yml` job `build-wasm`; tasks `wasm:lint`, `wasm:build`, `wasm:check-dts`, `wasm:test` (`BROWSER` env, default firefox), `wasm:test-args`
 **Verified by**: none found
 
 ### FR-CI-014: Coverage upload
@@ -154,7 +154,7 @@ WHEN a `pull_request` event occurs THE CI SHALL run `cargo semver-checks -p scra
 **Verified by**: none found
 
 ### FR-CI-016: Aggregate gate
-WHEN CI finishes (`if: always()`) THE CI SHALL fail `CI Gate` if any of `fmt, clippy, clippy-all-features, security, msrv, test, test-all-features, build-python, build-node, build-wasm, coverage` is `failure` or `cancelled`, and SHALL treat `skipped` as passing.
+WHEN CI finishes (`if: always()`) THE CI SHALL fail `CI Gate` if any of `fmt, clippy, clippy-all-features, security, workflows, msrv, test, test-all-features, build-python, build-node, build-wasm, coverage, fuzz` is `failure` or `cancelled`, and SHALL treat `skipped` as passing.
 **Priority**: must
 **Source**: `ci.yml` job `ci-gate`
 **Verified by**: none found
@@ -178,25 +178,25 @@ WHEN a job needs a non-Rust tool THE CI SHALL install it through the composite a
 **Verified by**: none found
 
 ### FR-CI-020: Task catalog is the CI contract
-WHEN CI runs a check THE CI SHALL do so by invoking a mise task whose description starts with `CI job:`; `mise run ci` SHALL run fmt:check, lint:clippy, lint:clippy-all, deny, msrv, test:rust, test:rust-all, bench:build, build:cli, py:lint, py:test, node:lint, node:test, wasm:lint, wasm:build, wasm:check-dts, wasm:test, docs:api, test:doc, docs, coverage in that order (sequential because cargo and pnpm installs race).
+WHEN CI runs a check THE CI SHALL do so by invoking a mise task whose description starts with `CI job:`; `mise run ci` SHALL run fmt:check, lint:clippy, lint:clippy-all, deny, zizmor, msrv, test:rust, test:rust-all, bench:build, build:cli, py:lint, py:test, node:lint, node:test, wasm:lint, wasm:build, wasm:check-dts, wasm:test, wasm:test-args, fuzz, docs:api, test:doc, docs, docs:links, docs:samples, coverage in that order (sequential because cargo and pnpm installs race).
 **Priority**: must
 **Source**: `.config/mise/config.toml` task `ci`
 **Verified by**: none found
 
 ### FR-CI-021: Per-environment tool overrides
-WHEN `MISE_ENV` is `py311|py313|py314|py315|py315t|node22|node25` THE tooling SHALL override only the interpreter (`python`/`UV_PYTHON`) or `node` pin, with one lock file per environment except `py315t` (no pinned tools).
+WHEN `MISE_ENV` is `py311|py313|py314|py315|py315t|node22|node26` THE tooling SHALL override only the interpreter (`python`/`UV_PYTHON`) or `node` pin, with one lock file per environment except `py315t` (no pinned tools).
 **Priority**: should
 **Source**: `.config/mise/config.*.toml`, `.config/mise/mise.*.lock`
 **Verified by**: none found
 
 ### FR-CI-022: Dependabot schedule
-WHEN Monday arrives THE Dependabot config SHALL open update PRs weekly for cargo (`/`, group `rust-minor`, limit 5), pip (`/crates/scrape-py`), npm (`/crates/scrape-node`, `/crates/scrape-wasm`) and github-actions (`/` and `/.github/actions/*`), each with commit prefix `deps(<eco>)` and labels.
+WHEN Monday arrives THE Dependabot config SHALL open update PRs weekly for cargo (`/` and `/fuzz`, group `rust-minor`, limit 5), uv (`/crates/scrape-py`), npm (`/crates/scrape-node`, `/crates/scrape-wasm`) and github-actions (`/` and `/.github/actions/*`), each with commit prefix `deps(<eco>)`, labels and a seven-day cooldown.
 **Priority**: should
 **Source**: `.github/dependabot.yml`
 **Verified by**: none found
 
 ### FR-CI-023: Dependabot auto-merge
-WHEN a PR author is `dependabot[bot]` THE workflow SHALL, for semver-patch/minor, wait for all other checks (ignoring `Semver (release signal)`) and enable squash auto-merge, and for semver-major SHALL only add label `major-update`.
+WHEN a PR author is `dependabot[bot]` THE workflow SHALL, for semver-patch/minor updates of every ecosystem except `github_actions`, wait for all other checks (ignoring `Semver (release signal)`) and enable squash auto-merge, and for semver-major SHALL only add label `major-update`.
 **Priority**: should
 **Source**: `.github/workflows/dependabot-automerge.yml`
 **Verified by**: none found
@@ -208,7 +208,7 @@ WHEN a PR is opened, synchronized or reopened THE labeler SHALL add `rust`, `pyt
 **Verified by**: none found
 
 ### FR-CI-025: Dependency policy
-WHEN `cargo deny check` runs THE policy SHALL evaluate all features against seven targets (linux gnu/musl x86_64, linux aarch64, macOS x86_64/aarch64, windows msvc, wasm32), allow only MIT, Apache-2.0 (and LLVM-exception), BSD-3-Clause, ISC, Zlib, MPL-2.0, Unicode-3.0, CDLA-Permissive-2.0, deny crates `failure` and `ring` (reason: no post-quantum support), deny unknown registries, warn on unknown git sources and multiple versions, and document each `skip` entry with a reason.
+WHEN `cargo deny check` runs THE policy SHALL evaluate all features against seven targets (linux gnu/musl x86_64, linux aarch64, macOS x86_64/aarch64, windows msvc, wasm32), allow only MIT, Apache-2.0 (and LLVM-exception), BSD-3-Clause, ISC, Zlib, MPL-2.0, Unicode-3.0, CDLA-Permissive-2.0 (plus NCSA for `libfuzzer-sys`), deny crates `failure` and `ring` (reason: no post-quantum support), deny unknown registries, warn on unknown git sources and multiple versions, and document each `skip` entry with a reason.
 **Priority**: must
 **Source**: `deny.toml`
 **Verified by**: none found
@@ -232,10 +232,22 @@ WHEN Codecov processes a report THE configuration SHALL require CI to pass, use 
 **Verified by**: none found
 
 ### FR-CI-029: Fuzz targets
-WHEN a maintainer runs `cargo fuzz` THE repository SHALL provide `parse_fuzzer` (parses arbitrary UTF-8 with default, strict, `max_depth(32)` and whitespace/comment configs and exercises find/select/navigation) and `selector_fuzzer` (arbitrary selector strings against a stable document, document-level and scoped).
+THE repository SHALL provide `fuzz/`, a workspace of its own that builds `scrape-core` with `full`, with targets for parsing, fragment parsing, streaming, parse-serialize-parse, selector strings and compiled selectors, seeds in `fuzz/seeds/<target>/` and a committed `Cargo.lock`. `mise run fuzz` SHALL run every target for `FUZZ_SECONDS` (default 30) with `-timeout` and `-rss_limit_mb`; CI SHALL run it on Rust changes, and the `Scheduled` workflow SHALL run it weekly for 600 seconds per target. With `CI` set the fuzzer output SHALL be withheld, only the failing target named, and no input uploaded.
 **Priority**: could
-**Source**: `fuzz/Cargo.toml`, `fuzz/fuzz_targets/parse.rs`, `fuzz/fuzz_targets/selector.rs`
-**Verified by**: none found; no CI job or mise task runs them
+**Source**: `fuzz/`, `scripts/fuzz.sh`, `.github/workflows/ci.yml` job `fuzz`, `.github/workflows/scheduled.yml`
+**Verified by**: the CI job itself
+
+### FR-CI-034: Workflow audit
+THE CI SHALL run `zizmor --offline .github/` on every run; an exception SHALL be written with its reason in `.github/zizmor.yml` or next to the line.
+**Priority**: should
+**Source**: `ci.yml` job `workflows`; task `zizmor`
+**Verified by**: the job itself
+
+### FR-CI-035: Tool pin report
+WHEN the `Scheduled` workflow runs THE CI SHALL install the locked tools and report `mise outdated --bump` in the job summary with a warning, without failing.
+**Priority**: could
+**Source**: `scheduled.yml` job `tool-pins`
+**Verified by**: none found
 
 ### FR-CI-030: Benchmarks
 WHEN `cargo bench -p scrape-core` runs THE workspace SHALL provide criterion benches (`parse`, `simd`, `selector_optimization`, `fragment_and_extraction`, `performance`, `streaming`, `batch_processing`, `streaming_memory`, `traits_and_iterators` files in `crates/scrape-core/benches/`, plus `comparison` and `navigation` at `benches/`), all `harness = false`, and CI SHALL only verify they compile.
@@ -299,8 +311,8 @@ CI and contributors use the same mise tasks; descriptions name the CI job they b
 |----------|----------|------|
 | Job output flags | `changes` job outputs | `core, rust, python, node, wasm, ci` |
 | Matrix legs | `ci.yml` `strategy.matrix.include` | `{os, python-version, mise-env}`, `{os, node-version, mise-env}`, `{browser, os, tools}` |
-| Tool pins | `.config/mise/config*.toml` | node 24, pnpm 10.34.10, python 3.12, uv 0.13, wasm-pack 0.15.1, mdBook 0.5, cargo-nextest 0.9, cargo-deny 0.22, cargo-llvm-cov 0.9, git-cliff 2, cargo-semver-checks 0.52 |
-| Lock files | `.config/mise/mise*.lock` | `mise.lock`, `mise.{py311,py313,py314,py315,node22,node25}.lock` |
+| Tool pins | `.config/mise/config*.toml` | node 24, pnpm 12.31.0, python 3.12, uv 0.14, wasm-pack 0.15.2, mdBook 0.5, cargo-nextest 0.9, cargo-deny 0.22, cargo-llvm-cov 0.9, git-cliff 2, cargo-semver-checks 0.52, zizmor 1.33, zig 0.16.0, cargo-zigbuild 0.25, cargo-fuzz 0.13 |
+| Lock files | `.config/mise/mise*.lock` | `mise.lock`, `mise.{py311,py313,py314,py315,node22,node26}.lock` |
 | Coverage | `lcov.info` | uploaded, not committed |
 | MSRV | `Cargo.toml` `rust-version` | 1.100 |
 
@@ -337,9 +349,6 @@ CI and contributors use the same mise tasks; descriptions name the CI job they b
 > [!question] Documentation inventory (`docs/src`, mdBook, `docs/book.toml`)
 > Seven pages exist: `README.md` (introduction), `getting-started/{installation,quick-start,concepts}.md`, `user-guide/{parsing,querying}.md`, `migration/overview.md`; `SUMMARY.md` lists exactly these. No chapter covers the CLI, streaming, parallel/batch, `CompiledSelector`, error handling reference, or contributor/architecture material. Plus per-crate READMEs (`crates/*/README.md`), root `README.md`, `CONTRIBUTING.md`, `.github/SECURITY.md`.
 
-> [!question] Node.js minimum version conflict
-> `docs/src/getting-started/installation.md`, `docs/src/README.md` and `crates/scrape-node/package.json` (`engines.node >= 20`) claim Node 20+, but CI tests only 22, 24, 25 and release builds with 24. Node 20 is untested.
-
 > [!question] Unverifiable performance claims in the book
 > `docs/src/README.md` and `docs/src/migration/overview.md` state "10-50x faster", a table (parse 1KB 11 µs, `find(".class")` 20 ns, "40,000x"), and "Cheerio 6-20x"; root `README.md` states "8x faster than BeautifulSoup4, 2x faster than Cheerio". The figures disagree with each other, no CI job runs the comparison benches (`benches/compare_python.py`, `compare_node.mjs`, `compare_wasm.html` are manual), and CHANGELOG #333 removed SIMD speedup claims from READMEs but not from the book.
 
@@ -357,9 +366,6 @@ CI and contributors use the same mise tasks; descriptions name the CI job they b
 
 > [!question] Codecov flags never fed
 > `.github/codecov.yml` defines `python`, `node`, `wasm` flags and components, but `ci.yml` uploads only `lcov.info` with flag `rust`, and the `rust` flag path is `crates/scrape-core/` while coverage runs for the whole workspace.
-
-> [!question] Fuzzing is dormant
-> `fuzz/` is outside the workspace (`members = ["crates/*"]`), uses edition 2021, has no corpus, and is not referenced by `ci.yml`, mise tasks, Dependabot or docs. The `rust` path filter includes `fuzz/**`, which triggers Rust jobs that never compile the fuzz crate.
 
 > [!question] `ring` in Cargo.lock
 > `Cargo.lock` lists `ring 0.17.14` as a dependency of `rustls-webpki`, while `deny.toml` bans it and CI `security` passes. Presumably an inactive optional edge; confirm with `cargo tree -i ring --workspace --all-features --target all` (project PQC policy).
