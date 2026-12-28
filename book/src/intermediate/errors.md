@@ -36,10 +36,12 @@ Rust has three error types, each specific to the call that returns it:
 | Type | Returned by |
 |------|-------------|
 | `QueryError` | `find`, `find_all`, `select`, `select_text`, `select_attr`, `closest`, `CompiledSelector::compile` |
-| `ParseError` | `Soup::parse_with_config`, `Soup::parse_fragment_with_config` |
+| `ParseError` | `Soup::parse_with_config`, `Soup::parse_fragment_with_config`, `Soup::parse_bytes` |
 | `Error` | `Soup::from_file` and streaming; wraps `ParseError`, `QueryError`, and `std::io::Error` |
 
 `QueryError` and `ParseError` convert into `Error` with `?`, so a function that returns `Result<_, scrape_core::Error>` (or `Box<dyn std::error::Error>`) can use `?` on all of them. All three enums are `#[non_exhaustive]`: add a wildcard arm when you `match` on them.
+
+Streaming adds `Error::Streaming` (a rejected selector or attribute name, or the parser could not go on), `Error::StreamingMemoryLimit`, `Error::InvalidStreamingState`, and `Error::HandlerError` for errors your handlers report.
 
 ## Invalid selectors
 
@@ -90,12 +92,12 @@ fn parse_user_selector(text: &str) -> Result<CompiledSelector, String> {
 }
 
 assert!(parse_user_selector("a[href]").is_ok());
-assert!(parse_user_selector("a:has(img)").is_err());
+assert!(parse_user_selector("a:hover").is_err());
 ```
 
 ## Parse errors
 
-Parse errors only occur when you opt into limits or strict mode, or when nesting exceeds the default depth of 512. In Rust, `Soup::parse` hides them (it returns an empty document), so use `parse_with_config` whenever you need to know:
+Parse errors only occur when you opt into limits or strict mode, or when nesting exceeds the default depth of 512. Depth and strict-mode errors name the source line where the problem was first reported, for example `maximum nesting depth of 512 exceeded at line 1`; in Rust, `ParseError::line()` returns it. In Rust, `Soup::parse` hides them (it returns an empty document), so use `parse_with_config` whenever you need to know:
 
 ```rust
 use scrape_core::{ParseError, Soup, SoupConfig};
@@ -136,7 +138,7 @@ from scrape_rs import parse_batch
 try:
     parse_batch(["<p>ok</p>", "<div>" * 600])
 except ValueError as error:
-    print(error)  # document 1: maximum nesting depth of 512 exceeded
+    print(error)  # document 1: maximum nesting depth of 512 exceeded at line 1
 ```
 
 Rust's `parse_batch_with_config` instead returns one `Result` per document, so one bad page does not hide the others. See [Batch and Parallel Parsing](../advanced/batch.md).

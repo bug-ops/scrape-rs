@@ -26,13 +26,16 @@ use wasm_bindgen::prelude::*;
 
 mod config;
 mod error;
+mod options;
 mod selector;
 mod soup;
+mod streaming;
 mod tag;
 
 pub use config::SoupConfig;
 pub use selector::CompiledSelector;
 pub use soup::Soup;
+pub use streaming::{StreamingElement, StreamingSoup};
 pub use tag::Tag;
 
 use crate::{
@@ -42,12 +45,14 @@ use crate::{
 
 /// Initialize the WASM module.
 ///
-/// Sets up panic hook for better error messages in browser console.
+/// Sets up the panic hook for better error messages in the browser console, and lets stream
+/// objects hold their handlers.
 /// This is called automatically when the module is loaded.
 #[wasm_bindgen(start)]
 pub fn init() {
     #[cfg(feature = "console_error_panic_hook")]
     console_error_panic_hook::set_once();
+    streaming::install_handler_holding();
 }
 
 /// Parse multiple HTML documents.

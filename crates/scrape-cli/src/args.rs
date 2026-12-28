@@ -3,6 +3,9 @@
 use std::{collections::HashSet, path::PathBuf};
 
 use clap::{Parser, ValueEnum};
+use scrape_core::{CompiledSelector, DecodeOptions, TextOptions};
+
+use crate::input::Decoding;
 
 /// One day. Far larger values overflow the deadline arithmetic of the HTTP client.
 #[cfg(feature = "url")]
@@ -21,6 +24,7 @@ const MAX_TIMEOUT_SECS: u64 = 86_400;
     scrape -a href 'a' page.html       Extract href attributes
     curl url | scrape 'title'          Extract from stdin
     scrape -s title='h1' -s links='a' page.html
+    scrape --stream -a href 'a' page.html
 ")]
 #[expect(clippy::struct_excessive_bools, reason = "each bool is an independent command-line flag")]
 pub struct Args {
@@ -56,6 +60,35 @@ pub struct Args {
     #[arg(short = 'a', long = "attribute", value_name = "ATTR")]
     pub attribute: Option<String>,
 
+    /// Put this between the pieces of text of a match, instead of nothing.
+    #[arg(long, value_name = "S", conflicts_with_all = ["attribute", "interactive", "explain"])]
+    pub separator: Option<String>,
+
+    /// Trim whitespace around each piece of text and leave out the empty ones.
+    #[arg(long, conflicts_with_all = ["attribute", "interactive", "explain"])]
+    pub strip: bool,
+
+    /// Decode files and stdin in the encoding a browser would choose.
+    ///
+    /// With `auto`, a byte order mark or a `meta` declaration decides, else the input is read as
+    /// UTF-8 if valid and as windows-1252 otherwise. A label, such as windows-1251, wins over
+    /// `meta` and loses to a byte order mark; an unknown label is ignored. Without this option the
+    /// input has to be UTF-8. `RUST_LOG=scrape=debug` reports the encoding used.
+    #[arg(long, value_name = "LABEL|auto", conflicts_with = "interactive")]
+    pub encoding: Option<InputEncoding>,
+
+    /// Print an attribute of each matching tag while the input is read.
+    ///
+    /// No document is built: this matches tags as written in the source, not the parsed
+    /// document. Needs --attribute and a selector without combinators or positional
+    /// pseudo-classes. Files are read one after another.
+    #[arg(
+        long,
+        requires = "attribute",
+        conflicts_with_all = ["selects", "first", "encoding", "interactive", "explain"]
+    )]
+    pub stream: bool,
+
     /// Return only the first match.
     #[arg(short = '1', long)]
     pub first: bool,
@@ -90,7 +123,12 @@ pub struct Args {
 
     /// Fetch HTML from URL instead of file.
     #[cfg(feature = "url")]
-    #[arg(short = 'u', long = "url", value_name = "URL", conflicts_with = "files")]
+    #[arg(
+        short = 'u',
+        long = "url",
+        value_name = "URL",
+        conflicts_with_all = ["files", "encoding", "stream"]
+    )]
     pub url: Option<String>,
 
     /// Start interactive REPL mode, with the given file or URL already loaded.
@@ -130,6 +168,21 @@ pub enum OutputFormat {
     Html,
     /// CSV format (for named selectors)
     Csv,
+}
+
+/// The value of `--encoding`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InputEncoding {
+    /// Chosen from the input alone.
+    Auto,
+    /// A label of the WHATWG Encoding Standard, as a transport would declare it.
+    Label(String),
+}
+
+impl From<String> for InputEncoding {
+    fn from(value: String) -> Self {
+        if value == "auto" { Self::Auto } else { Self::Label(value) }
+    }
 }
 
 /// Color mode for terminal output.
@@ -195,6 +248,14 @@ impl Args {
             return Err("--interactive loads at most one file".into());
         }
 
+        // clap cannot express a conflict with one value of an option.
+        if (args.strip || args.separator.is_some()) && args.output == OutputFormat::Html {
+            return Err("--separator and --strip cannot be used with -o html".into());
+        }
+        if args.stream && args.output != OutputFormat::Text {
+            return Err("--stream prints plain text only".into());
+        }
+
         // Interactive and explain modes don't need selectors
         if args.interactive || args.explain {
             return Ok(args);
@@ -209,6 +270,17 @@ impl Args {
         }
 
         args.named = parse_named(&args.selects)?;
+
+        // An invalid selector is left to the run, which reports it like any other.
+        if args.stream
+            && let Some(selector) = &args.selector
+            && CompiledSelector::compile(selector).is_ok_and(|s| s.depends_on_tree())
+        {
+            return Err(format!(
+                "--stream cannot use the selector '{selector}': combinators and pseudo-classes \
+                 such as :first-child depend on the document tree, which --stream does not build"
+            ));
+        }
 
         if args.output == OutputFormat::Csv
             && !args.files.is_empty()
@@ -227,6 +299,26 @@ impl Args {
     #[must_use]
     pub fn show_filename(&self) -> bool {
         self.with_filename || (!self.no_filename && self.files.len() > 1)
+    }
+
+    /// How the text of a match is joined.
+    #[must_use]
+    pub fn text_options(&self) -> TextOptions<'_> {
+        TextOptions::new()
+            .separator(self.separator.as_deref().unwrap_or_default())
+            .strip(self.strip)
+    }
+
+    /// How files and stdin are turned into text.
+    #[must_use]
+    pub fn decoding(&self) -> Decoding<'_> {
+        match &self.encoding {
+            None => Decoding::Utf8,
+            Some(InputEncoding::Auto) => Decoding::Detect(DecodeOptions::new()),
+            Some(InputEncoding::Label(label)) => {
+                Decoding::Detect(DecodeOptions::new().label(label))
+            }
+        }
     }
 
     /// The byte that ends each record of text and HTML output.
@@ -262,29 +354,7 @@ mod tests {
 
     #[test]
     fn test_show_filename_explicit() {
-        let mut args = Args {
-            selector: Some("h1".into()),
-            files: vec![],
-            selects: vec![],
-            named: vec![],
-            output: OutputFormat::Text,
-            attribute: None,
-            first: false,
-            color: ColorMode::Auto,
-            pretty: false,
-            null: false,
-            quiet: false,
-            parallel: None,
-            with_filename: true,
-            no_filename: false,
-            #[cfg(feature = "url")]
-            url: None,
-            interactive: false,
-            explain: false,
-            #[cfg(feature = "url")]
-            timeout: 30,
-        };
-
+        let mut args = Args::parse_from(["scrape", "-H", "h1"]);
         assert!(args.show_filename());
 
         args.with_filename = false;
@@ -294,32 +364,18 @@ mod tests {
 
     #[test]
     fn test_show_filename_auto() {
-        let mut args = Args {
-            selector: Some("h1".into()),
-            files: vec!["a.html".into()],
-            selects: vec![],
-            named: vec![],
-            output: OutputFormat::Text,
-            attribute: None,
-            first: false,
-            color: ColorMode::Auto,
-            pretty: false,
-            null: false,
-            quiet: false,
-            parallel: None,
-            with_filename: false,
-            no_filename: false,
-            #[cfg(feature = "url")]
-            url: None,
-            interactive: false,
-            explain: false,
-            #[cfg(feature = "url")]
-            timeout: 30,
-        };
-
+        let mut args = Args::parse_from(["scrape", "h1", "a.html"]);
         assert!(!args.show_filename());
 
         args.files.push("b.html".into());
         assert!(args.show_filename());
+    }
+
+    #[test]
+    fn test_encoding_auto_is_not_a_label() {
+        let parsed = |value| Args::parse_from(["scrape", "--encoding", value, "h1"]).encoding;
+
+        assert_eq!(parsed("auto"), Some(InputEncoding::Auto));
+        assert_eq!(parsed("koi8-r"), Some(InputEncoding::Label("koi8-r".into())));
     }
 }

@@ -18,7 +18,7 @@ const { Soup } = require('@fast-scrape/node');
 console.log(version()); // 0.3.0
 ```
 
-The package ships prebuilt binaries for Linux (x86_64 glibc and musl, aarch64 glibc), macOS (x86_64, aarch64), and Windows (x86_64), plus TypeScript declarations. Node.js 22 or later is declared; CI tests 22, 24, and 26.
+The package ships prebuilt binaries for Linux (x86_64 and aarch64, glibc and musl), macOS (x86_64, aarch64), and Windows (x86_64, arm64), plus TypeScript declarations. Node.js 22 or later is declared; CI tests 22, 24, and 26.
 
 ## A complete example
 
@@ -51,8 +51,9 @@ console.log(products);
 | `root`, `title`, `text`, `length` | getter | `name`, `text`, `innerHTML`, `outerHTML`, `attrs`, `classes`, `length` | getter |
 | `find`, `findAll`, `select` | method | `parent`, `children`, `nextSibling`, `prevSibling` | getter |
 | `findCompiled`, `selectCompiled` | method | `descendants`, `ancestors`, `parents`, `siblings`, `nextSiblings`, `prevSiblings`, `textNodes` | getter |
-| `selectText`, `selectAttr`, `toHtml()` | method | `get(name)`, `attr(name)`, `hasAttr(name)`, `hasClass(name)`, `closest(sel)`, `matches(sel)`, `matchesCompiled(sel)`, `equals(other)` | method |
-| `Soup.fromFile(path, config?)`, `Soup.parseFragment(html, context?, config?)` | static method | `find`, `findAll`, `select`, `selectText`, `selectAttr`, `childrenByName`, `childrenByClass` | method |
+| `selectText`, `selectAttr`, `toHtml()`, `getText(options?)` | method | `get(name)`, `attr(name)`, `hasAttr(name)`, `hasClass(name)`, `closest(sel)`, `matches(sel)`, `matchesCompiled(sel)`, `equals(other)` | method |
+| `Soup.fromFile(path, config?)`, `Soup.parseFragment(html, context?, config?)`, `Soup.fromBytes(data, options?, config?)` | static method | `find`, `findAll`, `select`, `selectText`, `selectAttr`, `getText`, `childrenByName`, `childrenByClass` | method |
+| `encoding` | getter | | |
 
 `innerHTML` and `outerHTML` use the browser spelling, with capital `HTML`. `get` and `attr` are the same method, so you can use either.
 
@@ -71,10 +72,10 @@ Errors are plain `Error` objects with a napi `code`:
 
 ```javascript
 try {
-  soup.find('li:has(a)');
+  soup.find('li:hover');
 } catch (error) {
   console.log(error.code);    // 'InvalidArg'
-  console.log(error.message); // 'invalid selector at line 1, column 10: unsupported pseudo-class or pseudo-element'
+  console.log(error.message); // 'invalid selector at line 1, column 9: unsupported pseudo-class or pseudo-element'
 }
 ```
 
@@ -127,11 +128,24 @@ const soups = parseBatch(pages, { maxDepth: 64 }); // parsed in parallel on all 
 
 The thread count follows Rayon's global pool; set `RAYON_NUM_THREADS` to limit it. See [Batch and Parallel Parsing](../advanced/batch.md).
 
+## Async parsing
+
+`Soup.parseAsync`, `Soup.fromFileAsync`, and `parseBatchAsync` return promises and keep the event loop free. Each accepts an optional `AbortSignal`, which cancels only a parse that is still queued: a started parse completes and resolves, so `AbortSignal.timeout` does not bound parse time. See [Batch and Parallel Parsing](../advanced/batch.md#nodejs-without-blocking-the-event-loop).
+
+```javascript
+const controller = new AbortController();
+const soup = await Soup.parseAsync(html, undefined, controller.signal);
+```
+
+## Bytes and streaming
+
+`Soup.fromBytes(buffer, options?, config?)` detects the encoding and `soup.encoding` reports it; see [Parse bytes](../basics/parsing.md#parse-bytes). `StreamingSoup` rewrites or scans HTML chunk by chunk; see [Streaming Parser](../advanced/streaming.md#python-nodejs-and-webassembly).
+
 ## Things to know
 
 - **`Tag` identity.** Every getter creates a new wrapper, so `soup.find('li') === soup.find('li')` is `false`. Use `a.equals(b)` to ask whether two wrappers are the same element.
 - **No `compileSelector` function.** Compile with `CompiledSelector.compile(sel)`.
-- **Not available:** streaming parsing, `explain`, tree modification.
+- **Not available:** `explain`, tree modification, and end-tag handlers in streaming.
 
 ## What's Next
 

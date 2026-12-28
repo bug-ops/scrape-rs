@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- The `simd` feature and module, the `memchr` dependency and unused public items (error, hint and node-type variants) are removed (#PR)
+- `ParseConfig` is removed in favour of `SoupConfig`, and `ParseError` carries a line instead of `span`, `column` and `span_context` (#PR)
+- Streaming errors are `Error::Streaming` and `Error::StreamingMemoryLimit`, and streaming memory is limited to 64 MiB by default (#PR)
 - `NodeKind::attributes` and `Tag::attrs` return the ordered `Attributes` type and `NodeKind::Element` has a `namespace` field (#440)
 - `Building` document mutators are private, `parse_batch` and `parse_batch_owned` are removed (use `parse_batch_with_config`), and `Soup::from_file` fails on a parse error (#440)
 - Namespaced attributes are keyed by prefix (`xlink:href`), raw text such as `script` is no longer escaped, and `title` ignores SVG titles (#440)
@@ -21,11 +24,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Selectors `:has`, `:is`, `:where`, `of S`, form states, `:lang()` and `:-scrape-contains()` (#PR)
+- Byte input with encoding detection and `text` separator/strip options in Rust, all bindings and the CLI (#PR)
+- Streaming parser in Python, Node.js and WASM, `--stream` in the CLI, and async parse methods in Node.js (#PR)
+- musllinux and Windows arm64 Python wheels, linux-arm64-musl and Windows arm64 Node.js addons (#PR)
 - `Tag::matches` and `matches_compiled` in Rust and all bindings, `Tag::equals` in Node.js and WASM (#440)
 - Python `Tag.get` default and `parse_batch` config, WASM `parseBatch` config (#440)
 
 ### Changed
 
+- Parsed documents use less memory, and the CLI writes results as inputs finish (#PR)
+- The WASM bundle budget is 1,310,720 bytes (#PR)
 - User documentation moved from `docs/` to `book/` and rewritten as a progressive mdBook; the docs workflow validates links and Rust samples and publishes `book/build` (#343)
 - Compiled selectors use the id and class index, `Tag` accessors borrow from the document, and CLI output is buffered (#440)
 - Python parsing releases the GIL; `Soup`, `Tag` and `CompiledSelector` are frozen (#440)
@@ -34,6 +43,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The published `linux-x64-musl` Node.js addon did not load on Alpine (#PR)
+- The release workflow publishes pre-releases to npm under `next` (#PR)
+- The serializer no longer drops children of SVG and MathML elements named like void elements (#PR)
+- Tag navigation iterators borrow only from the document, and parse errors report their line (#PR)
+- CONTRIBUTING release instructions match the release workflow (#PR)
 - Release workflow no longer fails the `linux-aarch64` Python wheel build on a cross-linker warning (#340)
 - Release workflow builds x86_64 macOS artifacts on `macos-latest` because the `macos-14` runner is no longer available (#341)
 - `:nth-child` and `of-type` selectors no longer return wrong results or panic, and `:scope` binds to the queried element (#440)

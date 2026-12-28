@@ -19,7 +19,7 @@ impl Output for TextOutput {
         results: &[Extraction],
         context: &OutputContext<'_>,
     ) -> io::Result<()> {
-        for text in results.iter().filter_map(|e| e.text.as_deref()) {
+        for text in results.iter().filter_map(Extraction::printed) {
             if let Some(filename) = context.filename {
                 self.write_label(writer, "35", filename)?;
             }
@@ -36,7 +36,7 @@ impl Output for TextOutput {
         context: &OutputContext<'_>,
     ) -> io::Result<()> {
         for (name, extractions) in results {
-            for text in extractions.iter().filter_map(|e| e.text.as_deref()) {
+            for text in extractions.iter().filter_map(Extraction::printed) {
                 if let Some(filename) = context.filename {
                     self.write_label(writer, "35", filename)?;
                 }

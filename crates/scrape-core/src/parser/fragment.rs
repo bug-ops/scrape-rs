@@ -1,7 +1,7 @@
 //! HTML fragment parsing without wrapping in html/body.
 
-use super::{ParseConfig, ParseError, ParseResult, is_html_whitespace};
-use crate::dom::Document;
+use super::{ParseError, ParseResult, is_html_whitespace};
+use crate::{SoupConfig, dom::Document};
 
 /// Parses an HTML fragment as if it appeared inside a `context` element.
 ///
@@ -12,7 +12,7 @@ use crate::dom::Document;
 pub fn parse_fragment_impl(
     html: &str,
     context: &str,
-    config: &ParseConfig,
+    config: &SoupConfig,
 ) -> ParseResult<Document> {
     if is_html_whitespace(html) {
         return Err(ParseError::EmptyInput);
@@ -32,7 +32,7 @@ mod tests {
     }
 
     fn parse_fragment_with_context(html: &str, context: &str) -> ParseResult<Document> {
-        parse_fragment_impl(html, context, &ParseConfig::default())
+        parse_fragment_impl(html, context, &SoupConfig::default())
     }
 
     #[test]
@@ -120,7 +120,7 @@ mod tests {
 
     #[test]
     fn test_parse_fragment_max_depth() {
-        let config = ParseConfig { max_depth: 5, ..ParseConfig::default() };
+        let config = SoupConfig { max_depth: 5, ..SoupConfig::default() };
 
         let result = parse_fragment_impl(
             "<div><div><div><div><div><div>too deep</div></div></div></div></div></div>",

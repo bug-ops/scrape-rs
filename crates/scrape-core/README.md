@@ -65,24 +65,52 @@ assert!(Soup::parse_with_config("<div></span></div>", config).is_err());
 
 `Soup` is `Send` and `Sync`.
 
+## Selectors and text
+
+Besides the CSS basics, selectors support `:has()`, `:is()`, `:where()`, `:nth-child(n of S)`, form states such as
+`:checked` and `:disabled`, `:lang()`, and the extension `:-scrape-contains("text")`. `text_with` joins text with a
+separator and optional stripping:
+
+```rust
+use scrape_core::{Soup, TextOptions};
+
+let soup = Soup::parse("<ul><li> <a href=/a>A</a> </li><li>B</li></ul>");
+assert_eq!(soup.find_all("li:has(a)").unwrap().len(), 1);
+assert_eq!(soup.text_with(&TextOptions::new().separator("|").strip(true)), "A|B");
+```
+
+The time a selector with `:has()` takes can grow faster than quadratically with the number of elements, above all with
+sibling combinators inside it.
+
+## Debug builds
+
+With debug assertions on, the `selectors` crate recounts sibling positions without its cache, so `:nth-*` selectors take
+quadratic time on long lists of siblings. Release builds are not affected. A profile override in a dependency does not
+apply to the crates that use it, so add this to your workspace `Cargo.toml` if debug builds are too slow:
+
+```toml
+[profile.dev.package.selectors]
+debug-assertions = false
+```
+
 ## Features
 
 Enable optional features in `Cargo.toml`:
 
 ```toml
 [dependencies]
-scrape-core = { version = "0.3", features = ["simd", "parallel"] }
+scrape-core = { version = "0.3", features = ["encoding", "parallel"] }
 ```
 
 | Feature | Description | Default |
 |---------|-------------|---------|
-| `simd` | Byte-scanning helpers in `scrape_core::simd`, built on `memchr`; does not speed up parsing or queries | No |
+| `encoding` | `Soup::parse_bytes`: parsing of bytes in any encoding of the WHATWG Encoding Standard | No |
 | `parallel` | Parallel batch processing via Rayon | No |
 | `streaming` | Streaming parser via lol_html, processes HTML in chunks without building a DOM | No |
 | `full` | Enable all features | No |
 
 > [!TIP]
-> Start with default features for fastest compile times. Add `parallel` or `streaming` when you need them.
+> Start with default features for fastest compile times. Add `encoding`, `parallel`, or `streaming` when you need them.
 
 ## Performance
 
@@ -122,7 +150,8 @@ scrape-core/
 ├── dom/       # Arena-based DOM representation
 ├── parser/    # html5ever integration
 ├── query/     # CSS selector engine
-├── simd/      # Byte-scanning and class-matching helpers
+├── encoding/  # Encoding detection and decoding
+├── streaming/ # lol_html-based streaming parser
 └── parallel/  # Rayon-based parallelization
 ```
 

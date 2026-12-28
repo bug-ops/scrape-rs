@@ -2,12 +2,15 @@
 
 use std::assert_matches;
 
-use super::{Html5everParser, ParseConfig, ParseError, Parser};
-use crate::dom::{Document, Namespace, NodeId, NodeKind};
+use super::{Html5everParser, ParseError, Parser};
+use crate::{
+    SoupConfig,
+    dom::{Document, Namespace, NodeId, NodeKind},
+};
 
 #[test]
 fn test_parse_config_default() {
-    let config = ParseConfig::default();
+    let config = SoupConfig::default();
     assert_eq!(config.max_depth, 512);
     assert!(!config.preserve_whitespace);
     assert!(!config.include_comments);
@@ -15,7 +18,7 @@ fn test_parse_config_default() {
 
 #[test]
 fn test_parse_config_custom() {
-    let config = ParseConfig {
+    let config = SoupConfig {
         max_depth: 256,
         preserve_whitespace: true,
         include_comments: true,
@@ -56,7 +59,7 @@ fn test_parse_whitespace_only() {
 #[test]
 fn test_parse_with_max_depth_exceeded() {
     let parser = Html5everParser;
-    let config = ParseConfig { max_depth: 3, ..Default::default() };
+    let config = SoupConfig { max_depth: 3, ..Default::default() };
 
     // Create HTML with depth > 3
     let html = "<div><div><div><div><div>deep</div></div></div></div></div>";
@@ -68,7 +71,7 @@ fn test_parse_with_max_depth_exceeded() {
 #[test]
 fn test_parse_with_max_depth_zero() {
     let parser = Html5everParser;
-    let config = ParseConfig { max_depth: 0, ..Default::default() };
+    let config = SoupConfig { max_depth: 0, ..Default::default() };
 
     // Any HTML should fail immediately at depth 0 since the document node is at depth 1
     let html = "<div>text</div>";
@@ -135,7 +138,7 @@ fn test_parse_preserves_attributes() {
 #[test]
 fn test_parse_with_comments_included() {
     let parser = Html5everParser;
-    let config = ParseConfig { include_comments: true, ..Default::default() };
+    let config = SoupConfig { include_comments: true, ..Default::default() };
 
     let doc = parser.parse_with_config("<div><!-- comment --></div>", &config).unwrap();
 
@@ -146,7 +149,7 @@ fn test_parse_with_comments_included() {
 #[test]
 fn test_parse_without_comments() {
     let parser = Html5everParser;
-    let config = ParseConfig { include_comments: false, ..Default::default() };
+    let config = SoupConfig { include_comments: false, ..Default::default() };
 
     let doc = parser.parse_with_config("<div><!-- comment --></div>", &config).unwrap();
 
@@ -157,7 +160,7 @@ fn test_parse_without_comments() {
 #[test]
 fn test_parse_skips_whitespace_text() {
     let parser = Html5everParser;
-    let config = ParseConfig { preserve_whitespace: false, ..Default::default() };
+    let config = SoupConfig { preserve_whitespace: false, ..Default::default() };
 
     let doc = parser.parse_with_config("<div>   \n   </div>", &config).unwrap();
 
@@ -170,7 +173,7 @@ fn test_parse_skips_whitespace_text() {
 #[test]
 fn test_parse_preserves_whitespace_when_configured() {
     let parser = Html5everParser;
-    let config = ParseConfig { preserve_whitespace: true, ..Default::default() };
+    let config = SoupConfig { preserve_whitespace: true, ..Default::default() };
 
     let doc = parser.parse_with_config("<pre>   spaces   </pre>", &config).unwrap();
 

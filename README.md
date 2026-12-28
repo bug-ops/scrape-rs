@@ -184,7 +184,9 @@ Same API, consistent performance across all platforms.
 
 - **Fast** — 8x faster parsing than BeautifulSoup4, 2x faster than Cheerio, with 100-7000x query speedups
 - **Batch processing** — 3-5x speedup parsing multiple documents in parallel (Rayon work-stealing)
-- **Streaming parser** — Processes large files in chunks without building a DOM (Rust only)
+- **Streaming parser** — Reads and rewrites HTML in chunks without building a DOM, in every binding; `scrape --stream` prints attribute values
+- **Selectors** — `:has()`, `:is()`, `:where()`, `:nth-child(n of S)`, form states, `:lang()`, and `:-scrape-contains("text")`
+- **Any encoding** — Parse bytes and let the parser detect the encoding, as a browser does
 - **Cross-platform** — Rust, Python, Node.js, and browsers
 - **Consistent API** — Same interface everywhere with compile-time type safety
 - **Memory-safe** — Pure Rust core, zero unsafe code
@@ -196,18 +198,18 @@ Same API, consistent performance across all platforms.
 
 ```toml
 [dependencies]
-scrape-core = { version = "0.3", features = ["simd", "parallel"] }
+scrape-core = { version = "0.3", features = ["encoding", "parallel"] }
 ```
 
 | Feature | Description | Default |
 |---------|-------------|---------|
-| `simd` | `memchr`-based byte-scanning helpers in `scrape_core::simd`; does not speed up parsing or queries | No |
+| `encoding` | `Soup::parse_bytes`: parsing of bytes in any encoding | No |
 | `parallel` | Parallel batch processing via Rayon | No |
 | `streaming` | Streaming parser that processes HTML in chunks without building a DOM | No |
 | `full` | Enable all features | No |
 
 > [!NOTE]
-> Python and Node.js bindings enable `simd` and `parallel`. The WASM bindings use default features. Streaming is available from Rust only, behind the `streaming` feature.
+> Python and Node.js bindings enable `encoding`, `parallel`, and `streaming`; the WASM bindings enable `encoding` and `streaming`.
 
 </details>
 

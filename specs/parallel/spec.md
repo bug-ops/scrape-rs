@@ -2,7 +2,7 @@
 tags: [sdd, spec, parallel]
 created: 2026-12-20
 status: reverse-engineered
-related: ["[[plan]]", "[[tasks]]", "[[../product/SRS]]", "[[../parser/spec]]", "[[../simd/spec]]", "[[../streaming/spec]]"]
+related: ["[[plan]]", "[[tasks]]", "[[../product/SRS]]", "[[../parser/spec]]", "[[../streaming/spec]]"]
 ---
 
 # Parallel Batch Parsing Specification
@@ -175,7 +175,7 @@ No new types. Config type: `SoupConfig` (see [[../parser/spec]]).
 > `test_parse_batch_with_config_max_depth` only asserts `results.len() == 2` although the doc comment implies depth behavior; `acceptance_271.rs` covers it properly. Severity: low (redundant weak test).
 
 > [!question] Feature-gate docs mention outdated version
-> `parallel/mod.rs` shows `scrape-core = { version = "0.1", features = ["parallel"] }`; other docs use `0.2` (`simd/mod.rs`, README.md:199). Severity: low.
+> `parallel/mod.rs` shows `scrape-core = { version = "0.1", features = ["parallel"] }`; other docs use `0.2` (README.md:199). Severity: low.
 
 > [!question] Speedup claims
 > `parse_batch` docs ("3.5-4x on a 4-core system") and CHANGELOG.md:363 ("near-linear") have no supporting assertion. Severity: low.
@@ -188,4 +188,4 @@ No new types. Config type: `SoupConfig` (see [[../parser/spec]]).
 
 ## 10. See Also
 
-[[plan]] · [[tasks]] · [[../parser/spec]] · [[../streaming/spec]] · [[../simd/spec]] · `crates/scrape-core/benches/batch_processing.rs` · `crates/scrape-cli/src/batch.rs`
+[[plan]] · [[tasks]] · [[../parser/spec]] · [[../streaming/spec]] · `crates/scrape-core/benches/batch_processing.rs` · `crates/scrape-cli/src/batch.rs`

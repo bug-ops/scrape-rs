@@ -1,0 +1,485 @@
+{
+ "text": [
+  {
+   "id": "issue_separator_strip",
+   "html": "<ul>\n <li class=\"a\"> one <b>x</b></li>\n <li><input type=checkbox checked></li>\n</ul>",
+   "selector": "ul",
+   "separator": "|",
+   "strip": true,
+   "include_comments": false,
+   "expected": "one|x"
+  },
+  {
+   "id": "issue_separator_only",
+   "html": "<ul>\n <li class=\"a\"> one <b>x</b></li>\n <li><input type=checkbox checked></li>\n</ul>",
+   "selector": "ul",
+   "separator": "|",
+   "strip": false,
+   "include_comments": false,
+   "expected": " one |x"
+  },
+  {
+   "id": "default_equals_text",
+   "html": "<p> a <b>b</b></p>",
+   "selector": "p",
+   "separator": "",
+   "strip": false,
+   "include_comments": false,
+   "expected": " a b"
+  },
+  {
+   "id": "comment_joined_without_comments",
+   "html": "<p>a<!--c-->b</p>",
+   "selector": "p",
+   "separator": "|",
+   "strip": false,
+   "include_comments": false,
+   "expected": "ab"
+  },
+  {
+   "id": "comment_joined_with_comments",
+   "html": "<p>a<!--c-->b</p>",
+   "selector": "p",
+   "separator": "|",
+   "strip": false,
+   "include_comments": true,
+   "expected": "ab"
+  },
+  {
+   "id": "document_level",
+   "html": "<p>a</p><p>b</p>",
+   "selector": null,
+   "separator": "|",
+   "strip": false,
+   "include_comments": false,
+   "expected": "a|b"
+  },
+  {
+   "id": "empty",
+   "html": "<p></p>",
+   "selector": "p",
+   "separator": "|",
+   "strip": true,
+   "include_comments": false,
+   "expected": ""
+  },
+  {
+   "id": "strip_without_separator",
+   "html": "<p><b> a </b><i> b </i></p>",
+   "selector": "p",
+   "separator": "",
+   "strip": true,
+   "include_comments": false,
+   "expected": "ab"
+  },
+  {
+   "id": "script_is_a_piece",
+   "html": "<div><script>s()</script>t</div>",
+   "selector": "div",
+   "separator": "|",
+   "strip": false,
+   "include_comments": false,
+   "expected": "s()|t"
+  }
+ ],
+ "bytes": [
+  {
+   "id": "meta_windows_1251",
+   "hex": "3c6d65746120636861727365743d2277696e646f77732d31323531223e3c703ecff0e8e2e5f23c2f703e",
+   "label": null,
+   "fallback": null,
+   "expected": {
+    "text": "\u041f\u0440\u0438\u0432\u0435\u0442",
+    "encoding": "windows-1251",
+    "source": "meta",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "caller_label",
+   "hex": "3c703ecff0e8e2e5f23c2f703e",
+   "label": "windows-1251",
+   "fallback": null,
+   "expected": {
+    "text": "\u041f\u0440\u0438\u0432\u0435\u0442",
+    "encoding": "windows-1251",
+    "source": "caller",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "utf8_bom_beats_label",
+   "hex": "efbbbf3c703ed09fd180d0b8d0b2d0b5d1823c2f703e",
+   "label": "windows-1251",
+   "fallback": null,
+   "expected": {
+    "text": "\u041f\u0440\u0438\u0432\u0435\u0442",
+    "encoding": "UTF-8",
+    "source": "bom",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "utf16le_bom",
+   "hex": "fffe3c0070003e001f04400438043204350442043c002f0070003e00",
+   "label": null,
+   "fallback": null,
+   "expected": {
+    "text": "\u041f\u0440\u0438\u0432\u0435\u0442",
+    "encoding": "UTF-16LE",
+    "source": "bom",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "label_beats_meta",
+   "hex": "3c6d65746120636861727365743d2277696e646f77732d31323531223e3c703ed09fd180d0b8d0b2d0b5d1823c2f703e",
+   "label": "utf-8",
+   "fallback": null,
+   "expected": {
+    "text": "\u041f\u0440\u0438\u0432\u0435\u0442",
+    "encoding": "UTF-8",
+    "source": "caller",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "shift_jis_meta",
+   "hex": "3c6d65746120636861727365743d73686966745f6a69733e3c703e93fa967b8cea3c2f703e",
+   "label": null,
+   "fallback": null,
+   "expected": {
+    "text": "\u65e5\u672c\u8a9e",
+    "encoding": "Shift_JIS",
+    "source": "meta",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "gbk_label",
+   "hex": "3c703ed6d0cec43c2f703e",
+   "label": "gbk",
+   "fallback": null,
+   "expected": {
+    "text": "\u4e2d\u6587",
+    "encoding": "GBK",
+    "source": "caller",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "latin1_alias",
+   "hex": "3c703e80933c2f703e",
+   "label": "iso-8859-1",
+   "fallback": null,
+   "expected": {
+    "text": "\u20ac\u201c",
+    "encoding": "windows-1252",
+    "source": "caller",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "fallback_utf8",
+   "hex": "3c703ec3a93c2f703e",
+   "label": null,
+   "fallback": null,
+   "expected": {
+    "text": "\u00e9",
+    "encoding": "UTF-8",
+    "source": "fallback",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "fallback_windows_1252",
+   "hex": "3c703e636166e93c2f703e",
+   "label": null,
+   "fallback": null,
+   "expected": {
+    "text": "caf\u00e9",
+    "encoding": "windows-1252",
+    "source": "fallback",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "malformed_utf8",
+   "hex": "3c703e61ff623c2f703e",
+   "label": "utf-8",
+   "fallback": null,
+   "expected": {
+    "text": "a\ufffdb",
+    "encoding": "UTF-8",
+    "source": "caller",
+    "had_replacements": true
+   }
+  },
+  {
+   "id": "utf16be_bom",
+   "hex": "feff003c0070003e0078003c002f0070003e",
+   "label": null,
+   "fallback": null,
+   "expected": {
+    "text": "x",
+    "encoding": "UTF-16BE",
+    "source": "bom",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "meta_http_equiv",
+   "hex": "3c6d65746120687474702d65717569763d22436f6e74656e742d547970652220636f6e74656e743d22746578742f68746d6c3b20636861727365743d77696e646f77732d31323531223e3c703ecff0e8e2e5f23c2f703e",
+   "label": null,
+   "fallback": null,
+   "expected": {
+    "text": "\u041f\u0440\u0438\u0432\u0435\u0442",
+    "encoding": "windows-1251",
+    "source": "meta",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "unknown_meta_ignored",
+   "hex": "3c6d65746120636861727365743d226e6f7065223e3c703ec3a93c2f703e",
+   "label": null,
+   "fallback": null,
+   "expected": {
+    "text": "\u00e9",
+    "encoding": "UTF-8",
+    "source": "fallback",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "meta_utf16_means_utf8",
+   "hex": "3c6d65746120636861727365743d7574662d31366c653e3c703ec3a93c2f703e",
+   "label": null,
+   "fallback": null,
+   "expected": {
+    "text": "\u00e9",
+    "encoding": "UTF-8",
+    "source": "meta",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "meta_x_user_defined",
+   "hex": "3c6d65746120636861727365743d782d757365722d646566696e65643e3c703ee93c2f703e",
+   "label": null,
+   "fallback": null,
+   "expected": {
+    "text": "\u00e9",
+    "encoding": "windows-1252",
+    "source": "meta",
+    "had_replacements": false
+   }
+  }
+ ],
+ "select": [
+  {
+   "id": "has_descendant",
+   "html": "<ul><li id=a><b>x</b></li><li id=b>y</li></ul>",
+   "selector": "li:has(b)",
+   "expected": [
+    "a"
+   ]
+  },
+  {
+   "id": "has_child",
+   "html": "<div id=a><p></p></div><div id=b><i><p></p></i></div>",
+   "selector": "div:has(> p)",
+   "expected": [
+    "a"
+   ]
+  },
+  {
+   "id": "is_list",
+   "html": "<div id=a class=a></div><div id=c></div><div id=b class=b></div>",
+   "selector": "div:is(.a,.b)",
+   "expected": [
+    "a",
+    "b"
+   ]
+  },
+  {
+   "id": "where_ancestor",
+   "html": "<div><p id=a></p></div><p id=b></p>",
+   "selector": ":where(div) p",
+   "expected": [
+    "a"
+   ]
+  },
+  {
+   "id": "nth_child_of",
+   "html": "<div><h2></h2><p id=a></p><p id=b></p></div>",
+   "selector": "p:nth-child(1 of p)",
+   "expected": [
+    "a"
+   ]
+  },
+  {
+   "id": "has_empty",
+   "html": "<ul><li id=a><b>x</b></li><li id=b>y</li></ul>",
+   "selector": "li:has()",
+   "expected": null
+  },
+  {
+   "id": "is_strict",
+   "html": "<ul><li id=a><b>x</b></li><li id=b>y</li></ul>",
+   "selector": "li:is(#a, :bogus)",
+   "expected": null
+  },
+  {
+   "id": "has_nested",
+   "html": "<ul><li id=a><b>x</b></li><li id=b>y</li></ul>",
+   "selector": "ul:has(li:has(b))",
+   "expected": null
+  },
+  {
+   "id": "checked",
+   "html": "<form><input id=c1 type=checkbox checked><input id=c2 type=CHECKBOX><input id=r1 type=radio checked><input id=t1 type=text checked><select><option id=o1 selected>a</option><option id=o2>b</option></select></form>",
+   "selector": ":checked",
+   "expected": [
+    "c1",
+    "r1",
+    "o1"
+   ]
+  },
+  {
+   "id": "selected",
+   "html": "<form><input id=c1 type=checkbox checked><input id=c2 type=CHECKBOX><input id=r1 type=radio checked><input id=t1 type=text checked><select><option id=o1 selected>a</option><option id=o2>b</option></select></form>",
+   "selector": ":selected",
+   "expected": [
+    "o1"
+   ]
+  },
+  {
+   "id": "disabled",
+   "html": "<button id=b1 disabled></button><button id=b2></button><fieldset id=f1 disabled><legend><input id=i1></legend><legend><input id=i2></legend><input id=i3><fieldset id=f2></fieldset></fieldset><select id=s1><optgroup id=g1 disabled><option id=o1></option></optgroup><option id=o2 disabled></option></select><div id=d1 disabled></div>",
+   "selector": ":disabled",
+   "expected": [
+    "b1",
+    "f1",
+    "i2",
+    "i3",
+    "f2",
+    "g1",
+    "o1",
+    "o2"
+   ]
+  },
+  {
+   "id": "enabled",
+   "html": "<button id=b1 disabled></button><button id=b2></button><fieldset id=f1 disabled><legend><input id=i1></legend><legend><input id=i2></legend><input id=i3><fieldset id=f2></fieldset></fieldset><select id=s1><optgroup id=g1 disabled><option id=o1></option></optgroup><option id=o2 disabled></option></select><div id=d1 disabled></div>",
+   "selector": ":enabled",
+   "expected": [
+    "b2",
+    "i1",
+    "s1"
+   ]
+  },
+  {
+   "id": "lang",
+   "html": "<div lang=en-US><p id=a>x</p><p id=b lang=de>y</p><p id=c lang=''>z</p></div><p id=d lang=EN>w</p>",
+   "selector": "p:lang(en)",
+   "expected": [
+    "a",
+    "d"
+   ]
+  },
+  {
+   "id": "contains",
+   "html": "<p id=a>Price</p><p id=b>price</p><div id=c><span id=d>Pri</span>ce</div>",
+   "selector": "p:-scrape-contains(\"Price\")",
+   "expected": [
+    "a"
+   ]
+  },
+  {
+   "id": "contains_across_nodes",
+   "html": "<p id=a>Price</p><p id=b>price</p><div id=c><span id=d>Pri</span>ce</div>",
+   "selector": "div:-scrape-contains(\"Price\")",
+   "expected": [
+    "c"
+   ]
+  },
+  {
+   "id": "contains_empty",
+   "html": "<p id=a>Price</p><p id=b>price</p><div id=c><span id=d>Pri</span>ce</div>",
+   "selector": "p:-scrape-contains(\"\")",
+   "expected": null
+  },
+  {
+   "id": "has_next_sibling",
+   "html": "<div id=a></div><p></p><div id=b></div>",
+   "selector": "div:has(+ p)",
+   "expected": [
+    "a"
+   ]
+  },
+  {
+   "id": "has_later_sibling",
+   "html": "<div id=a></div><p></p><i></i><div id=b></div>",
+   "selector": "div:has(~ i)",
+   "expected": [
+    "a"
+   ]
+  },
+  {
+   "id": "nth_of_beyond",
+   "html": "<ul><li id=a><b>x</b></li><li id=b>y</li></ul>",
+   "selector": "li:nth-child(9 of li)",
+   "expected": []
+  },
+  {
+   "id": "has_pseudo_element",
+   "html": "<ul><li id=a><b>x</b></li><li id=b>y</li></ul>",
+   "selector": "li:has(b::before)",
+   "expected": null
+  },
+  {
+   "id": "required",
+   "html": "<input id=a required><input id=b type=hidden required><input id=c type=submit><input id=d><select id=e required></select><textarea id=f></textarea><div id=g required></div><input id=h type=checkbox required>",
+   "selector": ":required",
+   "expected": [
+    "a",
+    "e",
+    "h"
+   ]
+  },
+  {
+   "id": "optional",
+   "html": "<input id=a required><input id=b type=hidden required><input id=c type=submit><input id=d><select id=e required></select><textarea id=f></textarea><div id=g required></div><input id=h type=checkbox required>",
+   "selector": ":optional",
+   "expected": [
+    "b",
+    "c",
+    "d",
+    "f"
+   ]
+  },
+  {
+   "id": "lang_list",
+   "html": "<div lang=en-US><p id=a>x</p><p id=b lang=de>y</p><p id=c lang=''>z</p></div><p id=d lang=EN>w</p>",
+   "selector": "p:lang(de, en)",
+   "expected": [
+    "a",
+    "b",
+    "d"
+   ]
+  },
+  {
+   "id": "contains_unquoted",
+   "html": "<p id=a>Price</p><p id=b>price</p><div id=c><span id=d>Pri</span>ce</div>",
+   "selector": "p:-scrape-contains(Price)",
+   "expected": null
+  },
+  {
+   "id": "contains_two_args",
+   "html": "<p id=a>Price</p><p id=b>price</p><div id=c><span id=d>Pri</span>ce</div>",
+   "selector": "p:-scrape-contains(\"a\", \"b\")",
+   "expected": null
+  }
+ ]
+}

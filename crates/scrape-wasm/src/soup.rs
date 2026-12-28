@@ -2,12 +2,14 @@
 
 use std::rc::Rc;
 
-use scrape_core::Soup as CoreSoup;
+use js_sys::{Object, Reflect};
+use scrape_core::{DecodeOptions, EncodingReport, EncodingSource, Soup as CoreSoup};
 use wasm_bindgen::prelude::*;
 
 use crate::{
     config::{SoupConfig, SoupConfigLike},
     error::{js_error, string_arg},
+    options::{Options, bytes_arg, extract_text},
     selector::CompiledSelector,
     tag::Tag,
 };
@@ -30,6 +32,8 @@ use crate::{
 #[wasm_bindgen]
 pub struct Soup {
     inner: Rc<CoreSoup>,
+    /// Set for byte input only.
+    encoding: Option<EncodingReport>,
 }
 
 #[wasm_bindgen]
@@ -51,7 +55,79 @@ impl Soup {
         let html = string_arg(&html, "html")?;
         let core_config = SoupConfig::core_from_arg(config)?;
         let soup = CoreSoup::parse_with_config(&html, core_config).map_err(js_error)?;
-        Ok(Self { inner: Rc::new(soup) })
+        Ok(Self::from_core(soup))
+    }
+
+    /// Parses HTML from bytes, detecting their encoding.
+    ///
+    /// The encoding is chosen by the first rule that applies: byte order mark,
+    /// `options.encoding`, `meta` declaration in the first 1024 bytes, `options.fallback`.
+    ///
+    /// @param data - Bytes of the document
+    /// @param options - Optional decoding hints
+    /// @param config - Optional configuration options
+    /// @returns A document whose `encoding` says how the bytes were decoded
+    ///
+    /// @example
+    /// ```javascript
+    /// const soup = Soup.fromBytes(new Uint8Array(await response.arrayBuffer()));
+    /// console.log(soup.encoding.name);
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an argument is rejected or the document fails to parse.
+    #[wasm_bindgen(js_name = "fromBytes")]
+    pub fn from_bytes(
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] data: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "DecodeOptions")] options: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "SoupConfig")] config: Option<
+            SoupConfigLike,
+        >,
+    ) -> Result<Self, JsValue> {
+        let data = bytes_arg(&data, "data")?;
+        let options = Options::from_arg(options, "options")?;
+        let label = options.string("encoding")?;
+        let fallback = options.string("fallback")?;
+        let core_config = SoupConfig::core_from_arg(config)?;
+        let mut decode = DecodeOptions::new();
+        if let Some(label) = &label {
+            decode = decode.label(label);
+        }
+        if let Some(fallback) = &fallback {
+            decode = decode.fallback(fallback);
+        }
+
+        let (soup, report) =
+            CoreSoup::parse_bytes(&data, &decode, core_config).map_err(js_error)?;
+        Ok(Self { inner: Rc::new(soup), encoding: Some(report) })
+    }
+
+    /// Get how the document was decoded.
+    ///
+    /// @returns The report for a document parsed from bytes, otherwise null
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of the JavaScript engine if the object cannot be filled.
+    #[wasm_bindgen(getter, unchecked_return_type = "EncodingReport | null")]
+    pub fn encoding(&self) -> Result<JsValue, JsValue> {
+        self.encoding.map_or(Ok(JsValue::NULL), report_to_js)
+    }
+
+    /// Get the text of the document with a separator and per-piece stripping.
+    ///
+    /// @param options - `separator` and `strip`; without them the result equals `text`
+    ///
+    /// # Errors
+    ///
+    /// Returns a `TypeError` if the options are rejected.
+    #[wasm_bindgen(js_name = "getText")]
+    pub fn get_text(
+        &self,
+        #[wasm_bindgen(unchecked_optional_param_type = "TextOptions")] options: JsValue,
+    ) -> Result<String, JsValue> {
+        extract_text(options, |options| self.inner.text_with(options))
     }
 
     /// Finds the first element matching a CSS selector.
@@ -215,7 +291,7 @@ impl Soup {
 
         let soup =
             CoreSoup::parse_fragment_with_config(&html, ctx, core_config).map_err(js_error)?;
-        Ok(Self { inner: Rc::new(soup) })
+        Ok(Self::from_core(soup))
     }
 
     // ==================== Extraction Methods ====================
@@ -278,7 +354,7 @@ impl Soup {
 
 impl Soup {
     pub(crate) fn from_core(soup: CoreSoup) -> Self {
-        Self { inner: Rc::new(soup) }
+        Self { inner: Rc::new(soup), encoding: None }
     }
 
     /// Returns a clone of the inner Rc for use by Tag.
@@ -286,4 +362,22 @@ impl Soup {
     pub fn inner_rc(&self) -> Rc<CoreSoup> {
         Rc::clone(&self.inner)
     }
+}
+
+fn report_to_js(report: EncodingReport) -> Result<JsValue, JsValue> {
+    let source = match report.source {
+        EncodingSource::Bom => "bom",
+        EncodingSource::Caller => "caller",
+        EncodingSource::Meta => "meta",
+        EncodingSource::Fallback => "fallback",
+    };
+    let object = Object::new();
+    for (key, value) in [
+        ("name", JsValue::from_str(report.name)),
+        ("source", JsValue::from_str(source)),
+        ("hadReplacements", JsValue::from_bool(report.had_replacements)),
+    ] {
+        Reflect::set(&object, &JsValue::from_str(key), &value)?;
+    }
+    Ok(object.into())
 }

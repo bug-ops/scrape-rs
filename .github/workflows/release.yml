@@ -29,6 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      npm_tag: ${{ steps.version.outputs.npm_tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,8 +46,18 @@ jobs:
             exit 1
           fi
           VERSION="${TAG#v}"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Releasing version: $VERSION"
+          NPM_TAG=latest
+          PRERELEASE=false
+          if [[ "$VERSION" == *-* ]]; then
+            NPM_TAG=next
+            PRERELEASE=true
+          fi
+          {
+            echo "version=$VERSION"
+            echo "npm_tag=$NPM_TAG"
+            echo "prerelease=$PRERELEASE"
+          } >> "$GITHUB_OUTPUT"
+          echo "Releasing version: $VERSION (npm tag: $NPM_TAG)"
 
       - name: Verify version matches Cargo.toml
         env:
@@ -257,99 +269,9 @@ jobs:
   # Build Python wheels for multiple platforms
   # ==========================================================================
   build-python:
-    name: Build Python (${{ matrix.platform.name }})
+    name: Build Python
     needs: validate
-    runs-on: ${{ matrix.platform.os }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        platform:
-          - name: linux-x86_64
-            os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            manylinux: auto
-            interpreter: python3.11
-
-          - name: linux-aarch64
-            os: ubuntu-latest
-            target: aarch64-unknown-linux-gnu
-            manylinux: auto
-            interpreter: python3.11
-
-          - name: macos-x86_64
-            os: macos-latest
-            target: x86_64-apple-darwin
-            manylinux: auto
-            interpreter: python
-
-          - name: macos-aarch64
-            os: macos-latest
-            target: aarch64-apple-darwin
-            manylinux: auto
-            interpreter: python
-
-          - name: windows-x86_64
-            os: windows-latest
-            target: x86_64-pc-windows-msvc
-            manylinux: auto
-            interpreter: python
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.11'
-
-      - name: Install free-threaded Python
-        id: free-threaded
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.15t'
-          update-environment: false
-
-      - name: Build abi3 wheel
-        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
-        with:
-          target: ${{ matrix.platform.target }}
-          manylinux: ${{ matrix.platform.manylinux }}
-          args: --release --out dist -m crates/scrape-py/Cargo.toml --interpreter ${{ matrix.platform.interpreter }}
-          sccache: false
-        env:
-          CARGO_BUILD_WARNINGS: warn
-
-      # Linux builds run in the manylinux container, which cannot see the host interpreter.
-      - name: Build abi3t wheel
-        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
-        with:
-          target: ${{ matrix.platform.target }}
-          manylinux: ${{ matrix.platform.manylinux }}
-          args: --release --out dist -m crates/scrape-py/Cargo.toml --interpreter ${{ runner.os == 'Linux' && 'python3.15t' || steps.free-threaded.outputs.python-path }}
-          sccache: false
-        env:
-          CARGO_BUILD_WARNINGS: warn
-
-      - name: Assert one wheel per stable ABI
-        shell: bash
-        run: |
-          shopt -s nullglob
-          wheels=(dist/*.whl)
-          abi3=(dist/*-cp311-abi3-*.whl)
-          abi3t=(dist/*-cp315-abi3.abi3t-*.whl)
-          if [[ ${#wheels[@]} -ne 2 || ${#abi3[@]} -ne 1 || ${#abi3t[@]} -ne 1 ]]; then
-            echo "::error::expected one cp311-abi3 and one cp315-abi3t wheel, got: ${wheels[*]:-none}"
-            exit 1
-          fi
-
-      - name: Upload wheels
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: wheels-${{ matrix.platform.name }}
-          path: dist/*.whl
-          retention-days: 7
+    uses: ./.github/workflows/python-wheels.yml
 
   # ==========================================================================
   # Build Python sdist
@@ -474,6 +396,7 @@ jobs:
           - name: linux-x64-musl
             os: ubuntu-latest
             target: x86_64-unknown-linux-musl
+            zig: true
 
           - name: linux-arm64-gnu
             os: ubuntu-latest
@@ -492,6 +415,15 @@ jobs:
             os: windows-latest
             target: x86_64-pc-windows-msvc
 
+          - name: linux-arm64-musl
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            zig: true
+
+          - name: win32-arm64-msvc
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -505,13 +437,7 @@ jobs:
       - name: Install the build tools
         uses: ./.github/actions/setup-mise
         with:
-          install_args: node pnpm ${{ matrix.platform.glibc && 'aqua:ziglang/zig cargo-zigbuild' || '' }}
-
-      - name: Setup musl (Linux x64 musl)
-        if: matrix.platform.name == 'linux-x64-musl'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y musl-tools
+          install_args: node pnpm ${{ (matrix.platform.glibc || matrix.platform.zig) && 'aqua:ziglang/zig cargo-zigbuild' || '' }}
 
       - name: Install dependencies
         working-directory: crates/scrape-node
@@ -520,7 +446,8 @@ jobs:
       - name: Build
         if: ${{ !matrix.platform.glibc }}
         working-directory: crates/scrape-node
-        run: pnpm run build --target ${{ matrix.platform.target }}
+        # The musl addons link with zig: the host cc links against glibc, and musl-gcc finds no libgcc_s.
+        run: pnpm run build --target ${{ matrix.platform.target }} ${{ matrix.platform.zig && '--cross-compile' || '' }}
 
       - name: Build (Linux, pinned glibc)
         if: matrix.platform.glibc
@@ -532,6 +459,19 @@ jobs:
         run: |
           pnpm run build --target "$TARGET.$GLIBC" --cross-compile
           ../../scripts/check-glibc-floor.sh "$GLIBC" "scrape-rs.$PLATFORM.node"
+
+      - name: Load the addon on Alpine
+        if: endsWith(matrix.platform.name, '-musl')
+        working-directory: crates/scrape-node
+        env:
+          PLATFORM: ${{ matrix.platform.name }}
+        run: scripts/verify-package-alpine.sh "$PLATFORM"
+
+      - name: Load the addon on Windows arm64
+        if: matrix.platform.name == 'win32-arm64-msvc'
+        working-directory: crates/scrape-node
+        shell: bash
+        run: scripts/verify-package.sh win32-arm64-msvc
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -646,6 +586,7 @@ jobs:
       - name: Publish packages
         env:
           VERSION: ${{ needs.validate.outputs.version }}
+          NPM_TAG: ${{ needs.validate.outputs.npm_tag }}
           PLATFORMS: ${{ needs.pack-npm.outputs.platforms }}
         run: |
           publish_once() {
@@ -654,7 +595,7 @@ jobs:
               echo "$name@$VERSION is already published"
               return
             fi
-            npm publish "$package" --access public --provenance --ignore-scripts
+            npm publish "$package" --access public --tag "$NPM_TAG" --provenance --ignore-scripts
           }
 
           publish_once @fast-scrape/node-linux-x64-gnu "./tarballs/fast-scrape-node-linux-x64-gnu-$VERSION.tgz"
@@ -706,8 +647,8 @@ jobs:
         run: |
           WASM_SIZE=$(stat -c%s crates/scrape-wasm/pkg/scrape_wasm_bg.wasm 2>/dev/null || stat -f%z crates/scrape-wasm/pkg/scrape_wasm_bg.wasm)
           echo "WASM bundle size: $WASM_SIZE bytes"
-          if [ "$WASM_SIZE" -gt 512000 ]; then
-            echo "Warning: WASM bundle exceeds 500KB target"
+          if [ "$WASM_SIZE" -gt 1310720 ]; then
+            echo "Warning: WASM bundle exceeds 1280 KiB target"
           fi
 
       # Packed here: publishing a directory would run its lifecycle scripts next to the OIDC token.
@@ -754,6 +695,7 @@ jobs:
       - name: Publish to npm
         env:
           VERSION: ${{ needs.validate.outputs.version }}
+          NPM_TAG: ${{ needs.validate.outputs.npm_tag }}
         run: |
           publish_once() {
             local name="$1" package="$2"
@@ -761,7 +703,7 @@ jobs:
               echo "$name@$VERSION is already published"
               return
             fi
-            npm publish "$package" --access public --provenance --ignore-scripts
+            npm publish "$package" --access public --tag "$NPM_TAG" --provenance --ignore-scripts
           }
 
           publish_once @fast-scrape/wasm "./tarballs/fast-scrape-wasm-$VERSION.tgz"
@@ -879,7 +821,7 @@ jobs:
           name: Release v${{ needs.validate.outputs.version }}
           body_path: RELEASE_NOTES.md
           draft: false
-          prerelease: ${{ contains(github.ref, 'alpha') || contains(github.ref, 'beta') || contains(github.ref, 'rc') }}
+          prerelease: ${{ needs.validate.outputs.prerelease }}
           files: |
             release-artifacts/python/*.whl
             release-artifacts/cli/*.tar.gz

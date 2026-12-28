@@ -16,8 +16,11 @@ use html5ever::{
     tendril::StrTendril,
 };
 
-use super::{ParseConfig, ParseError, ParseResult, is_html_whitespace};
-use crate::dom::{Attributes, Building, DocumentImpl, Namespace, NodeId, NodeKind};
+use super::{ParseError, ParseResult, is_html_whitespace};
+use crate::{
+    SoupConfig,
+    dom::{Attributes, Building, DocumentImpl, Namespace, NodeId, NodeKind},
+};
 
 // ── Handle ───────────────────────────────────────────────────────────────────
 
@@ -97,9 +100,9 @@ impl<T: Default> NodeTable<T> {
 
 struct SinkInner {
     document: DocumentImpl<Building>,
-    config: ParseConfig,
+    config: SoupConfig,
     /// Depth of each `NodeId`, used for max-depth enforcement.
-    depth_map: NodeTable<usize>,
+    depth_map: NodeTable<u32>,
     /// Depth of the root element: a fragment's hidden `html` wrapper is charged as in a document.
     root_depth: usize,
     /// Whitespace held back until more text shows whether it belongs to a longer run; html5ever
@@ -110,10 +113,12 @@ struct SinkInner {
     blank_before_table: NodeTable<Option<StrTendril>>,
     /// Comments seen before the root element, which adopts them.
     leading_comments: Vec<NodeId>,
-    /// Set to `true` when max depth was exceeded during parsing.
-    depth_exceeded: bool,
-    /// First error reported by html5ever; only one is kept so memory stays O(1).
-    first_error: Option<Cow<'static, str>>,
+    /// Source line of the token being processed, counted from 1.
+    line: usize,
+    /// Line at which max depth was first exceeded.
+    depth_exceeded_at: Option<usize>,
+    /// First error reported by html5ever with its line; only one is kept so memory stays O(1).
+    first_error: Option<(usize, Cow<'static, str>)>,
     /// Set of nodes that are `MathML` annotation-xml integration points.
     mathml_annotation_integration_points: HashSet<NodeId>,
     /// Attribute names of the elements that repeated tags add to; scanning them per name would be
@@ -122,7 +127,7 @@ struct SinkInner {
 }
 
 impl SinkInner {
-    fn new(config: ParseConfig, capacity: usize) -> Self {
+    fn new(config: SoupConfig, capacity: usize) -> Self {
         Self {
             document: DocumentImpl::<Building>::with_capacity(capacity),
             config,
@@ -131,7 +136,8 @@ impl SinkInner {
             pending_blank: None,
             blank_before_table: NodeTable::default(),
             leading_comments: Vec::new(),
-            depth_exceeded: false,
+            line: 1,
+            depth_exceeded_at: None,
             first_error: None,
             mathml_annotation_integration_points: HashSet::new(),
             merged_names: NodeTable::default(),
@@ -140,13 +146,24 @@ impl SinkInner {
 
     /// Records `depth` for `node`, flagging the parse when it is over the limit.
     fn set_depth(&mut self, node: NodeId, depth: usize) {
-        self.depth_exceeded |= depth > self.config.max_depth;
-        *self.depth_map.entry(node) = depth;
+        if depth > self.config.max_depth {
+            self.exceed_depth();
+        }
+        self.store_depth(node, depth);
+    }
+
+    /// A depth beyond `u32` is over any reachable limit, so saturating loses nothing.
+    fn store_depth(&mut self, node: NodeId, depth: usize) {
+        *self.depth_map.entry(node) = u32::try_from(depth).unwrap_or(u32::MAX);
+    }
+
+    fn exceed_depth(&mut self) {
+        self.depth_exceeded_at.get_or_insert(self.line);
     }
 
     /// Returns the recorded depth of `node`, or 0 before it has one.
     fn depth(&self, node: NodeId) -> usize {
-        self.depth_map.get(node).copied().unwrap_or_default()
+        self.depth_map.get(node).map_or(0, |&depth| depth as usize)
     }
 
     /// Recalculates `depth_map` for `node` and all its descendants,
@@ -281,17 +298,17 @@ impl SinkInner {
             _ => parent_depth + 1,
         };
         if child_depth > self.config.max_depth {
-            self.depth_exceeded = true;
+            self.exceed_depth();
             return;
         }
-        *self.depth_map.entry(child_id) = child_depth;
+        self.store_depth(child_id, child_depth);
         // The adoption agency fills an element while it is detached, so its subtree moves with it.
         if self.document.first_child(child_id).is_some() {
             self.recalc_subtree_depths(child_id, child_depth);
         }
         // Template contents are detached, so they inherit the template's depth explicitly.
         if let Some(contents_id) = child.template_contents_id() {
-            *self.depth_map.entry(contents_id) = child_depth;
+            self.store_depth(contents_id, child_depth);
         }
 
         match parent {
@@ -324,15 +341,12 @@ impl SinkInner {
     /// Applies the error policy: the depth limit always fails, html5ever
     /// diagnostics only fail in strict mode.
     fn check(&mut self) -> ParseResult<()> {
-        if self.depth_exceeded {
-            return Err(ParseError::MaxDepthExceeded {
-                max_depth: self.config.max_depth,
-                span: None,
-            });
+        if let Some(line) = self.depth_exceeded_at {
+            return Err(ParseError::MaxDepthExceeded { max_depth: self.config.max_depth, line });
         }
         match self.first_error.take() {
-            Some(message) if self.config.strict_mode => {
-                Err(ParseError::MalformedHtml { message: message.into_owned(), span: None })
+            Some((line, message)) if self.config.strict_mode => {
+                Err(ParseError::MalformedHtml { message: message.into_owned(), line })
             }
             _ => Ok(()),
         }
@@ -425,7 +439,7 @@ pub struct DocBuilderSink {
 
 impl DocBuilderSink {
     /// Creates a new sink with the given parse configuration and arena capacity.
-    pub(crate) fn new(config: ParseConfig, capacity: usize) -> Self {
+    pub(crate) fn new(config: SoupConfig, capacity: usize) -> Self {
         Self {
             inner: RefCell::new(SinkInner::new(config, capacity)),
             qual_names: RefCell::new(NodeTable::with_capacity(capacity)),
@@ -469,7 +483,12 @@ impl TreeSink for DocBuilderSink {
     }
 
     fn parse_error(&self, msg: Cow<'static, str>) {
-        self.inner.borrow_mut().first_error.get_or_insert(msg);
+        let inner = &mut *self.inner.borrow_mut();
+        inner.first_error.get_or_insert((inner.line, msg));
+    }
+
+    fn set_current_line(&self, line_number: u64) {
+        self.inner.borrow_mut().line = usize::try_from(line_number).unwrap_or(usize::MAX);
     }
 
     fn get_document(&self) -> Self::Handle {
@@ -624,7 +643,7 @@ impl TreeSink for DocBuilderSink {
 /// Builds a `DocBuilderSink`, parses a full HTML document, and returns the result.
 pub fn parse_html_document(
     html: &str,
-    config: &ParseConfig,
+    config: &SoupConfig,
     capacity: usize,
 ) -> ParseResult<crate::dom::Document> {
     use html5ever::{ParseOpts, parse_document, tendril::TendrilSink};
@@ -641,7 +660,7 @@ pub fn parse_html_document(
 pub fn parse_html_fragment(
     html: &str,
     context: &str,
-    config: &ParseConfig,
+    config: &SoupConfig,
 ) -> ParseResult<crate::dom::Document> {
     use html5ever::{ParseOpts, parse_fragment as html5ever_parse_fragment, tendril::TendrilSink};
     use markup5ever::QualName;
@@ -742,7 +761,7 @@ mod tests {
 
     #[test]
     fn test_same_node() {
-        let sink = DocBuilderSink::new(ParseConfig::default(), 16);
+        let sink = DocBuilderSink::new(SoupConfig::default(), 16);
         let a = SinkHandle::Node(NodeId::new(1));
         let b = SinkHandle::Node(NodeId::new(1));
         let c = SinkHandle::Node(NodeId::new(2));
@@ -768,7 +787,7 @@ mod tests {
 
     #[test]
     fn test_text_coalescing_in_h1() {
-        let config = ParseConfig { preserve_whitespace: true, ..ParseConfig::default() };
+        let config = SoupConfig { preserve_whitespace: true, ..SoupConfig::default() };
         let doc =
             parse_html_document("<html><body><h1>Hello World</h1></body></html>", &config, 64)
                 .expect("parse failed");

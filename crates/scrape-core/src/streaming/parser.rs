@@ -18,7 +18,7 @@ use lol_html::{
 use crate::{
     Error, Result,
     streaming::{
-        StreamingConfig, StreamingElement,
+        StreamingConfig, StreamingElement, StreamingFailure,
         handlers::{Handler, Registration},
     },
 };
@@ -74,6 +74,7 @@ pub struct IdleData {
 /// Data owned while chunks are being written.
 pub struct ProcessingData {
     rewriter: RewriterSlot,
+    max_memory: usize,
     bytes_processed: usize,
     elements: Arc<AtomicUsize>,
     text_nodes: Arc<AtomicUsize>,
@@ -159,16 +160,20 @@ impl StreamingSoup<state::Idle> {
     fn register(&mut self, selector: &str, handler: Handler) -> Result<&mut Self> {
         let selector = selector
             .parse::<Selector>()
-            .map_err(|e| Error::streaming_selector_error(format!("{selector:?}: {e}")))?;
+            .map_err(|e| Error::Streaming(StreamingFailure::selector(selector, e)))?;
         self.data.handlers.push((selector, handler));
         Ok(self)
     }
 
     /// Registers a handler for elements matching the given selector.
     ///
+    /// Attribute selectors compare the value as written in the source, without decoding
+    /// character references: `a[title="A & B"]` does not match `title="A &amp; B"`, although
+    /// [`Soup`](crate::Soup) selectors and [`StreamingElement::get_attribute`] see `A & B`.
+    ///
     /// # Errors
     ///
-    /// Returns [`Error::StreamingSelectorError`] if the selector is empty or unsupported.
+    /// Returns [`Error::Streaming`] if the selector is empty or unsupported.
     ///
     /// # Examples
     ///
@@ -188,12 +193,13 @@ impl StreamingSoup<state::Idle> {
 
     /// Registers a handler for text within elements matching the selector.
     ///
+    /// Attribute selectors compare undecoded values, as for [`on_element`](Self::on_element).
     /// One text node may arrive in several chunks. The text is passed as it appears in the
     /// source: character references such as `&amp;` are not decoded.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::StreamingSelectorError`] if the selector is empty or unsupported.
+    /// Returns [`Error::Streaming`] if the selector is empty or unsupported.
     ///
     /// # Examples
     ///
@@ -217,10 +223,11 @@ impl StreamingSoup<state::Idle> {
     /// Registers a handler for the end tags of elements matching the given selector.
     ///
     /// Void and implicitly closed elements have no end tag and never reach the handler.
+    /// Attribute selectors compare undecoded values, as for [`on_element`](Self::on_element).
     ///
     /// # Errors
     ///
-    /// Returns [`Error::StreamingSelectorError`] if the selector is empty or unsupported.
+    /// Returns [`Error::Streaming`] if the selector is empty or unsupported.
     ///
     /// # Examples
     ///
@@ -280,9 +287,14 @@ impl StreamingSoup<state::Idle> {
 
         let mut settings = Settings::new_send()
             .with_strict(config.strict_mode)
-            .with_memory_settings(MemorySettings::new().with_preallocated_parsing_buffer_size(
-                config.buffer_size.min(MAX_PREALLOCATED_BUFFER),
-            ))
+            .with_memory_settings(
+                MemorySettings::new()
+                    // `lol_html` asserts that the preallocation fits in the limit.
+                    .with_preallocated_parsing_buffer_size(
+                        config.buffer_size.min(MAX_PREALLOCATED_BUFFER).min(config.max_memory),
+                    )
+                    .with_max_allowed_memory_usage(config.max_memory),
+            )
             .with_adjust_charset_on_meta_tag(true);
         for (selector, handler) in handlers {
             let content_handlers = match handler {
@@ -298,6 +310,7 @@ impl StreamingSoup<state::Idle> {
         StreamingSoup {
             data: ProcessingData {
                 rewriter: RewriterSlot::Active(Box::new(rewriter)),
+                max_memory: config.max_memory,
                 bytes_processed: 0,
                 elements,
                 text_nodes,
@@ -353,13 +366,14 @@ fn end_tag_handler(handler: super::handlers::EndTagFn) -> ContentHandlers {
 }
 
 /// Returns a handler's own error unchanged and wraps everything else.
-fn rewriting_error(error: RewritingError) -> Error {
+fn rewriting_error(error: RewritingError, max_memory: usize) -> Error {
     match error {
+        RewritingError::MemoryLimitExceeded(_) => Error::StreamingMemoryLimit { max_memory },
         RewritingError::ContentHandlerError(source) => match source.downcast::<Error>() {
             Ok(error) => *error,
             Err(source) => Error::handler_error(source.to_string()),
         },
-        other => Error::handler_error(format!("rewriting failed: {other}")),
+        other => Error::Streaming(StreamingFailure::rewriting(other)),
     }
 }
 
@@ -370,9 +384,10 @@ impl StreamingSoup<state::Processing> {
     ///
     /// # Errors
     ///
-    /// Returns a handler's error unchanged, or [`Error::HandlerError`] if rewriting fails.
-    /// The stream is unusable afterwards: every later call returns
-    /// [`Error::InvalidStreamingState`].
+    /// Returns a handler's error unchanged, [`Error::StreamingMemoryLimit`] if more than
+    /// [`StreamingConfig::max_memory`](crate::StreamingConfig::max_memory) bytes are needed, or
+    /// [`Error::Streaming`] if rewriting fails otherwise. The stream is unusable afterwards:
+    /// every later call returns [`Error::InvalidStreamingState`].
     ///
     /// # Examples
     ///
@@ -386,7 +401,8 @@ impl StreamingSoup<state::Processing> {
     pub fn write(&mut self, chunk: &[u8]) -> Result<()> {
         let mut rewriter = self.data.rewriter.take()?;
         self.data.bytes_processed += chunk.len();
-        rewriter.write(chunk).map_err(rewriting_error)?;
+        let max_memory = self.data.max_memory;
+        rewriter.write(chunk).map_err(|error| rewriting_error(error, max_memory))?;
         self.data.rewriter = RewriterSlot::Active(rewriter);
         Ok(())
     }
@@ -409,7 +425,8 @@ impl StreamingSoup<state::Processing> {
     ///
     /// Same as [`write`](Self::write).
     pub fn end(mut self) -> Result<StreamingSoup<state::Finished>> {
-        self.data.rewriter.take()?.end().map_err(rewriting_error)?;
+        let max_memory = self.data.max_memory;
+        self.data.rewriter.take()?.end().map_err(|error| rewriting_error(error, max_memory))?;
         Ok(StreamingSoup {
             data: StreamingStats {
                 bytes_processed: self.data.bytes_processed,
@@ -482,6 +499,38 @@ mod tests {
         let mut streaming = StreamingSoup::new();
         let result = streaming.on_element("", |_el| Ok(()));
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_unterminated_tag_counts_only_when_a_handler_needs_it() {
+        let feed = |selector: &str| {
+            let config = StreamingConfig::new().max_memory(64 * 1024);
+            let mut streaming = StreamingSoup::with_config(config);
+            streaming.on_element(selector, |_| Ok(())).unwrap();
+            let mut processor = streaming.start();
+            processor.write(b"<a title=\"").unwrap();
+            (0..64).try_for_each(|_| processor.write(&[b'x'; 4096]))
+        };
+
+        assert!(matches!(feed("a"), Err(Error::StreamingMemoryLimit { max_memory: 65536 })));
+        assert!(feed("p").is_ok());
+    }
+
+    #[test]
+    fn test_limit_below_the_buffer_size_does_not_panic() {
+        for max_memory in [0, 1, 100] {
+            let mut streaming =
+                StreamingSoup::with_config(StreamingConfig::new().max_memory(max_memory));
+            streaming.on_element("p", |_| Ok(())).unwrap();
+            let mut processor = streaming.start();
+
+            let result = processor.write(b"<p><i>x").and_then(|()| processor.end().map(drop));
+
+            assert!(
+                matches!(result, Ok(()) | Err(Error::StreamingMemoryLimit { .. })),
+                "{max_memory}: {result:?}"
+            );
+        }
     }
 
     #[test]

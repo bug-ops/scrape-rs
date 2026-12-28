@@ -44,6 +44,160 @@ export declare class SoupConfig {
 	includeComments: boolean;
 }
 
+/** How `getText` joins the pieces of text. */
+export interface TextOptions {
+	/** Text put between two pieces. Default: "" */
+	separator?: string;
+
+	/** Trim each piece and skip the empty ones. Default: false */
+	strip?: boolean;
+}
+
+/** Hints for `Soup.fromBytes`. A label that names no encoding is ignored. */
+export interface DecodeOptions {
+	/**
+	 * Label from the transport, such as the charset of a `Content-Type` header. It wins over a
+	 * `meta` declaration and loses to a byte order mark.
+	 */
+	encoding?: string;
+
+	/**
+	 * Encoding used when nothing declares one. Default: UTF-8 if the input is valid UTF-8,
+	 * windows-1252 otherwise
+	 */
+	fallback?: string;
+}
+
+/** How a document given as bytes was decoded. */
+export interface EncodingReport {
+	/** Name of the encoding in the WHATWG Encoding Standard, such as `windows-1251`. */
+	name: string;
+
+	/** The rule that chose the encoding. */
+	source: "bom" | "caller" | "meta" | "fallback";
+
+	/** Whether malformed input was replaced with U+FFFD. */
+	hadReplacements: boolean;
+}
+
+/** Options of a `StreamingSoup`. */
+export interface StreamingOptions {
+	/** Limit of the memory the parser holds, in bytes, 0 to 4294967295. Default: 67108864 */
+	maxMemory?: number;
+}
+
+/** How new content is read. */
+export interface ContentOptions {
+	/** Insert the content as HTML instead of escaping it. Default: false */
+	html?: boolean;
+}
+
+/**
+ * The element a handler of `StreamingSoup.onElement` receives.
+ *
+ * Its edits are applied when the handler returns; reads reflect earlier edits. Every method
+ * throws once the handler has returned.
+ */
+export declare class StreamingElement {
+	private constructor();
+
+	/** Get the tag name. */
+	tagName(): string;
+
+	/** Check if the element has an attribute. */
+	hasAttribute(name: string): boolean;
+
+	/** Get an attribute value with character references decoded. */
+	getAttribute(name: string): string | undefined;
+
+	/** Get all attributes as `[name, value]` pairs. */
+	attributes(): [string, string][];
+
+	/**
+	 * Set an attribute; the value is plain text and is escaped in the output.
+	 * @throws Error if the name is invalid
+	 */
+	setAttribute(name: string, value: string): void;
+
+	/** Remove an attribute, if it exists. */
+	removeAttribute(name: string): void;
+
+	/** Insert content before the element. */
+	before(content: string, options?: ContentOptions | null): void;
+
+	/** Insert content after the element. */
+	after(content: string, options?: ContentOptions | null): void;
+
+	/** Insert content as the first child of the element. */
+	prepend(content: string, options?: ContentOptions | null): void;
+
+	/** Insert content as the last child of the element. */
+	append(content: string, options?: ContentOptions | null): void;
+
+	/** Replace the children of the element. */
+	setInnerContent(content: string, options?: ContentOptions | null): void;
+
+	/** Replace the element with the content. */
+	replace(content: string, options?: ContentOptions | null): void;
+
+	/** Remove the element and its content. */
+	remove(): void;
+
+	/** Remove the element but keep its content. */
+	removeAndKeepContent(): void;
+}
+
+/**
+ * Parses and rewrites HTML chunk by chunk without building a document.
+ *
+ * Register the handlers, write the chunks, then call `end`. The bytes that `write` and `end`
+ * return, put together, are the rewritten document. A handler that throws ends the stream, and
+ * `write` or `end` throws what the handler threw.
+ *
+ * Attribute selectors compare values as written in the source, and text arrives undecoded.
+ */
+export declare class StreamingSoup {
+	/**
+	 * Create a stream.
+	 * @param options - Optional memory limit
+	 */
+	constructor(options?: StreamingOptions | null);
+
+	/**
+	 * Call `handler` for every element that matches the selector.
+	 * @param selector - CSS selector; sibling combinators and pseudo-classes that need later
+	 *   input, such as `:last-child`, are rejected
+	 * @param handler - Called with the element, which can be used only until it returns; it must
+	 *   be synchronous, and a promise it returns makes `write` or `end` throw a `TypeError`
+	 * @throws Error if the selector is rejected or a chunk has been written already
+	 */
+	onElement(selector: string, handler: (el: StreamingElement) => void): void;
+
+	/**
+	 * Call `handler` with the text inside elements that match the selector, in pieces.
+	 * @param selector - CSS selector
+	 * @param handler - Synchronous; called with each piece, as written in the source
+	 * @throws Error if the selector is rejected or a chunk has been written already
+	 */
+	onText(selector: string, handler: (text: string) => void): void;
+
+	/**
+	 * Process a chunk of the document.
+	 * @param chunk - Bytes of the document; tags and text may be split between chunks
+	 * @returns The rewritten output that is available so far
+	 * @throws What a handler threw, or an Error if the memory limit is exceeded or the stream
+	 *   cannot be used
+	 */
+	write(chunk: Uint8Array): Uint8Array;
+
+	/**
+	 * Process the rest of the input and close the stream.
+	 * @returns The rest of the rewritten output
+	 * @throws As `write`
+	 */
+	end(): Uint8Array;
+}
+
 /** An HTML element in the DOM tree. */
 export declare class Tag {
 	/** Returns the tag name (e.g., 'div', 'span'). */
@@ -51,6 +205,12 @@ export declare class Tag {
 
 	/** Returns the text content of this element and all descendants. */
 	readonly text: string;
+
+	/**
+	 * Get the text of this element with a separator and per-piece stripping.
+	 * @param options - Without them the result equals `text`
+	 */
+	getText(options?: TextOptions | null): string;
 
 	/** Returns the inner HTML content (excluding this element's tags). */
 	readonly innerHTML: string;
@@ -231,6 +391,29 @@ export declare class Soup {
 	 * @throws Error if `maxDepth` is exceeded, or in strict mode on malformed HTML
 	 */
 	constructor(html: string, config?: SoupConfig | null);
+
+	/**
+	 * Parses HTML from bytes, detecting their encoding: byte order mark, `options.encoding`,
+	 * `meta` declaration in the first 1024 bytes, then `options.fallback`.
+	 * @param data - Bytes of the document
+	 * @param options - Optional decoding hints
+	 * @param config - Optional configuration options
+	 * @throws Error if `maxDepth` is exceeded, or in strict mode on malformed HTML
+	 */
+	static fromBytes(
+		data: Uint8Array,
+		options?: DecodeOptions | null,
+		config?: SoupConfig | null,
+	): Soup;
+
+	/** How the document was decoded; null unless it was parsed from bytes. */
+	readonly encoding: EncodingReport | null;
+
+	/**
+	 * Get the text of the document with a separator and per-piece stripping.
+	 * @param options - Without them the result equals `text`
+	 */
+	getText(options?: TextOptions | null): string;
 
 	/**
 	 * Parse an HTML fragment without the html and body wrappers.

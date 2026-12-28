@@ -240,7 +240,7 @@ flowchart LR
 **Context**: `span` always `None`; `line()`/`column()`/`span_context()` unreachable from real parses.
 **Spec reference**: [[spec#FR-PARSE-032]]
 **Acceptance criteria**:
-- [ ] either map html5ever errors and depth overflows to `SourceSpan` or remove the dead API and Display suffix
+- [x] either map html5ever errors and depth overflows to `SourceSpan` or remove the dead API and Display suffix
 **Dependencies**: T-PARSE-018
 **Files**: `crates/scrape-core/src/parser/sink.rs`, `crates/scrape-core/src/parser/error.rs`, `crates/scrape-core/src/error.rs`
 **Complexity**: high
@@ -249,7 +249,7 @@ flowchart LR
 **Context**: Never constructed; breaking change under `#[non_exhaustive]` still needs a CHANGELOG entry.
 **Spec reference**: [[spec#FR-PARSE-031]]
 **Acceptance criteria**:
-- [ ] variant removed or a producer added; CHANGELOG updated
+- [x] variant removed or a producer added; CHANGELOG updated
 **Dependencies**: T-PARSE-018
 **Files**: `crates/scrape-core/src/parser/error.rs`, `CHANGELOG.md`
 **Complexity**: low

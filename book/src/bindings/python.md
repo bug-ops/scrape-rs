@@ -15,7 +15,7 @@ import scrape_rs
 print(scrape_rs.__version__)  # 0.3.0
 ```
 
-The distribution is called `fast-scrape`, the import name is `scrape_rs`. Wheels use the stable `abi3` interface, and free-threaded Python 3.15t is supported. The package includes type stubs (`py.typed`), so editors and `mypy` understand the API. It is currently classified as Alpha on PyPI.
+The distribution is called `fast-scrape`, the import name is `scrape_rs`. Wheels use the stable `abi3` interface, and free-threaded Python 3.15t is supported. They are published for Linux (glibc and musl, x86_64 and aarch64), macOS (x86_64 and aarch64), and Windows (x86_64 and arm64). The package includes type stubs (`py.typed`), so editors and `mypy` understand the API. It is currently classified as Alpha on PyPI.
 
 ## A complete example
 
@@ -47,9 +47,10 @@ Anything that is a value is a property (no parentheses); anything that takes an 
 | `root`, `title`, `text` | property | `name`, `text`, `inner_html`, `outer_html` | property |
 | `find`, `find_all`, `select` | method | `attrs`, `classes` | property |
 | `find_compiled`, `select_compiled` | method | `parent`, `children`, `next_sibling`, `prev_sibling` | property |
-| `select_text`, `select_attr` | method | `descendants`, `ancestors`, `parents`, `siblings`, `next_siblings`, `prev_siblings` | property |
+| `select_text`, `select_attr`, `get_text(separator="", strip=False)` | method | `descendants`, `ancestors`, `parents`, `siblings`, `next_siblings`, `prev_siblings` | property |
 | `to_html()` | method | `get(name, default=None)`, `has_attr(name)`, `has_class(name)`, `closest(sel)`, `matches(sel)` | method |
-| `Soup.parse_fragment(...)`, `Soup.from_file(...)` | static method | `find`, `find_all`, `select`, `select_text`, `select_attr`, `text_nodes()` | method |
+| `Soup.parse_fragment(...)`, `Soup.from_file(...)`, `Soup.from_bytes(...)` | static method | `find`, `find_all`, `select`, `select_text`, `select_attr`, `get_text`, `text_nodes()` | method |
+| `encoding` | property | | |
 
 Note `text_nodes()` is a method in Python, whereas JavaScript exposes the same data as the property `textNodes`.
 
@@ -88,9 +89,9 @@ A `Tag` is always truthy, also without child elements. A `Soup` defines only `__
 
 ```python
 try:
-    soup.find("li:has(a)")
+    soup.find("li:hover")
 except ValueError as error:
-    print(error)  # invalid selector at line 1, column 10: unsupported pseudo-class or pseudo-element
+    print(error)  # invalid selector at line 1, column 9: unsupported pseudo-class or pseudo-element
 ```
 
 ## Configuration
@@ -119,6 +120,10 @@ soups = parse_batch(pages, config=SoupConfig(max_depth=64))
 
 Parsing releases the GIL, so other Python threads keep running. See [Batch and Parallel Parsing](../advanced/batch.md).
 
+## Bytes and streaming
+
+`Soup.from_bytes(data, encoding=None, *, fallback=None, config=None)` detects the encoding, and `soup.encoding` reports it; see [Parse bytes](../basics/parsing.md#parse-bytes). `StreamingSoup` rewrites or scans HTML chunk by chunk; see [Streaming Parser](../advanced/streaming.md#python-nodejs-and-webassembly).
+
 ## Type hints
 
 The stubs describe the real API, so annotations work as you expect:
@@ -136,7 +141,7 @@ def first_link(tag: Tag) -> str | None:
 
 ## Not available in Python
 
-- Streaming parsing, and `explain` (use the CLI `--explain` for the latter).
+- `explain` (use the CLI `--explain`), and end-tag handlers in streaming.
 - Modifying the tree.
 - `Tag.attr(name)`: Python uses `get` and `tag[name]` instead (Node.js and WebAssembly also offer `attr`).
 

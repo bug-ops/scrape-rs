@@ -80,9 +80,9 @@ WHEN an index outside the arena is requested via `get`/`get_mut` THE SYSTEM SHAL
 **Verified by**: `dom/arena.rs` tests `get_returns_none_for_invalid_index`, `index_operator_accesses_items`, `index_mut_allows_modification` (the panic path is not tested)
 
 ### FR-DOM-003: Opaque node handle
-THE SYSTEM SHALL identify nodes by `NodeId`, a `Copy + Eq + Hash` wrapper over `usize` whose constructor and raw value are `pub(crate)`, so external code cannot forge ids.
+THE SYSTEM SHALL identify nodes by `NodeId`, a `Copy + Eq + Hash` newtype over `NonZeroU32` (so `Option<NodeId>` is 4 bytes) whose constructor and raw value are `pub(crate)`; creating more than `u32::MAX - 1` nodes panics like a `Vec` capacity overflow.
 **Priority**: must
-**Source**: `dom/node.rs` (`NodeId`)
+**Source**: `crates/scrape-core/src/dom/`
 **Verified by**: `dom/node.rs` test `node_id_equality`; out-of-range ids tolerated by `Tag::new` in `tests/acceptance_275.rs` `test_tag_new_out_of_range_id_yields_nothing`
 
 ### FR-DOM-004: Node kinds
@@ -253,16 +253,10 @@ THE SYSTEM SHALL provide `get(id) -> Option<&Node>`, `len()`, `is_empty()` and `
 **Source**: `dom/document.rs` (`impl<S: DocumentState> DocumentImpl<S>`)
 **Verified by**: `dom/document.rs` test `document_create_element`; `parser/tests.rs` uses `nodes()`
 
-### FR-DOM-032: Sealed node-type markers
-THE SYSTEM SHALL provide sealed marker types `ElementMarker`, `TextMarker`, `CommentMarker` implementing `NodeType::type_name()` returning `"element"`, `"text"`, `"comment"`.
-**Priority**: could
-**Source**: `dom/node_type.rs`
-**Verified by**: `dom/node_type.rs` tests `type_names`, `markers_are_zero_sized`, `markers_are_copy`
-
 ### FR-DOM-033: Public export surface
-THE SYSTEM SHALL re-export from the crate root `Document`, `DocumentImpl`, `DocumentIndex`, the three states and state traits, `Node`, `NodeId`, `NodeKind`, `NodeType` and markers, `TagId` and all iterator types, while the `dom` module itself, `Arena` and `Node` fields stay private.
+THE SYSTEM SHALL re-export from the crate root the document types, `DocumentIndex`, the three states and state traits, `Node`, `NodeId`, `NodeKind`, `TagId` and the iterator types; the node-type markers, the `NodeType` trait and `NodeKind::as_element_name` do not exist.
 **Priority**: must
-**Source**: `crates/scrape-core/src/lib.rs` (`pub use dom::{...}`), `dom/mod.rs`
+**Source**: `crates/scrape-core/src/lib.rs`
 **Verified by**: doctests importing `scrape_core::{Building, DocumentImpl}`
 
 ## 4. Non-Functional Requirements
@@ -283,7 +277,7 @@ The module SHALL contain no `unsafe` (workspace `unsafe_code = deny`) and traver
 Navigation methods SHALL never panic for invalid ids. Source: `dom/document.rs`.
 
 ### NFR-MNT-DOM-001: Sealed extension points
-`DocumentState` and `NodeType` SHALL be sealed so new states/kinds can be added without a breaking change. Source: `dom/state.rs`, `dom/node_type.rs`.
+`DocumentState` SHALL be sealed so new states can be added without a breaking change. Source: `dom/state.rs`.
 
 ### NFR-COM-DOM-001: Zero-cost state markers
 State and node-type markers SHALL be zero-sized. Verified by `states_are_zero_sized`, `markers_are_zero_sized`.
@@ -378,9 +372,6 @@ classDiagram
 
 > [!question] Silent failure on invalid ids in release builds
 > `append_child` validates ids with `debug_assert!` only. The method is crate-private and its callers are the parser, so ids are always valid.
-
-> [!question] Deprecated alias retained
-> `NodeKind::as_element_name` is `#[deprecated(since = "0.2.0")]` (`dom/node.rs`), contradicting the pre-1.0 "remove obsolete constructs" rule; it also has no test.
 
 > [!question] Synthetic template-contents nodes leak through `nodes()`/`len()`
 > Template contents are stored as an element named `template-contents` that is allocated in the arena, so `Document::len()` and `nodes()` include these hidden elements (`parser/sink.rs` `make_element`). Consumers iterating `nodes()` can observe a tag that never appears in the source.

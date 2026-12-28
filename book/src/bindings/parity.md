@@ -22,6 +22,9 @@ All four libraries wrap the same Rust core, so they find the same elements and r
 | Parse a fragment | `parse_fragment[_with_context\|_with_config]` | `Soup.parse_fragment(html, context=None, config=None)` | `Soup.parseFragment(html, context?, config?)` | `Soup.parseFragment(html, context?, config?)` |
 | Compile a selector | `CompiledSelector::compile(sel)` | `compile_selector(sel)` | `CompiledSelector.compile(sel)` | `CompiledSelector.compile(sel)` |
 | Parse a batch | `parallel::parse_batch_with_config` | `parse_batch(docs, n_threads=None, config=None)` | `parseBatch(docs, config?)` | `parseBatch(docs, config?)` (sequential) |
+| Parse bytes | `Soup::parse_bytes(bytes, &options, config)` | `Soup.from_bytes(data, encoding=None, *, fallback=None, config=None)` | `Soup.fromBytes(data, options?, config?)` | `Soup.fromBytes(data, options?, config?)` |
+| Stream | `StreamingSoup` (feature `streaming`) | `StreamingSoup` | `StreamingSoup` | `StreamingSoup` |
+| Async parse | n/a | n/a | `Soup.parseAsync`, `Soup.fromFileAsync`, `parseBatchAsync` | not available |
 | Version | n/a | `scrape_rs.__version__` | `version()` | `version()` |
 | Config type | `SoupConfig` + builder | `SoupConfig(...)` | plain object | `SoupConfig` class with setters |
 
@@ -37,6 +40,8 @@ All four libraries wrap the same Rust core, so they find the same elements and r
 | Root element | `root()` | `root` | `root` |
 | Title | `title()` | `title` | `title` |
 | All text | `text()` | `text` | `text` |
+| Joined text | `text_with(&options)` | `get_text(separator="", strip=False)` | `getText({ separator, strip })` |
+| Detected encoding | returned by `parse_bytes` | `encoding` | `encoding` |
 | Serialize | `to_html()` | `to_html()` | `toHtml()` |
 | Node count | `document().len()` | `len(soup)` | `length` |
 
@@ -46,6 +51,7 @@ All four libraries wrap the same Rust core, so they find the same elements and r
 |--------|------|--------|-----------------------|
 | Name | `name()` | `name` | `name` |
 | Text | `text()` | `text` | `text` |
+| Joined text | `text_with(&options)` | `get_text(...)` | `getText(...)` |
 | Inner / outer HTML | `inner_html()`, `outer_html()` | `inner_html`, `outer_html` | `innerHTML`, `outerHTML` |
 | Attribute | `get(n)` | `get(n, default=None)`, `tag[n]` | `get(n)`, `attr(n)` |
 | Has attribute | `has_attr(n)` | `has_attr(n)`, `n in tag` | `hasAttr(n)` |
@@ -76,7 +82,7 @@ All four libraries wrap the same Rust core, so they find the same elements and r
 - An invalid selector gives the same error text, for example `invalid selector at line 1, column 5: unexpected end of input`.
 - Defaults: `max_depth` 512, everything else `false`.
 
-All four bindings run a shared test fixture of 36 cases against the Rust results (parse, find, navigation, text), which is what keeps the core behaviors aligned.
+The bindings run shared test fixtures against the same expected results as Rust, which is what keeps the core behaviors aligned.
 
 ## Differences to remember
 
@@ -94,10 +100,11 @@ All four bindings run a shared test fixture of 36 cases against the Rust results
 
 | Capability | Available in |
 |------------|--------------|
-| Streaming parser, `explain`, `Filter`, hand-built documents, `HtmlSerializer` | Rust |
+| `explain`, `Filter`, `HtmlSerializer`, streaming end-tag handlers | Rust |
 | `--explain`, interactive mode, URL fetching | CLI |
 | Dict-like `tag["x"]`, iteration, `len()`, `==`, hashing | Python |
-| File parsing | Rust, Python, Node.js |
+| File parsing | Rust, Python, Node.js, CLI |
+| Async parsing | Node.js |
 | Parallel batches | Rust, Python, Node.js, CLI |
 
 ## What's Next

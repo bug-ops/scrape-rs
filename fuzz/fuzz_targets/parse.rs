@@ -6,9 +6,12 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use scrape_core::Soup;
+use scrape_core::{DecodeOptions, Soup, SoupConfig};
 
 fuzz_target!(|data: &[u8]| {
+    // Any bytes: the encoding is sniffed from a byte order mark or a `meta` element.
+    let _ = Soup::parse_bytes(data, &DecodeOptions::new(), SoupConfig::default());
+
     if let Ok(html) = std::str::from_utf8(data) {
         // Parse with default config
         let soup = Soup::parse(html);

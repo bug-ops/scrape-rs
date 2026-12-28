@@ -1,7 +1,7 @@
 {
   "description": "Argument checks shared by the Node.js and WASM bindings (#430). `error` is null for an accepted call, otherwise the JavaScript error class WASM throws; Node.js only has to throw. Strings starting with `$` stand for values JSON lacks, and `$missing` ends the argument list.",
   "html": "<div id=\"d\" class=\"k\"><p>a</p><p>b</p></div>",
-  "nodeOnly": ["Soup.fromFile"],
+  "nodeOnly": ["Soup.fromFile", "Soup.parseAsync", "Soup.fromFileAsync"],
   "sets": {
     "notString": ["$missing", "$undefined", null, 5, -1, true, {}, ["a"]],
     "notContext": [5, true, {}, ["a"]],
@@ -18,7 +18,10 @@
       ["a", "$undefined"]
     ],
     "notCompiled": ["$missing", "$undefined", null, 5, "p", {}, "$tag"],
-    "notTag": ["$missing", "$undefined", null, 5, "p", {}, "$soup", "$compiled"]
+    "notTag": ["$missing", "$undefined", null, 5, "p", {}, "$soup", "$compiled"],
+    "notBytes": ["$missing", "$undefined", null, 5, "<p>", {}],
+    "notOptions": [5, -1, true, "x", "$function"],
+    "optionalOptions": ["$missing", "$undefined", null, {}]
   },
   "cases": [
     {
@@ -156,13 +159,50 @@
       "error": null
     },
     { "calls": ["tag.equals"], "args": [{ "each": "notTag" }], "error": "Error" },
-    { "calls": ["tag.equals"], "args": ["$tag"], "error": null }
+    { "calls": ["tag.equals"], "args": ["$tag"], "error": null },
+    {
+      "calls": ["Soup.parseAsync", "Soup.fromFileAsync"],
+      "args": [{ "each": "notString" }],
+      "error": "TypeError"
+    },
+    { "calls": ["Soup.parseAsync"], "args": ["<p>"], "error": null },
+    { "calls": ["Soup.fromFileAsync"], "args": ["$file"], "error": null },
+    { "calls": ["Soup.fromBytes"], "args": [{ "each": "notBytes" }], "error": "TypeError" },
+    { "calls": ["Soup.fromBytes"], "args": ["$bytes"], "error": null },
+    {
+      "calls": ["Soup.fromBytes"],
+      "args": ["$bytes", { "each": "notOptions" }],
+      "error": "TypeError"
+    },
+    {
+      "calls": ["Soup.fromBytes"],
+      "args": ["$bytes", { "each": "optionalOptions" }],
+      "error": null
+    },
+    {
+      "calls": ["soup.getText", "tag.getText"],
+      "args": [{ "each": "notOptions" }],
+      "error": "TypeError"
+    },
+    {
+      "calls": ["soup.getText", "tag.getText"],
+      "args": [{ "each": "optionalOptions" }],
+      "error": null
+    },
+    {
+      "calls": ["soup.getText", "tag.getText"],
+      "args": [{ "separator": "|", "strip": true }],
+      "error": null
+    },
+    { "calls": ["soup.getText", "tag.getText"], "args": [{ "separator": 5 }], "error": "TypeError" },
+    { "calls": ["soup.getText", "tag.getText"], "args": [{ "strip": "x" }], "error": "TypeError" }
   ],
   "configCalls": {
     "new Soup": ["<p>"],
     "Soup.parseFragment": ["<p>", "div"],
     "Soup.fromFile": ["$file"],
-    "parseBatch": [["<p>"]]
+    "parseBatch": [["<p>"]],
+    "Soup.fromBytes": ["$bytes", "$undefined"]
   },
   "configs": [
     { "value": "$missing", "error": null },

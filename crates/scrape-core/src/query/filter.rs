@@ -19,10 +19,6 @@ use crate::dom::{Document, NodeId};
 
 /// Whether the value of a `class` attribute lists `class`.
 pub fn lists_class(classes: &str, class: &str, case: CaseSensitivity) -> bool {
-    #[cfg(feature = "simd")]
-    if case == CaseSensitivity::CaseSensitive {
-        return crate::simd::contains_class(classes, class);
-    }
     classes.split_ascii_whitespace().any(|token| case.eq(token.as_bytes(), class.as_bytes()))
 }
 

@@ -1,6 +1,11 @@
 //! Selector explanation and performance analysis.
 
-use super::{CompiledSelector, QueryResult, find::Lookup, specificity::Specificity};
+use selectors::parser::Component;
+
+use super::{
+    CompiledSelector, QueryResult, compiled::nested_selectors, find::Lookup,
+    selector::ScrapeSelector, specificity::Specificity,
+};
 use crate::dom::Document;
 
 /// Performance hint for selector optimization.
@@ -9,22 +14,10 @@ use crate::dom::Document;
 pub enum OptimizationHint {
     /// Selector is already optimal.
     Optimal,
-    /// Consider using ID selector for better performance.
-    UseIdSelector {
-        /// Current selector pattern.
-        current: String,
-        /// Suggested optimized selector.
-        suggested: String,
-    },
     /// Selector is too broad, consider being more specific.
     TooBroad {
         /// Reason why the selector is too broad.
         reason: String,
-    },
-    /// Descendant combinator can be slow, consider child combinator.
-    PreferChildCombinator {
-        /// Location of the descendant combinator.
-        at: String,
     },
     /// Universal selector (*) should be avoided.
     AvoidUniversalSelector,
@@ -157,7 +150,7 @@ enum Lone {
 
 impl Structure {
     fn of(selector: &CompiledSelector) -> Self {
-        use selectors::parser::{Combinator, Component};
+        use selectors::parser::Combinator;
 
         let mut structure = Self::default();
         let list = selector.selector_list().slice();
@@ -165,7 +158,7 @@ impl Structure {
             let mut depth = 1;
             for component in complex.iter_raw_match_order() {
                 let Component::Combinator(combinator) = component else {
-                    structure.universal |= matches!(component, Component::ExplicitUniversalType);
+                    structure.visit(component);
                     continue;
                 };
                 depth += 1;
@@ -191,6 +184,15 @@ impl Structure {
             };
         }
         structure
+    }
+
+    /// Looks for `*` in a simple selector and the lists nested in it. The combinators of nested
+    /// lists do not describe the elements matched, so they are not counted.
+    fn visit(&mut self, component: &Component<ScrapeSelector>) {
+        self.universal |= matches!(component, Component::ExplicitUniversalType);
+        for nested in nested_selectors(component) {
+            nested.iter_raw_match_order().for_each(|inner| self.visit(inner));
+        }
     }
 }
 
@@ -262,13 +264,7 @@ fn count_matches(selector: &CompiledSelector, doc: &Document) -> usize {
 fn format_hint(hint: &OptimizationHint) -> String {
     match hint {
         OptimizationHint::Optimal => "Selector is already optimal".to_string(),
-        OptimizationHint::UseIdSelector { current, suggested } => {
-            format!("Consider ID selector: '{current}' -> '{suggested}'")
-        }
         OptimizationHint::TooBroad { reason } => format!("Too broad: {reason}"),
-        OptimizationHint::PreferChildCombinator { at } => {
-            format!("Consider child combinator (>) at: {at}")
-        }
         OptimizationHint::AvoidUniversalSelector => {
             "Avoid universal selector (*) for better performance".to_string()
         }
@@ -388,6 +384,14 @@ mod tests {
             "explain() should be <1ms per call, got {}μs average",
             elapsed.as_micros() / 1000
         );
+    }
+
+    #[test]
+    fn test_universal_selector_is_found_in_nested_lists() {
+        let explanation = explain("div:is(.a, :has(> *))").unwrap();
+
+        assert!(explanation.hints.contains(&OptimizationHint::AvoidUniversalSelector));
+        assert!(!explanation.hints.contains(&OptimizationHint::Optimal));
     }
 
     #[test]

@@ -1,0 +1,228 @@
+name: Python wheels
+
+# Called by release.yml to build the wheels it publishes; on a pull request it only builds and tests.
+on:
+  workflow_call:
+  pull_request:
+    paths:
+      - '.github/workflows/python-wheels.yml'
+      - '.github/workflows/release.yml'
+      - 'crates/scrape-py/Cargo.toml'
+      - 'crates/scrape-py/pyproject.toml'
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  CARGO_NET_RETRY: 10
+  RUST_BACKTRACE: short
+  RUSTUP_MAX_RETRIES: 10
+
+permissions:
+  contents: read
+
+# `github.workflow` names the caller here, so the group needs its own prefix.
+concurrency:
+  group: python-wheels-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  wheels:
+    name: ${{ matrix.platform.name }}
+    runs-on: ${{ matrix.platform.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - name: linux-x86_64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            manylinux: auto
+            interpreter: python3.11
+            platform_tag: '*manylinux*_x86_64'
+
+          - name: linux-aarch64
+            os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            manylinux: auto
+            interpreter: python3.11
+            platform_tag: '*manylinux*_aarch64'
+
+          - name: macos-x86_64
+            os: macos-latest
+            target: x86_64-apple-darwin
+            manylinux: auto
+            interpreter: python
+            platform_tag: 'macosx_*_x86_64'
+
+          - name: macos-aarch64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            manylinux: auto
+            interpreter: python
+            platform_tag: 'macosx_*_arm64'
+
+          - name: windows-x86_64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            manylinux: auto
+            interpreter: python
+            platform_tag: win_amd64
+
+          # The default musl images of maturin-action are cross compilers without CPython.
+          - name: musllinux-x86_64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            manylinux: musllinux_1_2
+            container: quay.io/pypa/musllinux_1_2_x86_64:2026.12.26-1@sha256:5fdd4aec2d1a380ca260a4de3be54caefd5630548d7c1cf1fdeec3d9226d9d7e
+            interpreter: python3.11
+            platform_tag: musllinux_1_2_x86_64
+
+          - name: musllinux-aarch64
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            manylinux: musllinux_1_2
+            container: quay.io/pypa/musllinux_1_2_aarch64:2026.12.26-1@sha256:7181a1cba349a129528a5c38e6a5444c433817d136af19be11bd634b7a2fbdf6
+            interpreter: python3.11
+            platform_tag: musllinux_1_2_aarch64
+
+          - name: windows-aarch64
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            manylinux: auto
+            interpreter: python
+            platform_tag: win_arm64
+
+    # Run by the smoke test steps of the platforms added after the first release.
+    env:
+      SMOKE_TEST: |
+        import platform, sys, sysconfig
+        from scrape_rs import Soup
+
+        if sys.platform == "win32":
+            assert platform.machine() == "ARM64", platform.machine()
+            assert sysconfig.get_platform() == "win-arm64", sysconfig.get_platform()
+        items = Soup('<ul><li class="a">x</li><li>y</li></ul>').select("li.a")
+        assert [item.text for item in items] == ["x"], items
+        print(sys.version, sysconfig.get_platform())
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The image can carry a Rust older than the MSRV.
+      - name: Install Rust stable
+        if: matrix.platform.name == 'windows-aarch64'
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
+        with:
+          python-version: '3.11'
+
+      - name: Install free-threaded Python
+        id: free-threaded
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.15t'
+          update-environment: false
+
+      - name: Build abi3 wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          target: ${{ matrix.platform.target }}
+          manylinux: ${{ matrix.platform.manylinux }}
+          container: ${{ matrix.platform.container }}
+          args: --release --out dist -m crates/scrape-py/Cargo.toml --interpreter ${{ matrix.platform.interpreter }}
+          sccache: false
+        env:
+          CARGO_BUILD_WARNINGS: warn
+
+      # Linux builds run in the manylinux or musllinux container, which cannot see the host interpreter.
+      - name: Build abi3t wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          target: ${{ matrix.platform.target }}
+          manylinux: ${{ matrix.platform.manylinux }}
+          container: ${{ matrix.platform.container }}
+          args: --release --out dist -m crates/scrape-py/Cargo.toml --interpreter ${{ runner.os == 'Linux' && 'python3.15t' || steps.free-threaded.outputs.python-path }}
+          sccache: false
+        env:
+          CARGO_BUILD_WARNINGS: warn
+
+      - name: Assert one wheel per stable ABI
+        shell: bash
+        env:
+          PLATFORM_TAG: ${{ matrix.platform.platform_tag }}
+        run: |
+          shopt -s nullglob
+          wheels=(dist/*.whl)
+          # Unquoted on purpose: the tag is a file name pattern.
+          # shellcheck disable=SC2206
+          abi3=(dist/*-cp311-abi3-$PLATFORM_TAG.whl)
+          # shellcheck disable=SC2206
+          abi3t=(dist/*-cp315-abi3.abi3t-$PLATFORM_TAG.whl)
+          if [[ ${#wheels[@]} -ne 2 || ${#abi3[@]} -ne 1 || ${#abi3t[@]} -ne 1 ]]; then
+            echo "::error::expected one cp311-abi3 and one cp315-abi3t $PLATFORM_TAG wheel, got: ${wheels[*]:-none}"
+            exit 1
+          fi
+
+      # The abi3t smoke image has libgcc, which base Alpine lacks. The abi3 wheel is loaded on base
+      # Alpine, so equal requirements prove that the abi3t wheel loads there too.
+      - name: Assert both musllinux wheels need the same libraries
+        if: startsWith(matrix.platform.manylinux, 'musllinux')
+        shell: bash
+        run: |
+          needed() {
+            local dir
+            dir=$(mktemp -d)
+            unzip -q "$1" -d "$dir"
+            find "$dir" -name '*.so*' -exec readelf -d {} + | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p' | sort -u
+          }
+          abi3=$(needed dist/*-cp311-abi3-*.whl)
+          abi3t=$(needed dist/*-cp315-abi3.abi3t-*.whl)
+          printf 'abi3:\n%s\nabi3t:\n%s\n' "$abi3" "$abi3t"
+          if [[ -z "$abi3" || "$abi3" != "$abi3t" ]]; then
+            echo "::error::the wheels need different libraries"
+            exit 1
+          fi
+
+      - name: Smoke test on Alpine
+        if: startsWith(matrix.platform.manylinux, 'musllinux')
+        env:
+          ABI3_IMAGE: python:3.11-alpine@sha256:66efe2080936ef8bc36355278e0df15159d1287a020af34176d0079e9b8d4586
+          ABI3T_IMAGE: ${{ matrix.platform.container }}
+        run: |
+          smoke() {
+            docker run --rm -e SMOKE_TEST -v "$PWD/dist:/dist:ro" "$1" sh -ec '
+              "$1" -m venv /tmp/venv
+              /tmp/venv/bin/pip install --no-index --find-links /dist --only-binary=:all: fast-scrape
+              /tmp/venv/bin/python -c "$SMOKE_TEST"
+            ' sh "$2"
+          }
+          smoke "$ABI3_IMAGE" python
+          smoke "$ABI3T_IMAGE" python3.15t
+
+      - name: Smoke test on Windows arm64
+        if: matrix.platform.name == 'windows-aarch64'
+        shell: bash
+        env:
+          ABI3_PYTHON: ${{ steps.python.outputs.python-path }}
+          ABI3T_PYTHON: ${{ steps.free-threaded.outputs.python-path }}
+        run: |
+          for python in "$ABI3_PYTHON" "$ABI3T_PYTHON"; do
+            venv=$(mktemp -d -p "$RUNNER_TEMP")
+            "$python" -m venv "$venv"
+            "$venv/Scripts/python" -m pip install --no-index --find-links dist --only-binary=:all: fast-scrape
+            "$venv/Scripts/python" -c "$SMOKE_TEST"
+          done
+
+      - name: Upload wheels
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheels-${{ matrix.platform.name }}
+          path: dist/*.whl
+          retention-days: 7

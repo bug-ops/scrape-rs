@@ -1,26 +1,37 @@
 //! DOM node types and identifiers.
 
+use std::{fmt, num::NonZeroU32};
+
 use super::{attributes::Attributes, tag_id::TagId};
 
 /// A node ID in the DOM tree.
 ///
 /// This is an opaque handle to a node in the document.
-/// The inner value is `pub(crate)` to allow internal indexing while
-/// preventing external construction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct NodeId(pub(crate) usize);
+/// It is four bytes long, and so is `Option<NodeId>`. A document therefore holds fewer than
+/// `u32::MAX` nodes besides one; parsing more panics, as a `Vec` does when its capacity
+/// overflows.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct NodeId(NonZeroU32);
 
 impl NodeId {
-    /// Creates a new node ID.
+    /// Creates the id of the node at `index` in the arena.
     #[must_use]
-    pub(crate) const fn new(id: usize) -> Self {
-        Self(id)
+    #[expect(clippy::expect_used, reason = "documented limit of the arena, like capacity overflow")]
+    pub(crate) fn new(index: usize) -> Self {
+        let id = u32::try_from(index).ok().and_then(|index| NonZeroU32::MIN.checked_add(index));
+        Self(id.expect("a document holds at most u32::MAX nodes"))
     }
 
-    /// Returns the raw ID value (for internal use).
+    /// Returns the position of the node in the arena.
     #[must_use]
     pub(crate) const fn index(self) -> usize {
-        self.0
+        (self.0.get() - 1) as usize
+    }
+}
+
+impl fmt::Debug for NodeId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("NodeId").field(&self.index()).finish()
     }
 }
 
@@ -95,13 +106,6 @@ impl NodeKind {
             Self::Element { name, .. } => Some(name),
             _ => None,
         }
-    }
-
-    /// Alias for [`tag_name`](Self::tag_name) for backwards compatibility.
-    #[must_use]
-    #[deprecated(since = "0.2.0", note = "use `tag_name()` instead")]
-    pub fn as_element_name(&self) -> Option<&str> {
-        self.tag_name()
     }
 
     /// Returns the attributes if this is an element node.

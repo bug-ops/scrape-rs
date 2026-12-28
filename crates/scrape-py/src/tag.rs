@@ -10,7 +10,7 @@ use pyo3::{
     prelude::*,
     types::{PyDict, PyString},
 };
-use scrape_core::{Document, NodeId, Soup, Tag as CoreTag};
+use scrape_core::{Document, NodeId, Soup, Tag as CoreTag, TextOptions};
 
 use crate::{error::IntoPyErr, selector::PyCompiledSelector};
 
@@ -66,9 +66,23 @@ impl PyTag {
     }
 
     /// Get the text content of this element and all descendants.
-    #[getter]
-    fn text(&self) -> String {
+    // PyO3 would generate the same wrapper for a getter named `text` and `get_text`.
+    #[getter(text)]
+    fn text_content(&self) -> String {
         self.as_core().text()
+    }
+
+    /// Get the text of this element with a separator and per-piece stripping.
+    ///
+    /// Args:
+    ///     separator: Text put between two pieces.
+    ///     strip: Trim each piece and skip the empty ones.
+    ///
+    /// Returns:
+    ///     The joined text; with the defaults it equals `text`.
+    #[pyo3(signature = (separator="", strip=false))]
+    fn get_text(&self, separator: &str, strip: bool) -> String {
+        self.as_core().text_with(&TextOptions::new().separator(separator).strip(strip))
     }
 
     /// Get the inner HTML content (excluding this element's tags).

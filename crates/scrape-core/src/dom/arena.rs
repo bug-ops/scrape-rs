@@ -36,6 +36,13 @@ impl<T> Arena<T> {
         Self { nodes: Vec::with_capacity(capacity) }
     }
 
+    /// Returns the unused capacity to the allocator when it is over a quarter of the whole.
+    pub(crate) fn shrink_if_sparse(&mut self) {
+        if self.nodes.capacity() - self.nodes.len() > self.nodes.capacity() / 4 {
+            self.nodes.shrink_to_fit();
+        }
+    }
+
     /// Allocates a new item in the arena, returning its index.
     ///
     /// # Time Complexity

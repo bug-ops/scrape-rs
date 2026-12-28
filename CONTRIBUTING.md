@@ -115,7 +115,7 @@ Dependabot does not update the tools that mise manages. A weekly workflow lists 
    ```
 3. If you changed wasm-pack or git-cliff, set the same version in `.github/workflows/release.yml`.
 
-To update mise itself, change the version and all three checksums in `.github/actions/setup-mise/action.yml`.
+To update mise itself, change the version and all five checksums in `.github/actions/setup-mise/action.yml`.
 
 ## Code Style
 
@@ -154,7 +154,7 @@ crates/
 1. **scrape-core must remain pure Rust** - no FFI, no platform-specific code
 2. **API consistency** - identical interface across all bindings
 3. **Performance first** - benchmark before/after changes
-4. **WASM size budget** - keep bundle under 500KB
+4. **WASM size budget** - keep the bundle under 1280 KiB (1,310,720 bytes)
 
 ## Testing
 
@@ -224,9 +224,15 @@ This section is for maintainers who need to publish a new release.
 
 ### Prerequisites
 
-- `CARGO_REGISTRY_TOKEN` secret set in GitHub (for crates.io)
-- `NPM_TOKEN` secret set in GitHub (for npm)
-- PyPI uses trusted publishing (no token needed)
+Every registry is published with OIDC trusted publishing from `.github/workflows/release.yml`. There are no registry tokens to create or store.
+
+| Registry | GitHub environment | Trusted publisher needed for |
+|----------|--------------------|------------------------------|
+| crates.io | `crates-io` | `scrape-core`, `scrape-cli` |
+| npm | `npm` | `@fast-scrape/node`, every `@fast-scrape/node-<platform>` package, `@fast-scrape/wasm` |
+| PyPI | `pypi` | `fast-scrape` |
+
+Before you push a tag, check that every platform package named in `optionalDependencies` of `crates/scrape-node/package.json` exists on npm and has its trusted publisher. The three registries are published independently, so a missing package fails the npm publication only, after crates.io and PyPI may already have the release. `@fast-scrape/node-linux-arm64-musl` and `@fast-scrape/node-win32-arm64-msvc` are new and must be created this way before the next release.
 
 ### Release Process
 
@@ -238,13 +244,9 @@ This section is for maintainers who need to publish a new release.
    ./scripts/bump-version.sh patch
    ```
 
-2. **Update CHANGELOG.md** with release notes:
+2. **Update CHANGELOG.md**: the file is written by hand. Move the entries under `[Unreleased]` into a section for the new version. To list the commits since the last tag:
    ```bash
-   # Preview changelog
    mise exec -- git cliff --unreleased
-
-   # Or generate directly
-   mise exec -- git cliff --unreleased >> CHANGELOG.md
    ```
 
 3. **Commit and tag**:
@@ -259,13 +261,11 @@ This section is for maintainers who need to publish a new release.
    git push && git push --tags
    ```
 
+A version with a pre-release part, such as `0.4.0-rc.1`, goes to npm under the `next` tag and is marked as a pre-release on GitHub.
+
 ### Dry Run
 
-Test the release workflow without publishing:
-
-```bash
-gh workflow run release.yml -f dry_run=true
-```
+The release workflow has no dry run: it starts only for a `v*.*.*` tag and publishes. A pull request that changes the wheel build runs `.github/workflows/python-wheels.yml`, which builds and tests the wheels without publishing, and CI builds and loads the Node.js addon for `linux-x64-musl`, `linux-arm64-musl` and `win32-arm64-msvc`. `./scripts/bump-version.sh <version> --dry-run` lists the files a version bump would change.
 
 ### Post-Release Verification
 
@@ -281,9 +281,9 @@ After the release workflow completes, verify:
 
 **Version mismatch error**: The tag version must match `Cargo.toml`. Use the bump script to keep them in sync.
 
-**PyPI publish fails**: Ensure the `pypi` environment is configured in GitHub with trusted publishing.
+**PyPI publish fails**: Check that the `pypi` environment exists in GitHub and that the trusted publisher on PyPI names this repository, `release.yml` and `pypi`.
 
-**npm publish fails**: Check that `NPM_TOKEN` has publish access to the `@fast-scrape` scope.
+**npm publish fails**: Check that the package exists and that its trusted publisher on npmjs.com names this repository, `release.yml` and the `npm` environment. After you fix it, re-run the failed jobs: versions that are already published are skipped.
 
 ## Questions?
 

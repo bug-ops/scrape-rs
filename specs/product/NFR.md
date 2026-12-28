@@ -42,8 +42,6 @@ Each requirement is defined in the owning capability spec under the same ID. Sta
 | [[../query/spec#NFR-PERF-QRY-002|NFR-PERF-QRY-002]] | Selector parse cost avoided on reuse | query |
 | [[../query/spec#NFR-PERF-QRY-003|NFR-PERF-QRY-003]] | Explain latency | query |
 | [[../release/spec#NFR-PERF-REL-001|NFR-PERF-REL-001]] | Bundle budget | release |
-| [[../simd/spec#NFR-PERF-SIMD-001|NFR-PERF-SIMD-001]] | No speed-up claim | simd |
-| [[../simd/spec#NFR-PERF-SIMD-002|NFR-PERF-SIMD-002]] | Allocation-free class helpers | simd |
 | [[../soup-api/spec#NFR-PERF-SOUP-001|NFR-PERF-SOUP-001]] | Zero-copy borrowed handles | soup-api |
 | [[../soup-api/spec#NFR-PERF-SOUP-002|NFR-PERF-SOUP-002]] | Linear class scans | soup-api |
 | [[../soup-api/spec#NFR-PERF-SOUP-003|NFR-PERF-SOUP-003]] | Linear parsing of long line-break runs | soup-api |
@@ -73,7 +71,6 @@ Each requirement is defined in the owning capability spec under the same ID. Sta
 | [[../release/spec#NFR-SEC-REL-001|NFR-SEC-REL-001]] | No long-lived publishing credentials | release |
 | [[../release/spec#NFR-SEC-REL-002|NFR-SEC-REL-002]] | Provenance | release |
 | [[../release/spec#NFR-SEC-REL-003|NFR-SEC-REL-003]] | Pinned actions | release |
-| [[../simd/spec#NFR-SEC-SIMD-001|NFR-SEC-SIMD-001]] | Memory safety | simd |
 | [[../soup-api/spec#NFR-SEC-SOUP-001|NFR-SEC-SOUP-001]] | Output escaping | soup-api |
 | [[../soup-api/spec#NFR-SEC-SOUP-002|NFR-SEC-SOUP-002]] | No unsafe, no secrets, no cryptography | soup-api |
 | [[../streaming/spec#NFR-SEC-STRM-001|NFR-SEC-STRM-001]] | Untrusted input needs a caller-side cap | streaming |
@@ -98,7 +95,6 @@ Each requirement is defined in the owning capability spec under the same ID. Sta
 | [[../query/spec#NFR-REL-QRY-002|NFR-REL-QRY-002]] | Iterative traversal | query |
 | [[../release/spec#NFR-REL-REL-001|NFR-REL-REL-001]] | Re-runnable releases | release |
 | [[../release/spec#NFR-REL-REL-002|NFR-REL-REL-002]] | Artifact consistency | release |
-| [[../simd/spec#NFR-REL-SIMD-001|NFR-REL-SIMD-001]] | Panic freedom | simd |
 | [[../soup-api/spec#NFR-REL-SOUP-001|NFR-REL-SOUP-001]] | No panics on foreign node ids | soup-api |
 | [[../soup-api/spec#NFR-REL-SOUP-002|NFR-REL-SOUP-002]] | Bounded recursion for parsed documents | soup-api |
 | [[../streaming/spec#NFR-REL-STRM-001|NFR-REL-STRM-001]] | No panic from lol_html reuse | streaming |
@@ -116,9 +112,8 @@ Each requirement is defined in the owning capability spec under the same ID. Sta
 | [[../parser/spec#NFR-COM-PARSE-001|NFR-COM-PARSE-001]] | HTML5 conformance | parser |
 | [[../query/spec#NFR-COM-QRY-001|NFR-COM-QRY-001]] | Forward-compatible enums | query |
 | [[../release/spec#NFR-COM-REL-001|NFR-COM-REL-001]] | Semver | release |
-| [[../simd/spec#NFR-COM-SIMD-001|NFR-COM-SIMD-001]] | Semantic parity across feature sets | simd |
 | [[../soup-api/spec#NFR-COM-SOUP-001|NFR-COM-SOUP-001]] | Forward-compatible API | soup-api |
-| [[../streaming/spec#NFR-COM-STRM-001|NFR-COM-STRM-001]] | Rust-only surface | streaming |
+| [[../streaming/spec#NFR-COM-STRM-001|NFR-COM-STRM-001]] | Surfaces | streaming |
 
 ## Usability
 
@@ -131,7 +126,6 @@ Each requirement is defined in the owning capability spec under the same ID. Sta
 | [[../cli/spec#NFR-USE-CLI-002|NFR-USE-CLI-002]] | Stable exit-code contract | cli |
 | [[../parser/spec#NFR-USE-PARSE-001|NFR-USE-PARSE-001]] | Typed, source-chained errors | parser |
 | [[../query/spec#NFR-USE-QRY-001|NFR-USE-QRY-001]] | Documented public API | query |
-| [[../simd/spec#NFR-USE-SIMD-001|NFR-USE-SIMD-001]] | Runnable examples | simd |
 | [[../soup-api/spec#NFR-USE-SOUP-001|NFR-USE-SOUP-001]] | Documented API | soup-api |
 | [[../streaming/spec#NFR-USE-STRM-001|NFR-USE-STRM-001]] | Documentation | streaming |
 
@@ -150,7 +144,6 @@ Each requirement is defined in the owning capability spec under the same ID. Sta
 | [[../parser/spec#NFR-MNT-PARSE-001|NFR-MNT-PARSE-001]] | Sealed parser trait | parser |
 | [[../query/spec#NFR-MNT-QRY-001|NFR-MNT-QRY-001]] | Lint hygiene | query |
 | [[../release/spec#NFR-MNT-REL-001|NFR-MNT-REL-001]] | Release timeouts | release |
-| [[../simd/spec#NFR-MNT-SIMD-001|NFR-MNT-SIMD-001]] | Honest documentation | simd |
 | [[../soup-api/spec#NFR-MNT-SOUP-001|NFR-MNT-SOUP-001]] | Lint hygiene | soup-api |
 | [[../streaming/spec#NFR-MNT-STRM-001|NFR-MNT-STRM-001]] | Upstream isolation | streaming |
 
@@ -166,6 +159,5 @@ Each requirement is defined in the owning capability spec under the same ID. Sta
 | [[../parallel/spec#NFR-POR-PAR-001|NFR-POR-PAR-001]] | Native only | parallel |
 | [[../parser/spec#NFR-POR-PARSE-001|NFR-POR-PARSE-001]] | Same behaviour on all targets | parser |
 | [[../release/spec#NFR-POR-REL-001|NFR-POR-REL-001]] | Platform matrix | release |
-| [[../simd/spec#NFR-POR-SIMD-001|NFR-POR-SIMD-001]] | Portability | simd |
 | [[../soup-api/spec#NFR-POR-SOUP-001|NFR-POR-SOUP-001]] | Platform neutrality | soup-api |
 | [[../streaming/spec#NFR-POR-STRM-001|NFR-POR-STRM-001]] | Platform | streaming |

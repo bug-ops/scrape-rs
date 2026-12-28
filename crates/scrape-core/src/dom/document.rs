@@ -331,7 +331,8 @@ impl DocumentImpl<Building> {
     /// assert!(doc.root().is_none());
     /// ```
     #[must_use]
-    pub fn build(self) -> DocumentImpl<Queryable> {
+    pub fn build(mut self) -> DocumentImpl<Queryable> {
+        self.arena.shrink_if_sparse();
         let index = self.build_index();
         DocumentImpl {
             arena: self.arena,
@@ -342,10 +343,22 @@ impl DocumentImpl<Building> {
         }
     }
 
+    fn is_html(&self, id: NodeId, tag: &str) -> bool {
+        matches!(
+            self.get(id).map(|node| &node.kind),
+            Some(NodeKind::Element { name, namespace: Namespace::Html, .. }) if name == tag
+        )
+    }
+
     fn build_index(&self) -> DocumentIndex {
         let mut index = DocumentIndex::default();
         let Some(root) = self.root else { return index };
         for id in std::iter::once(root).chain(self.descendants(root)) {
+            if self.is_html(id, "fieldset")
+                && let Some(legend) = self.children(id).find(|&child| self.is_html(child, "legend"))
+            {
+                index.register_first_legend(legend);
+            }
             let Some(attributes) = self.get(id).and_then(|n| n.kind.attributes()) else { continue };
             if let Some(value) = attributes.get("id") {
                 index.register_id(value.to_owned(), id);

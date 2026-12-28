@@ -1,6 +1,9 @@
 //! Streaming element wrapper for `lol_html` Element.
 
-use super::attribute_value;
+use super::{
+    StreamingFailure, attribute_value,
+    detached::{DetachedElement, Edit, Placement},
+};
 use crate::{Error, Result};
 
 /// Content type for element manipulation.
@@ -34,6 +37,42 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     #[must_use]
     pub(crate) fn new(element: &'e mut lol_html::send::Element<'r, 's>) -> Self {
         Self { inner: element }
+    }
+
+    /// Returns an owned copy of this element that records the edits made to it.
+    ///
+    /// Give it back with [`apply`](Self::apply); see [`DetachedElement`] for an example.
+    #[must_use]
+    pub fn detach(&self) -> DetachedElement {
+        DetachedElement::new(self.tag_name(), self.attributes().collect())
+    }
+
+    /// Applies the edits of a detached copy to this element, in the order they were made.
+    ///
+    /// The result equals calling the same methods on this element directly.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Streaming`] if an attribute name cannot be written in the encoding of
+    /// the document. Edits before that one stay applied.
+    pub fn apply(&mut self, detached: DetachedElement) -> Result<()> {
+        for edit in detached.into_edits() {
+            match edit {
+                Edit::SetAttribute { name, value } => self.set_attribute(&name, &value)?,
+                Edit::RemoveAttribute(name) => self.remove_attribute(&name),
+                Edit::Insert { placement, content, content_type } => match placement {
+                    Placement::Before => self.before(&content, content_type),
+                    Placement::After => self.after(&content, content_type),
+                    Placement::Prepend => self.prepend(&content, content_type),
+                    Placement::Append => self.append(&content, content_type),
+                    Placement::InnerContent => self.set_inner_content(&content, content_type),
+                    Placement::Replace => self.replace(&content, content_type),
+                },
+                Edit::Remove => self.remove(),
+                Edit::RemoveAndKeepContent => self.remove_and_keep_content(),
+            }
+        }
+        Ok(())
     }
 
     /// Returns the tag name of this element.
@@ -107,7 +146,7 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     ///
     /// # Errors
     ///
-    /// Returns an error if the attribute name is invalid.
+    /// Returns [`Error::Streaming`] if the attribute name is invalid.
     ///
     /// # Examples
     ///
@@ -117,7 +156,7 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     pub fn set_attribute(&mut self, name: &str, value: &str) -> Result<()> {
         self.inner
             .set_attribute(name, &attribute_value::encode(value))
-            .map_err(|e| Error::handler_error(format!("failed to set attribute: {e}")))?;
+            .map_err(|e| Error::Streaming(StreamingFailure::attribute_name(e)))?;
         Ok(())
     }
 

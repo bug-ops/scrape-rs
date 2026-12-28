@@ -8,6 +8,7 @@ use wasm_bindgen::prelude::*;
 
 use crate::{
     error::{js_error, string_arg},
+    options::extract_text,
     selector::CompiledSelector,
 };
 
@@ -69,6 +70,21 @@ impl Tag {
     #[wasm_bindgen(getter)]
     pub fn text(&self) -> String {
         self.as_core().text()
+    }
+
+    /// Get the text of this element with a separator and per-piece stripping.
+    ///
+    /// @param options - `separator` and `strip`; without them the result equals `text`
+    ///
+    /// # Errors
+    ///
+    /// Returns a `TypeError` if the options are rejected.
+    #[wasm_bindgen(js_name = "getText")]
+    pub fn get_text(
+        &self,
+        #[wasm_bindgen(unchecked_optional_param_type = "TextOptions")] options: JsValue,
+    ) -> Result<String, JsValue> {
+        extract_text(options, |options| self.as_core().text_with(options))
     }
 
     /// Get the inner HTML content (excluding this element's tags).

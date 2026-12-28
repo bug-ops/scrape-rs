@@ -24,7 +24,7 @@ impl Output for CsvOutput {
         }
 
         for result in results {
-            let value = result.text.as_deref().unwrap_or_default();
+            let value = result.printed().unwrap_or_default();
             wtr.write_record(context.filename.into_iter().chain([value]))?;
         }
 
@@ -48,7 +48,7 @@ impl Output for CsvOutput {
 
         for row in 0..rows {
             let cells = results.iter().map(|(_, column)| {
-                column.get(row).and_then(|e| e.text.as_deref()).unwrap_or_default()
+                column.get(row).and_then(Extraction::printed).unwrap_or_default()
             });
             wtr.write_record(context.filename.into_iter().chain(cells))?;
         }

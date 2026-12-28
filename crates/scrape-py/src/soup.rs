@@ -3,9 +3,12 @@
 use std::sync::Arc;
 
 use pyo3::prelude::*;
-use scrape_core::{ParseError, Soup};
+use scrape_core::{DecodeOptions, EncodingReport, ParseError, Soup, TextOptions};
 
-use crate::{config::PySoupConfig, error::IntoPyErr, selector::PyCompiledSelector, tag::PyTag};
+use crate::{
+    config::PySoupConfig, encoding::PyEncodingReport, error::IntoPyErr,
+    selector::PyCompiledSelector, tag::PyTag,
+};
 
 /// A parsed HTML document.
 ///
@@ -16,7 +19,9 @@ use crate::{config::PySoupConfig, error::IntoPyErr, selector::PyCompiledSelector
 ///     Hello
 #[pyclass(name = "Soup", frozen)]
 pub struct PySoup {
-    pub(crate) inner: Arc<Soup>,
+    inner: Arc<Soup>,
+    /// Set for byte input only.
+    encoding: Option<EncodingReport>,
 }
 
 #[pymethods]
@@ -55,6 +60,71 @@ impl PySoup {
             pyo3::exceptions::PyValueError::new_err(format!("Failed to read file: {e}"))
         })?;
         Self::new(py, &html, config)
+    }
+
+    /// Parse HTML from bytes, detecting their encoding.
+    ///
+    /// The encoding is chosen by the first rule that applies: byte order mark,
+    /// `encoding`, `meta` declaration in the first 1024 bytes, `fallback`.
+    /// A label that names no encoding is ignored.
+    ///
+    /// Args:
+    ///     data: Bytes of the document.
+    ///     encoding: Label from the transport, such as the charset of a
+    ///         Content-Type header.
+    ///     fallback: Encoding used when nothing declares one (default: UTF-8 if
+    ///         the input is valid UTF-8, windows-1252 otherwise).
+    ///     config: Optional parsing configuration.
+    ///
+    /// Returns:
+    ///     A new Soup instance whose `encoding` says how the bytes were decoded.
+    ///
+    /// Raises:
+    ///     ValueError: If the document fails to parse.
+    #[staticmethod]
+    #[pyo3(signature = (data, encoding=None, *, fallback=None, config=None))]
+    fn from_bytes(
+        py: Python<'_>,
+        data: &[u8],
+        encoding: Option<&str>,
+        fallback: Option<&str>,
+        config: Option<&PySoupConfig>,
+    ) -> PyResult<Self> {
+        let core_config = config.map_or_default(PySoupConfig::to_core);
+        let mut options = DecodeOptions::new();
+        if let Some(label) = encoding {
+            options = options.label(label);
+        }
+        if let Some(fallback) = fallback {
+            options = options.fallback(fallback);
+        }
+
+        let (soup, report) = py
+            .detach(|| Soup::parse_bytes(data, &options, core_config))
+            .map_err(IntoPyErr::into_py_err)?;
+        Ok(Self { inner: Arc::new(soup), encoding: Some(report) })
+    }
+
+    /// Get how the document was decoded.
+    ///
+    /// Returns:
+    ///     The report for a document parsed from bytes, otherwise None.
+    #[getter]
+    fn encoding(&self) -> Option<PyEncodingReport> {
+        self.encoding.map(PyEncodingReport)
+    }
+
+    /// Get the text of the document with a separator and per-piece stripping.
+    ///
+    /// Args:
+    ///     separator: Text put between two pieces.
+    ///     strip: Trim each piece and skip the empty ones.
+    ///
+    /// Returns:
+    ///     The joined text; with the defaults it equals `text`.
+    #[pyo3(signature = (separator="", strip=false))]
+    fn get_text(&self, separator: &str, strip: bool) -> String {
+        self.inner.text_with(&TextOptions::new().separator(separator).strip(strip))
     }
 
     /// Find the first element matching a CSS selector.
@@ -203,8 +273,9 @@ impl PySoup {
     ///
     /// Returns:
     ///     All text content with HTML tags stripped.
-    #[getter]
-    fn text(&self) -> String {
+    // PyO3 would generate the same wrapper for a getter named `text` and `get_text`.
+    #[getter(text)]
+    fn text_content(&self) -> String {
         self.inner.text()
     }
 
@@ -231,12 +302,17 @@ impl PySoup {
 }
 
 impl PySoup {
+    /// Wraps a document that was not decoded from bytes.
+    pub(crate) fn from_core(soup: Soup) -> Self {
+        Self { inner: Arc::new(soup), encoding: None }
+    }
+
     /// Runs a parse detached from the interpreter, so that other Python threads keep running.
     fn parse_detached(
         py: Python<'_>,
         parse: impl FnOnce() -> Result<Soup, ParseError> + Send,
     ) -> PyResult<Self> {
         let soup = py.detach(parse).map_err(IntoPyErr::into_py_err)?;
-        Ok(Self { inner: Arc::new(soup) })
+        Ok(Self::from_core(soup))
     }
 }

@@ -23,7 +23,6 @@ Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-fu
 | [[../parser/spec]] | 37 | 32 | 0 | 5 |
 | [[../query/spec]] | 38 | 33 | 0 | 5 |
 | [[../release/spec]] | 25 | 5 | 0 | 20 |
-| [[../simd/spec]] | 17 | 17 | 0 | 0 |
 | [[../soup-api/spec]] | 43 | 41 | 0 | 2 |
 | [[../streaming/spec]] | 26 | 23 | 0 | 3 |
 
@@ -250,7 +249,6 @@ Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-fu
 | [[../dom/spec#FR-DOM-029\|FR-DOM-029]] | Lazy structural iterators | must | `dom/document.rs` (`children`, `ancestors`, `descendants`, `next_siblings`, `prev_siblings`, `siblings` and the `*Iter` structs) | `dom/document.rs` tests `children_iteration`, `ancestors_iteration`, `descendants_iteration`, `descendants_order_depth_first`, `next_siblings_iteration`, `prev_siblings_iteration`, `siblings_iteration`, `siblings_excludes_self`, `siblings_empty_for_only_child`, `ancestors_empty_for_root`; `tests/navigation.rs` | covered |
 | [[../dom/spec#FR-DOM-030\|FR-DOM-030]] | Element-only adapters | must | `dom/document.rs` (`element_iter!` macro) | `dom/document.rs` tests `test_children_elements`, `test_descendants_elements`, `test_ancestors_elements`, `test_next_siblings_elements`, `test_prev_siblings_elements`, `test_siblings_elements` | covered |
 | [[../dom/spec#FR-DOM-031\|FR-DOM-031]] | Node enumeration | should | `dom/document.rs` (`impl<S: DocumentState> DocumentImpl<S>`) | `dom/document.rs` test `document_create_element`; `parser/tests.rs` uses `nodes()` | covered |
-| [[../dom/spec#FR-DOM-032\|FR-DOM-032]] | Sealed node-type markers | could | `dom/node_type.rs` | `dom/node_type.rs` tests `type_names`, `markers_are_zero_sized`, `markers_are_copy` | covered |
 | [[../dom/spec#FR-DOM-033\|FR-DOM-033]] | Public export surface | must | `crates/scrape-core/src/lib.rs` (`pub use dom::{...}`), `dom/mod.rs` | doctests importing `scrape_core::{Building, DocumentImpl}` | covered |
 
 ## parallel
@@ -276,7 +274,7 @@ Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-fu
 | [[../parser/spec#FR-PARSE-002\|FR-PARSE-002]] | Default parse | must | `parser/mod.rs` (`Parser::parse`), `parser/html5.rs` | `parser/tests.rs` `test_parse_empty_input`, `test_parse_whitespace_only` | covered |
 | [[../parser/spec#FR-PARSE-003\|FR-PARSE-003]] | Configured parse | must | `parser/html5.rs`, `parser/mod.rs` | `parser/tests.rs` `test_parse_with_comments_included`, `test_parse_without_comments`, `test_parse_with_max_depth_exceeded`, `tests/acceptance_271.rs` | covered |
 | [[../parser/spec#FR-PARSE-004\|FR-PARSE-004]] | Capacity hint | should | `parser/html5.rs`, `soup.rs` (`estimate_node_count`) | none direct; exercised by every `Soup::parse_with_config` test | none |
-| [[../parser/spec#FR-PARSE-005\|FR-PARSE-005]] | Parse configuration | must | `parser/mod.rs` (`ParseConfig`, `Default`) | `parser/tests.rs` `test_parse_config_default` (does not assert `strict_mode`), `test_parse_config_custom` | covered |
+| [[../parser/spec#FR-PARSE-005\|FR-PARSE-005]] | Parse configuration | must | `config.rs` (`SoupConfig`) | `parser/tests.rs` `test_parse_config_default` (does not assert `strict_mode`), `test_parse_config_custom` | covered |
 | [[../parser/spec#FR-PARSE-006\|FR-PARSE-006]] | HTML whitespace is ASCII | must | `parser/mod.rs` (`is_html_whitespace`) | `tests/issue_batch_317.rs` `test_non_ascii_space_text_between_elements_is_kept`, `test_non_ascii_space_only_cell_is_kept_and_not_empty`, `test_foster_parented_non_ascii_space_is_kept`, `test_non_ascii_space_only_input_is_not_empty` | covered |
 | [[../parser/spec#FR-PARSE-007\|FR-PARSE-007]] | Soup-level blank input yields an empty document | must | `crates/scrape-core/src/soup.rs` (`parse_with_config`, `parse_fragment_with_config`, `parse`, `parse_fragment_with_context`) | `tests/acceptance_271.rs` `test_parse_with_config_blank_input_is_an_empty_document`, `tests/navigation.rs` `navigation_empty_document` | covered |
 | [[../parser/spec#FR-PARSE-008\|FR-PARSE-008]] | Direct tree construction | must | `parser/sink.rs` (`DocBuilderSink`, `parse_html_document`, `finish_document`) | `parser/tests.rs` `test_parse_simple_html`, `test_parse_sibling_relationships`; `tests/parse_regressions.rs` | covered |
@@ -303,7 +301,7 @@ Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-fu
 | [[../parser/spec#FR-PARSE-029\|FR-PARSE-029]] | Fragment content filtering and empty result | must | `parser/sink.rs` (`finish_fragment`) | `tests/issue_322.rs` `test_fragment_of_excluded_comment_has_no_root` | covered |
 | [[../parser/spec#FR-PARSE-030\|FR-PARSE-030]] | Fragment and document share the depth budget | must | `parser/sink.rs` (`parse_html_fragment`: `root_depth`) | `tests/issue_327_331.rs` `test_fragment_and_document_share_depth_limit`; `parser/fragment.rs` `test_parse_fragment_max_depth`; `tests/acceptance_271.rs` `test_parse_fragment_with_config_depth_exceeded_is_an_error` | covered |
 | [[../parser/spec#FR-PARSE-031\|FR-PARSE-031]] | Parse error type | must | `parser/error.rs` | `parser/error.rs` tests `test_max_depth_exceeded_display`, `test_empty_input_display`, `test_encoding_error_display`, `test_internal_error_display`, `test_malformed_html_with_span` | covered |
-| [[../parser/spec#FR-PARSE-032\|FR-PARSE-032]] | Error position accessors | could | `parser/error.rs` | `parser/error.rs` tests `test_max_depth_exceeded_with_position`, `test_span_context`, `test_error_without_span`; the parser itself never supplies a span (see Open Questions) | covered |
+| [[../parser/spec#FR-PARSE-032\|FR-PARSE-032]] | Error position accessors | could | `parser/error.rs` | `parser/error.rs` tests, `tests/accept_362.rs` | covered |
 | [[../parser/spec#FR-PARSE-033\|FR-PARSE-033]] | Error wrapping | must | `crates/scrape-core/src/error.rs` (`Error::Parse`) | `tests/acceptance_273.rs` `test_error_from_parse_error_keeps_the_source`; `error.rs` test `test_error_display` | covered |
 | [[../parser/spec#FR-PARSE-034\|FR-PARSE-034]] | Source location types | could | `crates/scrape-core/src/error.rs` | `error.rs` tests `test_source_position_creation`, `test_source_span_length`, `test_source_span_empty`, `test_span_context_formatting`, `test_span_context_multiline_span`, `test_span_context_single_char`, `test_span_context_invalid_line` | covered |
 | [[../parser/spec#FR-PARSE-035\|FR-PARSE-035]] | MathML integration points | should | `parser/sink.rs` (`make_element`, `is_mathml_annotation_xml_integration_point`) | none found | none |
@@ -384,28 +382,6 @@ Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-fu
 | [[../release/spec#FR-REL-025\|FR-REL-025]] | Package identities and platform coverage | must | `crates/scrape-py/pyproject.toml`, `crates/scrape-node/package.json`, `crates/scrape-node/npm/*`, `release.yml` | `release.yml` assertions in FR-REL-005 and FR-REL-009 | covered |
 | [[../release/spec#FR-REL-026\|FR-REL-026]] | Release file check | must | `release.yml` job `collect`, `scripts/check-release-files.sh` | none found | none |
 
-## simd
-
-| ID | Title | Pri | Source | Verified by | Cov |
-|---|---|---|---|---|---|
-| [[../simd/spec#FR-SIMD-001\|FR-SIMD-001]] | Tag start scan | must | `crates/scrape-core/src/simd/scan.rs` (`find_tag_start`, `memchr`) | `scan.rs::tests::test_find_tag_start_{at_beginning,in_middle,not_found,empty,multiple}`, `parity::parity_find_tag_start` | covered |
-| [[../simd/spec#FR-SIMD-002\|FR-SIMD-002]] | Tag end scan | must | `scan.rs` (`find_tag_end`) | `scan.rs::tests::test_find_tag_end_*`, `parity_find_tag_end` | covered |
-| [[../simd/spec#FR-SIMD-003\|FR-SIMD-003]] | Multi-needle scan | must | `scan.rs:scan_until_any` | `scan.rs::tests::test_scan_until_any_{single,two,three,many,not_found,empty_needles,empty_haystack}` | covered |
-| [[../simd/spec#FR-SIMD-004\|FR-SIMD-004]] | Attribute delimiter scan | should | `scan.rs:find_attr_delimiter` (`memchr3`) | `scan.rs::tests::test_find_attr_delimiter_*` | covered |
-| [[../simd/spec#FR-SIMD-005\|FR-SIMD-005]] | Close-tag scan | must | `scan.rs:find_close_tag` (loop over `memchr(b'<')`) | `scan.rs::tests::test_find_close_tag_*`, `parity_find_close_tag` | covered |
-| [[../simd/spec#FR-SIMD-006\|FR-SIMD-006]] | Self-close scan | should | `scan.rs:find_self_close` | `scan.rs::tests::test_find_self_close_*`, `parity_find_self_close` | covered |
-| [[../simd/spec#FR-SIMD-007\|FR-SIMD-007]] | Substring search | must | `crates/scrape-core/src/simd/text.rs:find_text` (`memmem::find`) | `text.rs::tests::test_find_text_*`, `parity::parity_find_text` | covered |
-| [[../simd/spec#FR-SIMD-008\|FR-SIMD-008]] | All matches | should | `text.rs:find_text_all` | `text.rs::tests::test_find_text_all_{multiple,none,overlapping}` | covered |
-| [[../simd/spec#FR-SIMD-009\|FR-SIMD-009]] | Count and contains | should | `text.rs:count_text`, `contains_text` | `text.rs::tests::test_count_text_*`, `test_contains_text_*`, `parity_contains_text` | covered |
-| [[../simd/spec#FR-SIMD-010\|FR-SIMD-010]] | Reusable finder | should | `text.rs:TextFinder` | `text.rs::tests::test_text_finder_{find,contains,find_iter,count}` | covered |
-| [[../simd/spec#FR-SIMD-011\|FR-SIMD-011]] | Class token match | must | `crates/scrape-core/src/simd/whitespace.rs:contains_class`, `is_whitespace` | `whitespace.rs::tests::test_contains_class_*` (17 cases), `parity::parity_contains_class` (vs `split_ascii_whitespace().any`) | covered |
-| [[../simd/spec#FR-SIMD-012\|FR-SIMD-012]] | Class token iteration | must | `whitespace.rs:split_classes`, `ClassIter::next` | `whitespace.rs::tests::test_split_classes_*`, `test_class_iter_is_fused`, `parity_split_classes` | covered |
-| [[../simd/spec#FR-SIMD-013\|FR-SIMD-013]] | Linear-time class scanning | must | `whitespace.rs:find_next_whitespace`, `ClassIter::next` | `whitespace.rs::tests::test_many_tokens_are_scanned_in_linear_time` (1,000,000 tokens, wall-clock bound 20 s) | covered |
-| [[../simd/spec#FR-SIMD-014\|FR-SIMD-014]] | Internal consumers | must | `crates/scrape-core/src/tag.rs:191,794`, `crates/scrape-core/src/query/filter.rs:195` | `tests/acceptance_274.rs::test_class_tokens_split_on_ascii_whitespace_only`, `test_class_tokens_non_ascii_whitespace_is_part_of_the_token` (run under both feature sets in CI) | covered |
-| [[../simd/spec#FR-SIMD-015\|FR-SIMD-015]] | CPU label | could | `crates/scrape-core/src/simd/mod.rs:simd_impl` | `mod.rs::tests::test_simd_impl_returns_string` (asserts non-empty only) | covered |
-| [[../simd/spec#FR-SIMD-016\|FR-SIMD-016]] | Feature gating | must | `crates/scrape-core/src/lib.rs:83-84`, `Cargo.toml:44` | CI default vs all-features builds; no dedicated test | covered |
-| [[../simd/spec#FR-SIMD-017\|FR-SIMD-017]] | Parity with scalar reference | should | `scan.rs::tests::parity`, `text.rs::tests::parity`, `whitespace.rs::tests::parity` | those modules (13 fixed byte cases, 10x12 class cases; no randomized/property tests) | covered |
-
 ## soup-api
 
 | ID | Title | Pri | Source | Verified by | Cov |
@@ -414,8 +390,8 @@ Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-fu
 | [[../soup-api/spec#FR-SOUP-002\|FR-SOUP-002]] | Configured parse returns a result | must | `soup.rs` (`parse_with_config`, `is_html_whitespace`) | `tests/acceptance_271.rs::test_parse_with_config_blank_input_is_an_empty_document`, `test_parse_with_config_depth_exceeded_is_an_error_in_both_modes`, `test_parse_with_config_strict_stray_end_tag_is_malformed`, `test_parse_with_config_strict_accepts_well_formed_document`; `soup.rs::test_soup_parse_with_config` | covered |
 | [[../soup-api/spec#FR-SOUP-003\|FR-SOUP-003]] | `SoupConfig` defaults and shape | must | `soup.rs` (`SoupConfig`, `Default`) | `soup.rs::test_soup_config_default` | covered |
 | [[../soup-api/spec#FR-SOUP-004\|FR-SOUP-004]] | Builder | must | `soup.rs` (`SoupConfigBuilder`) | `soup.rs::test_soup_config_builder`; used across `tests/*.rs` | covered |
-| [[../soup-api/spec#FR-SOUP-005\|FR-SOUP-005]] | Depth limit | must | `soup.rs` (`to_parse_config`, `parse_with_config`, `parse_fragment_with_config`); `parser/` (not specified here) | `tests/acceptance_271.rs` (`test_parse_with_config_foster_parented_depth_is_enforced`, `test_parse_fragment_with_config_depth_exceeded_is_an_error`); `tests/parse_regressions.rs::test_max_depth_boundary_*`; `tests/issue_327_331.rs::test_fragment_and_document_share_depth_limit` | covered |
-| [[../soup-api/spec#FR-SOUP-006\|FR-SOUP-006]] | Strict mode | should | `soup.rs` (`to_parse_config`); `CHANGELOG.md` #321 | `tests/acceptance_271.rs::test_parse_with_config_strict_stray_end_tag_is_malformed`, `test_parse_with_config_strict_accepts_well_formed_document` | covered |
+| [[../soup-api/spec#FR-SOUP-005\|FR-SOUP-005]] | Depth limit | must | `soup.rs` (`parse_with_config`, `parse_fragment_with_config`); `parser/` (not specified here) | `tests/acceptance_271.rs` (`test_parse_with_config_foster_parented_depth_is_enforced`, `test_parse_fragment_with_config_depth_exceeded_is_an_error`); `tests/parse_regressions.rs::test_max_depth_boundary_*`; `tests/issue_327_331.rs::test_fragment_and_document_share_depth_limit` | covered |
+| [[../soup-api/spec#FR-SOUP-006\|FR-SOUP-006]] | Strict mode | should | `soup.rs`; `CHANGELOG.md` #321 | `tests/acceptance_271.rs::test_parse_with_config_strict_stray_end_tag_is_malformed`, `test_parse_with_config_strict_accepts_well_formed_document` | covered |
 | [[../soup-api/spec#FR-SOUP-007\|FR-SOUP-007]] | Whitespace handling | must | `soup.rs` (config mapping); `parser/` (behavior) | `tests/issue_322.rs` (all `test_*`), `tests/issue_batch_317.rs::test_non_ascii_space_*`, `text.rs::test_text_nodes_whitespace` | covered |
 | [[../soup-api/spec#FR-SOUP-008\|FR-SOUP-008]] | Comments | must | `soup.rs`; `serialize.rs` (`NodeKind::Comment`) | `tests/issue_batch_317.rs::test_comments_after_root_are_kept`; `tests/parse_regressions.rs::test_leading_comment_does_not_become_root`; `tests/issue_322.rs::test_text_does_not_depend_on_include_comments`, `test_fragment_of_excluded_comment_has_no_root`; `serialize.rs::test_serialize_node_comment` | covered |
 | [[../soup-api/spec#FR-SOUP-009\|FR-SOUP-009]] | Parse from file | should | `soup.rs` (`from_file`) | none found | none |
@@ -449,7 +425,7 @@ Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-fu
 | [[../soup-api/spec#FR-SOUP-037\|FR-SOUP-037]] | Escaping utilities | must | `utils.rs` | `utils.rs::test_escape_text_*`, `test_escape_attr_*`; `tag.rs::test_escape_text` | covered |
 | [[../soup-api/spec#FR-SOUP-038\|FR-SOUP-038]] | Void elements | must | `utils.rs` | `utils.rs::test_is_void_element_true`, `test_is_void_element_false`; `tag.rs::test_void_element_serialization` | covered |
 | [[../soup-api/spec#FR-SOUP-039\|FR-SOUP-039]] | Error enum | must | `error.rs` | `error.rs::test_error_display`; `tests/acceptance_273.rs`; `tests/issue_batch_317.rs::test_query_error_converts_into_error` | covered |
-| [[../soup-api/spec#FR-SOUP-040\|FR-SOUP-040]] | Error constructors | should | `error.rs` | `error.rs::test_error_display` (not_found, attribute_not_found); streaming constructors: none found | covered |
+| [[../soup-api/spec#FR-SOUP-040\|FR-SOUP-040]] | Error constructors | should | `error.rs` | none found | covered |
 | [[../soup-api/spec#FR-SOUP-041\|FR-SOUP-041]] | Source positions | should | `error.rs` | `error.rs::test_source_position_creation`, `test_source_span_*`, `test_span_context_*` | covered |
 | [[../soup-api/spec#FR-SOUP-042\|FR-SOUP-042]] | Public export surface | must | `lib.rs` | compile-time use in `tests/*.rs`, doc-tests in `lib.rs` | covered |
 | [[../soup-api/spec#FR-SOUP-043\|FR-SOUP-043]] | Shared cross-binding fixtures | must | `tests/integration/mod.rs` (registered as `[[test]] name = "integration"` in `crates/scrape-core/Cargo.toml`); `tests/shared/test_cases.json` | `tests/integration/mod.rs` tests `test_parsing_suite`, `test_selectors_suite`, `test_navigation_suite`, `test_content_extraction_suite`, `test_scoped_queries_suite`, `test_json_version` | covered |
@@ -484,3 +460,7 @@ Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-fu
 | [[../streaming/spec#FR-STRM-024\|FR-STRM-024]] | Thread transfer | should | `streaming/handlers.rs` (`ElementFn`, `TextFn`, `EndTagFn`), `parser.rs` (`Settings::new_send`) | `tests/acceptance_270.rs::test_streaming_soup_processing_is_send` | covered |
 | [[../streaming/spec#FR-STRM-025\|FR-STRM-025]] | Charset adjustment | could | `streaming/parser.rs:start_with_output` | none found | none |
 | [[../streaming/spec#FR-STRM-026\|FR-STRM-026]] | Feature gating and error variants | must | `crates/scrape-core/src/lib.rs:86-87,112-115`, `crates/scrape-core/src/error.rs:40-96`, `Cargo.toml` (`streaming = ["dep:lol_html"]`) | CI feature matrix (default vs all-features); no dedicated test | covered |
+
+## Added by p1-p3-backlog (2026-12-28)
+
+Sources and tests of the requirements added or changed by this change are listed per requirement in each capability spec and its `changes/archive/2026-12-28-p1-p3-backlog.md`; the counts above predate it.

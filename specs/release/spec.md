@@ -88,10 +88,10 @@ WHEN `validate` succeeded THE workflow SHALL build `scrape` in release mode for 
 **Verified by**: `smoke-cli` (Linux archives only)
 
 ### FR-REL-005: Python wheels, two stable ABIs per platform
-WHEN `validate` succeeded THE workflow SHALL, for each of linux-x86_64, linux-aarch64, macos-x86_64, macos-aarch64, windows-x86_64, build one `abi3` wheel (`cp311-abi3`) and one free-threaded `abi3t` wheel (`cp315-abi3.abi3t`) with maturin and SHALL fail if the output does not contain exactly one of each.
+WHEN `validate` succeeded THE workflow SHALL, through the reusable `python-wheels.yml` (also run, without publishing, on pull requests that touch the wheel build), build one `abi3` and one `abi3t` wheel for each of linux-x86_64, linux-aarch64, macos-x86_64, macos-aarch64, windows-x86_64, musllinux-x86_64, musllinux-aarch64 and windows-aarch64, assert each platform tag and smoke-test the musllinux and Windows arm64 wheels.
 **Priority**: must
-**Source**: `release.yml` job `build-python` (step "Assert one wheel per stable ABI"); `crates/scrape-py/pyproject.toml`
-**Verified by**: the assertion step itself
+**Source**: `.github/workflows/python-wheels.yml`, `release.yml`
+**Verified by**: `crates/scrape-core/tests/accept_release.rs`; musllinux x86_64 and Windows arm64 are proven only by CI
 
 ### FR-REL-006: Python sdist
 WHEN `validate` succeeded THE workflow SHALL build an sdist with `maturin sdist -m crates/scrape-py/Cargo.toml`.
@@ -112,10 +112,10 @@ WHEN the CLI, wheel and sdist builds succeeded THE workflow SHALL, in `collect` 
 **Verified by**: none found
 
 ### FR-REL-008: Node.js native builds for six platforms
-WHEN `validate` succeeded THE workflow SHALL build `scrape-node` for linux-x64-gnu, linux-x64-musl, linux-arm64-gnu, darwin-x64, darwin-arm64, win32-x64-msvc and upload `crates/scrape-node/*.node`. The two gnu addons SHALL be cross-compiled with zig against glibc 2.28 and checked by `scripts/check-glibc-floor.sh`.
+WHEN `validate` succeeded THE workflow SHALL build `scrape-node` for linux-x64-gnu, linux-x64-musl, linux-arm64-gnu, linux-arm64-musl, darwin-x64, darwin-arm64, win32-x64-msvc and win32-arm64-msvc, verify loading on the new and musl rows (musl in a Node Alpine container) and upload the addons.
 **Priority**: must
-**Source**: `release.yml` job `build-node`
-**Verified by**: none found
+**Source**: `.github/workflows/release.yml`
+**Verified by**: `accept_release.rs`
 
 ### FR-REL-009: npm platform-package consistency
 WHEN `pack-npm` prepares packages THE workflow SHALL assert that the main package version equals the tag version and that, for every `optionalDependencies` entry, the platform manifest name, version and pinned dependency version all equal the tag version, then copy `scrape-rs.<platform>.node` into `npm/<platform>/`.
@@ -214,10 +214,16 @@ WHEN a maintainer prepares a release THE documented procedure SHALL be: bump scr
 **Verified by**: none found; parts are inaccurate, see section 9
 
 ### FR-REL-025: Package identities and platform coverage
-THE release SHALL publish these names: crates `scrape-core`, `scrape-cli` (binary `scrape`); PyPI `fast-scrape` (import `scrape_rs`, `requires-python >=3.11`); npm `@fast-scrape/node`, `@fast-scrape/node-{darwin-arm64,darwin-x64,linux-arm64-gnu,linux-x64-gnu,linux-x64-musl,win32-x64-msvc}`, `@fast-scrape/wasm`.
+THE release SHALL publish these names: crates `scrape-core`, `scrape-cli` (binary `scrape`); PyPI `fast-scrape` (import `scrape_rs`, `requires-python >=3.11`); npm `@fast-scrape/node`, its eight `@fast-scrape/node-<platform>` packages and `@fast-scrape/wasm`. Every platform package SHALL exist on npm with its trusted publisher before a tag is pushed.
 **Priority**: must
-**Source**: `crates/scrape-py/pyproject.toml`, `crates/scrape-node/package.json`, `crates/scrape-node/npm/*`, `release.yml`
+**Source**: `crates/scrape-node/package.json`, `CONTRIBUTING.md`
 **Verified by**: `release.yml` assertions in FR-REL-005 and FR-REL-009
+
+### FR-REL-027: Pre-release publishing
+WHEN the version contains `-` THE workflow SHALL publish every npm package with `--tag next` (otherwise `latest`) and mark the GitHub release as a pre-release, deciding from the version and not from the ref name.
+**Priority**: must
+**Source**: `.github/workflows/release.yml` (`validate`)
+**Verified by**: `accept_release.rs`
 
 ## 4. Non-Functional Requirements
 
@@ -237,7 +243,7 @@ Idempotent publication in every channel (`ignore-unpublished-changes`, `skip-exi
 One tag, one version across Cargo, npm main and platform packages, WASM, loader literal. Source: FR-REL-002, 009, 017.
 
 ### NFR-PERF-REL-001: Bundle budget
-WASM bundle target 500KB (CONTRIBUTING, release warning). Not enforced.
+The release job SHALL warn when the WASM bundle exceeds 1,310,720 bytes; `analyze-size.sh` fails above it.
 
 ### NFR-POR-REL-001: Platform matrix
 CLI 5 platforms; wheels 5 platforms x 2 ABIs; Node 6 packages; WASM single target. Source: `release.yml`.
@@ -276,7 +282,7 @@ Jobs declare timeouts of 10 to 45 minutes except `validate`, `build-python-sdist
 | Pre-release tag (`-rc.1`) | GitHub release flagged prerelease; npm publish has no `--tag` | `release.yml` |
 | First release (no previous tag) | `git cliff --unreleased` | `release.yml` |
 | Crates published, other job fails | crates.io is not rolled back; rerun completes remaining channels | `release.yml` structure |
-| WASM over 500KB | warning only | `release.yml` |
+| WASM over 1,310,720 bytes | warning only | `release.yml` |
 | Dry-run bump | prints "Would update" lines, writes nothing | `bump-version.sh` |
 
 ## 7. Success Criteria
@@ -294,9 +300,6 @@ Jobs declare timeouts of 10 to 45 minutes except `validate`, `build-python-sdist
 
 ## 9. Open Questions
 
-> [!question] CONTRIBUTING "Releasing" is wrong in three places
-> (1) Prerequisites list `CARGO_REGISTRY_TOKEN` and `NPM_TOKEN`; `release.yml` uses OIDC for all three registries. (2) "Dry Run" documents `gh workflow run release.yml -f dry_run=true`; the workflow has no `workflow_dispatch` trigger or `dry_run` input. (3) Step 2 says `git cliff --unreleased >> CHANGELOG.md`; no `cliff.toml` exists, so git-cliff uses its built-in conventional-commit template, which does not match the hand-written Keep a Changelog layout. The troubleshooting text also mentions `NPM_TOKEN`.
-
 > [!question] No CI-green requirement on the tagged commit
 > Publication waits for every build job, but the workflow does not require CI to have passed for the tag.
 
@@ -305,9 +308,6 @@ Jobs declare timeouts of 10 to 45 minutes except `validate`, `build-python-sdist
 
 > [!question] Release does not smoke-test wheels or the CLI binary
 > Node packages (`verify-package.sh`, linux-x64-gnu only) and the Linux CLI archives (`smoke-cli`) are executed before publishing. Wheels (including `abi3t` for 3.15t) and the macOS and Windows archives are never executed in the release workflow.
-
-> [!question] Pre-release handling
-> `bump-version.sh` accepts `1.0.0-rc.1`; release marks the GitHub Release prerelease but `npm publish` has no `--tag`, `contains(github.ref, 'rc')` also matches any tag containing those letters, and PyPI normalization of the version is untested.
 
 > [!question] `bump-version.sh` side effects
 > `cargo update --quiet` upgrades all dependencies, not just workspace versions, so a bump commit can carry unrelated lockfile changes. uv/pnpm failures are swallowed. The script does not touch `SECURITY.md` (supported version `0.2.x`), `docs/src` install snippets (`scrape-core = "0.2"`), `CHANGELOG.md` headings, or `crates/scrape-py` (version is `dynamic` from Cargo). It also does not verify a clean working tree or branch.

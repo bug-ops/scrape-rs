@@ -2,10 +2,11 @@
 
 use std::{
     fs,
-    io::Write as _,
+    io::{BufRead as _, BufReader, Write as _},
     path::PathBuf,
     process::{self, Output, Stdio},
-    time::Duration,
+    thread,
+    time::{Duration, Instant},
 };
 
 use assert_cmd::Command;
@@ -622,4 +623,68 @@ fn test_invalid_named_selector_error_names_selector_and_cause() {
         .assert()
         .failure()
         .stderr(predicate::str::contains("Invalid CSS selector 'div[' for 'title': "));
+}
+
+#[test]
+fn test_stream_stops_reading_once_its_reader_is_gone() {
+    let mut child = process::Command::new(env!("CARGO_BIN_EXE_scrape"))
+        .args(["--stream", "-a", "href", "a"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    // Endless input: it ends only when scrape stops reading. The end tags keep the parser below
+    // its memory limit, which would otherwise end the run by itself.
+    let feeder = thread::spawn(move || while stdin.write_all(b"<a href=x></a>\n").is_ok() {});
+    let mut first = String::new();
+    // Dropping the reader after one line closes the pipe, as `head -1` does.
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut first).unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let status = loop {
+        match child.try_wait().unwrap() {
+            Some(status) => break Some(status),
+            None if Instant::now() < deadline => thread::sleep(Duration::from_millis(10)),
+            None => break None,
+        }
+    };
+    if status.is_none() {
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+    feeder.join().unwrap();
+
+    assert_eq!(first, "x\n");
+    assert_eq!(status.expect("scrape kept reading after its reader left").code(), Some(0));
+}
+
+#[test]
+fn test_stream_fails_on_input_that_is_not_utf8_as_the_dom_mode_does() {
+    for html in [&b"<a href=1><a href=caf\xe9>"[..], b"<a href=1>\xc3"] {
+        scrape().args(["-a", "href", "a"]).write_stdin(html).assert().code(2);
+        scrape()
+            .args(["--stream", "-a", "href", "a"])
+            .write_stdin(html)
+            .assert()
+            .code(2)
+            .stdout("1\n")
+            .stderr("Error: stream did not contain valid UTF-8\n");
+    }
+}
+
+#[test]
+fn test_stream_names_the_file_that_is_not_utf8_and_reads_the_others() {
+    let dir = TempDir::new().unwrap();
+    let bad = dir.path().join("bad.html");
+    fs::write(&bad, b"<a href=caf\xe9>").unwrap();
+    let good = write_file(&dir, "good.html", "<a href=caf\u{e9}>");
+
+    scrape()
+        .args(["--stream", "--no-filename", "-a", "href", "a"])
+        .args([&bad, &good])
+        .assert()
+        .code(2)
+        .stdout("caf\u{e9}\n")
+        .stderr(format!("{}: stream did not contain valid UTF-8\n", bad.display()));
 }

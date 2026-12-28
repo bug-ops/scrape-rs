@@ -51,6 +51,24 @@ parseBatch(pages, { maxDepth: 64 }); // the optional second argument is a SoupCo
 
 The call blocks until every document is parsed. The returned `Soup` values are ordinary documents that you query as usual.
 
+## Node.js: without blocking the event loop
+
+`parseBatch` is synchronous. In a server, use the promise-based forms, each of which accepts an optional `AbortSignal`: `parseBatchAsync(documents, config?, signal?)`, `Soup.parseAsync(html, config?, signal?)`, and `Soup.fromFileAsync(path, config?, signal?)`.
+
+```javascript
+import { parseBatchAsync } from '@fast-scrape/node';
+
+const controller = new AbortController();
+const pending = parseBatchAsync(pages, undefined, controller.signal);
+controller.abort(); // rejects only if the work is still queued
+const soups = await pending.catch(error => {
+  if (error.name !== 'AbortError') throw error;
+  return [];
+});
+```
+
+A signal cancels only work that is still queued: that promise rejects with an `AbortError`. A parse that has started runs to completion and the promise resolves, even though the signal is aborted. `AbortSignal.timeout` therefore does not limit how long parsing takes. A wrong argument type throws synchronously, while parse and file errors reject.
+
 ## Rust: one result per document
 
 `parse_batch_with_config(&[&str], &SoupConfig)` returns a `Vec<ParseResult<Soup>>` with one entry per input, so a failing page does not affect the others:
@@ -75,7 +93,7 @@ The bindings take the same configuration as the constructor (`config=` in Python
 try:
     parse_batch(["<p>ok</p>", "<div>" * 600])
 except ValueError as error:
-    print(error)  # document 1: maximum nesting depth of 512 exceeded
+    print(error)  # document 1: maximum nesting depth of 512 exceeded at line 1
 ```
 
 To tolerate bad pages, parse them one by one inside your own `try`, or pre-filter the input.

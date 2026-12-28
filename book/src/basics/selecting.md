@@ -101,7 +101,7 @@ assert_eq!(texts("h2, li.sale")?, ["Tools", "Drill"]);
 # Ok::<(), scrape_core::QueryError>(())
 ```
 
-The complete list, including what is not supported (`:has()`, `:is()`, pseudo-elements), is in [CSS Selector Support](../intermediate/selectors.md).
+The complete list, including `:has()`, `:is()`, form states, and what is rejected, is in [CSS Selector Support](../intermediate/selectors.md).
 
 > **Warning.** Quote attribute values that are not plain identifiers. `[data-id="7"]` works; `[data-id=7]` is rejected because `7` is not a valid CSS identifier.
 

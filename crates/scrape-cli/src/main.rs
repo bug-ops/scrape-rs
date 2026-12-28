@@ -7,14 +7,17 @@ mod batch;
 mod extract;
 #[cfg(feature = "url")]
 mod fetch;
+mod input;
 mod output;
 mod repl;
+mod stream;
 
 #[cfg(feature = "url")]
 use std::time::Duration;
 use std::{
-    fs,
+    fs::{self, File},
     io::{self, BufWriter, IsTerminal, Read, Write},
+    ops::ControlFlow,
     process::ExitCode,
 };
 
@@ -24,9 +27,10 @@ use args::{Args, ColorMode, OutputFormat};
 // unused.
 #[cfg(test)]
 use assert_cmd as _;
-use extract::{Capture, Extractor, Query};
+use extract::{Capture, Extractor, Matches, Query, Source};
 use output::{CsvOutput, HtmlOutput, JsonOutput, Output, OutputContext, PipeWriter, TextOutput};
 use scrape_core::query::explain;
+use stream::{Stream, StreamError, Streamed};
 use tracing_subscriber::{EnvFilter, filter::LevelFilter};
 
 fn main() -> ExitCode {
@@ -103,6 +107,8 @@ fn run(args: &Args) -> anyhow::Result<Status> {
 
     let status = if args.explain {
         run_explain(args.selector.as_deref(), &mut writer)?
+    } else if args.stream {
+        run_stream(args, &mut writer)?
     } else {
         let query = match args.selector {
             Some(ref selector) => Query::single(selector)?,
@@ -110,7 +116,10 @@ fn run(args: &Args) -> anyhow::Result<Status> {
         };
         let extractor = Extractor {
             query,
-            attribute: args.attribute.as_deref(),
+            source: args
+                .attribute
+                .as_deref()
+                .map_or_else(|| Source::Text(args.text_options()), Source::Attribute),
             first_only: args.first,
             capture: Capture::from(args.output),
         };
@@ -187,17 +196,16 @@ fn fetch_config(args: &Args) -> fetch::FetchConfig {
     }
 }
 
-/// The document given by `--url`, or else read from stdin.
-#[cfg_attr(not(feature = "url"), expect(unused_variables, reason = "only `--url` needs the args"))]
-fn read_input(args: &Args) -> anyhow::Result<String> {
+/// What the query finds in the document given by `--url`, or else read from stdin.
+fn extract_single(args: &Args, extractor: &Extractor<'_>) -> anyhow::Result<Matches> {
     #[cfg(feature = "url")]
     if let Some(ref url) = args.url {
-        return Ok(fetch::fetch_url(url, &fetch_config(args))?);
+        return Ok(extractor.extract(&fetch::fetch_url(url, &fetch_config(args))?)?);
     }
 
-    let mut html = String::new();
-    io::stdin().read_to_string(&mut html)?;
-    Ok(html)
+    let extracted = args.decoding().extract_reader(extractor, io::stdin().lock())?;
+    extracted.log_encoding("<stdin>");
+    Ok(extracted.matches)
 }
 
 fn run_single(
@@ -206,11 +214,71 @@ fn run_single(
     output: &dyn Output,
     writer: &mut dyn Write,
 ) -> anyhow::Result<Status> {
-    let matches = extractor.extract(&read_input(args)?)?;
+    let matches = extract_single(args, extractor)?;
     let context =
         OutputContext { filename: None, delimiter: args.delimiter(), first_document: true };
     output.format(writer, &matches, &context)?;
     Ok(Status::of_matches(matches.has_value()))
+}
+
+/// Streams stdin, or the files one after another, until the reader of the output is gone.
+fn run_stream<W: Write>(
+    args: &Args,
+    writer: &mut BufWriter<PipeWriter<W>>,
+) -> anyhow::Result<Status> {
+    let selector = args.selector.as_deref().context("--stream requires a selector")?;
+    let attribute = args.attribute.as_deref().context("--stream requires --attribute")?;
+    let stream = Stream::new(selector, attribute)?;
+    let output = make_output(args);
+
+    let mut print = |input: &mut dyn Read, filename: Option<&str>| {
+        let context = OutputContext { filename, delimiter: args.delimiter(), first_document: true };
+        stream.run(input, &mut |values| {
+            output.format_single(writer, values, &context)?;
+            writer.flush()?;
+            // Endless input would otherwise be read forever.
+            Ok(if writer.get_ref().is_closed() {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            })
+        })
+    };
+
+    if args.files.is_empty() {
+        let streamed = print(&mut io::stdin().lock(), None);
+        let found = match streamed? {
+            Streamed::Complete { found } => found,
+            Streamed::Stopped => true,
+        };
+        return Ok(Status::of_matches(found));
+    }
+
+    let mut found = false;
+    let mut failed = false;
+    for path in &args.files {
+        let filename = path.display().to_string();
+        let result =
+            File::open(path).map_err(|e| StreamError::Input(e.into())).and_then(|mut file| {
+                print(&mut file, args.show_filename().then_some(filename.as_str()))
+            });
+        match result {
+            Ok(Streamed::Complete { found: matched }) => found |= matched,
+            Ok(Streamed::Stopped) => {
+                found = true;
+                break;
+            }
+            Err(StreamError::Output(e)) => return Err(e.into()),
+            Err(StreamError::Input(e)) => {
+                failed = true;
+                if !args.quiet {
+                    eprintln!("{filename}: {e:#}");
+                }
+            }
+        }
+    }
+
+    Ok(if failed { Status::Failed } else { Status::of_matches(found) })
 }
 
 fn run_files(
@@ -222,30 +290,41 @@ fn run_files(
     let mut found = false;
     let mut failed = false;
     let mut first_document = true;
+    let decoding = args.decoding();
 
-    for file_result in batch::process_files(&args.files, extractor, args.parallel)? {
-        match file_result.result {
-            Ok(matches) => {
-                found |= matches.has_value();
-                // Empty results are formatted too: they are a JSON document and a CSV header.
-                let context = OutputContext {
-                    filename: args.show_filename().then_some(file_result.filename.as_str()),
-                    delimiter: args.delimiter(),
-                    first_document,
-                };
-                output.format(writer, &matches, &context)?;
-                first_document = false;
-            }
-            Err(e) => {
-                failed = true;
-                if !args.quiet {
-                    // Keeps the diagnostic after the results that precede it.
-                    writer.flush()?;
-                    eprintln!("{}: {e}", file_result.filename);
+    batch::process_files(
+        &args.files,
+        args.parallel,
+        |path| decoding.extract_file(extractor, path),
+        |file| {
+            match file.result {
+                Ok(extracted) => {
+                    // Logged here so that the lines follow the order of the files.
+                    extracted.log_encoding(&file.filename);
+                    let matches = extracted.matches;
+                    found |= matches.has_value();
+                    // Empty results are formatted too: they are a JSON document and a CSV header.
+                    let context = OutputContext {
+                        filename: args.show_filename().then_some(file.filename.as_str()),
+                        delimiter: args.delimiter(),
+                        first_document,
+                    };
+                    output.format(writer, &matches, &context)?;
+                    first_document = false;
+                }
+                Err(e) => {
+                    failed = true;
+                    if !args.quiet {
+                        // Keeps the diagnostic after the results that precede it.
+                        writer.flush()?;
+                        eprintln!("{}: {e}", file.filename);
+                    }
                 }
             }
-        }
-    }
+            // The reader gets each file's results when it is done, not when the run is.
+            writer.flush()
+        },
+    )?;
 
     Ok(if failed { Status::Failed } else { Status::of_matches(found) })
 }

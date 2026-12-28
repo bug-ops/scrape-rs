@@ -1,6 +1,6 @@
 # CSS Selector Support
 
-scrape-rs does not implement CSS selectors from scratch. It uses the `selectors` crate from Servo, the engine behind Firefox's CSS, with a deliberately small set of extensions switched on. This chapter tells you what that means in practice: which selectors work, how matching treats case, and what is rejected. A condensed table is in the [Selector Support Table](../reference/selector-support.md).
+scrape-rs does not implement CSS selectors from scratch. It uses the `selectors` crate from Servo, the engine behind Firefox's CSS, with `:has()`, `:is()`, `:where()`, `of S`, the static form states, and one extension of its own switched on. This chapter tells you what that means in practice: which selectors work, how matching treats case, and what is rejected. A condensed table is in the [Selector Support Table](../reference/selector-support.md).
 
 ## Prerequisites
 
@@ -19,9 +19,14 @@ scrape-rs does not implement CSS selectors from scratch. It uses the `selectors`
 | Combinators | descendant (space), `>`, `+`, `~` | `ul > li + li` |
 | Selector list | `a, b` | `h1, h2, h3` |
 | Negation | `:not(...)` | `a:not(.external)` |
+| Relational | `:has(...)` | `div:has(> img)` |
+| Matches any | `:is(...)`, `:where(...)` | `:is(h1, h2) a` |
+| Form and UI state | `:checked`, `:selected`, `:disabled`, `:enabled`, `:required`, `:optional`, `:read-only` | `input:checked` |
+| Language | `:lang(...)` | `p:lang(de)` |
+| Text content (extension) | `:-scrape-contains("text")` | `a:-scrape-contains("Buy")` |
 | Structure | `:first-child`, `:last-child`, `:only-child`, `:empty`, `:root`, `:scope` | `li:first-child` |
 | Links | `:link`, `:any-link` | `a:link` |
-| Counting | `:nth-child()`, `:nth-last-child()`, `:first-of-type`, `:last-of-type`, `:only-of-type`, `:nth-of-type()`, `:nth-last-of-type()` | `li:nth-child(odd)` |
+| Counting | `:nth-child()`, `:nth-last-child()`, `:first-of-type`, `:last-of-type`, `:only-of-type`, `:nth-of-type()`, `:nth-last-of-type()`, `of S` | `li:nth-child(odd)` |
 
 ## How matching treats case
 
@@ -149,17 +154,84 @@ assert_eq!(div.select_text(":scope > p")?, ["a"]);
 
 In a query over the whole document, `:scope` is the root element.
 
+## Relational and logical pseudo-classes
+
+`:has()` keeps an element that has a match relative to it. `:is()` and `:where()` accept any selector of a list; they differ only in specificity. `:nth-child(n of S)` counts only the siblings that match `S`.
+
+```rust
+use scrape_core::Soup;
+
+let soup = Soup::parse(
+    r#"<ul><li class="x">a</li><li>b</li><li class="x">c <a href="/c">link</a></li></ul>"#,
+);
+let texts = |sel: &str| -> Result<Vec<String>, scrape_core::QueryError> {
+    Ok(soup.find_all(sel)?.iter().map(|t| t.text()).collect())
+};
+
+assert_eq!(texts("li:has(a)")?, ["c link"]);
+assert_eq!(texts("li:has(+ li.x)")?, ["b"]);
+assert_eq!(texts("li:nth-child(2 of .x)")?, ["c link"]);
+assert_eq!(soup.find_all(":is(ul, ol) > li")?.len(), 3);
+# Ok::<(), scrape_core::QueryError>(())
+```
+
+The lists inside these pseudo-classes are **strict**: one invalid item makes the whole selector invalid, so a typo never reads as "no match". `:has()` cannot be nested inside another `:has()`.
+
+> **Note.** The time a selector with `:has()` takes can grow faster than quadratically with the number of elements, above all with sibling combinators inside it. Weigh that before accepting selectors from untrusted input.
+
+## Form states and language
+
+There is no browser and no user, so these pseudo-classes are decided from the **markup alone**, by the definitions of the HTML standard. They match HTML elements only, not SVG or MathML.
+
+| Selector | Matches |
+|----------|---------|
+| `:checked` | Checkboxes and radios with `checked`, and `option[selected]` |
+| `:selected` | `option[selected]` (an extension) |
+| `:disabled` | Form controls, `optgroup`, `option`, and `fieldset` that are disabled, including by a disabled `optgroup` or `fieldset` (the first `legend` of a fieldset is exempt) |
+| `:enabled` | The same element types when not disabled |
+| `:required`, `:optional` | Form fields with and without an effective `required` |
+| `:read-only` | Everything except writable inputs and textareas and editable (`contenteditable`) content |
+| `:lang(de, "en-*")` | The nearest `lang` or `xml:lang`, with extended language-range matching. A `content-language` `meta` is ignored |
+
+```rust
+use scrape_core::Soup;
+
+let soup = Soup::parse(
+    r#"<input id="a" type="checkbox" checked><input id="b" disabled required><p lang="de-AT">x</p>"#,
+);
+let count = |sel: &str| soup.find_all(sel).map(|v| v.len());
+
+assert_eq!(count("input:checked")?, 1);
+assert_eq!(count("input:enabled")?, 1);
+assert_eq!(count("input:required")?, 1);
+assert_eq!(count("p:lang(de)")?, 1);
+# Ok::<(), scrape_core::QueryError>(())
+```
+
+## Select by text: `:-scrape-contains()`
+
+`:-scrape-contains("text")` is an extension, prefixed so that it cannot collide with CSS. It matches an element whose `text` contains the string. The match is case-sensitive, and the argument is exactly one quoted, non-empty string. Ancestors of a match contain the text too, so combine it with a type or class:
+
+```rust
+use scrape_core::Soup;
+
+let soup = Soup::parse("<div><a href=/a>Buy now</a><a href=/b>Help</a></div>");
+
+assert_eq!(soup.select_attr(r#"a:-scrape-contains("Buy")"#, "href")?, [Some("/a".to_string())]);
+# Ok::<(), scrape_core::QueryError>(())
+```
+
+Each candidate's text is collected to test it, so the cost grows with the number of nodes times the depth of the document.
+
 ## What is rejected
 
-These selectors are valid CSS in modern browsers but are **not accepted**. Using one is an error (`InvalidSelector`), never a silent non-match:
+These are **not accepted**. Using one is an error (`InvalidSelector`), never a silent non-match:
 
 | Rejected | Why |
 |----------|-----|
-| `:has(...)`, `:is(...)`, `:where(...)` | These `selectors` extensions are not enabled |
-| `:nth-child(2 of .x)` | The `of S` syntax is not enabled |
 | `::before`, `::after`, any pseudo-element | A parsed document has no rendered boxes |
-| `:hover`, `:focus`, `:active`, `:checked`, `:disabled`, any other state pseudo-class | No user interaction or form state exists |
-| `:contains(...)`, `:eq(...)`, jQuery or Cheerio extensions | They are not CSS |
+| `:hover`, `:focus`, `:active`, `:visited` | They depend on a user |
+| `:contains(...)`, `:eq(...)`, other jQuery or Cheerio extensions | Not supported; use `:-scrape-contains()` for text |
 | Empty selector, unbalanced brackets, unknown syntax | Invalid CSS |
 
 ```rust
@@ -167,12 +239,10 @@ use scrape_core::{QueryError, Soup};
 
 let soup = Soup::parse("<ul><li>x</li></ul>");
 
-for bad in ["li:has(a)", "li::before", "li:hover", "li:contains(x)", "ul >", ""] {
+for bad in ["li:has(:has(a))", "li:is(a, ::x)", "li::before", "li:hover", "li:contains(x)", "ul >", ""] {
     assert!(matches!(soup.find(bad), Err(QueryError::InvalidSelector { .. })), "{bad}");
 }
 ```
-
-To express `:has()`-style logic, find the candidates and test each one in code, for example by calling `find` on each candidate.
 
 ## Selector lists keep document order
 

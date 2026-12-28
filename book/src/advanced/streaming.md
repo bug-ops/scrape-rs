@@ -2,7 +2,7 @@
 
 A normal `Soup` keeps the whole document in memory so you can query it as often as you like. That is the wrong tool for a multi-gigabyte log of HTML pages or for an HTML proxy that must rewrite pages on the fly. The streaming parser reads HTML in chunks, calls your handlers when it sees matching elements, and keeps no document tree. This chapter shows how to extract data, rewrite HTML, and feed it from a reader.
 
-The streaming parser is built on Cloudflare's `lol_html`. It is available from **Rust only**, behind the `streaming` feature:
+The streaming parser is built on Cloudflare's `lol_html` and is available in Rust, Python, Node.js, WebAssembly, and, for attribute values, the [command-line tool](cli.md#stream-attribute-values). In Rust it is behind the `streaming` feature; the Python, Node.js, and WebAssembly packages include it:
 
 ```toml
 [dependencies]
@@ -12,7 +12,83 @@ scrape-core = { version = "0.3", features = ["streaming"] }
 ## Prerequisites
 
 - [Core Concepts](../getting-started/concepts.md) and the `Soup` basics.
-- Comfort with Rust closures: handlers must be `Send + 'static`.
+- Rust: comfort with closures, because handlers must be `Send + 'static`.
+
+## Python, Node.js, and WebAssembly
+
+The bindings share one shape: create a `StreamingSoup`, register handlers, `write` the chunks, and call `end`. The bytes that `write` and `end` return, put together, are the rewritten document. If you only extract, ignore them.
+
+**Python**
+
+```python
+from scrape_rs import StreamingSoup
+
+links = []
+
+def visit(element):
+    links.append(element.get_attribute("href"))
+    element.set_attribute("rel", "noopener")
+
+stream = StreamingSoup()
+stream.on_element("a[href]", visit)
+
+output = stream.write(b"<p><a hr")          # a tag may be split across chunks
+output += stream.write(b"ef=/one>One</a></p>")
+output += stream.end()
+
+print(links)   # ['/one']
+print(output)  # b'<p><a href=/one rel="noopener">One</a></p>'
+```
+
+**Node.js**
+
+```javascript
+import { StreamingSoup } from '@fast-scrape/node';
+
+const links = [];
+const stream = new StreamingSoup();
+stream.onElement('a[href]', element => {
+  links.push(element.getAttribute('href'));
+  element.setAttribute('rel', 'noopener');
+});
+
+const output = Buffer.concat([
+  stream.write(Buffer.from('<p><a hr')),
+  stream.write(Buffer.from('ef=/one>One</a></p>')),
+  stream.end(),
+]);
+
+console.log(links);             // [ '/one' ]
+console.log(output.toString()); // <p><a href=/one rel="noopener">One</a></p>
+```
+
+In WebAssembly the code is the same after `await init()`, with `Uint8Array` in and out (`new TextEncoder().encode(...)`).
+
+`on_text(selector, handler)` (`onText`) receives the text inside matching elements, as written in the source and possibly in several pieces.
+
+The element methods are those of the [Rust table](#rewrite-html), in the casing of the language (`getAttribute`, `setInnerContent`). Four things differ:
+
+- **Content is escaped by default.** Pass `html=True` in Python or `{ html: true }` in JavaScript to insert markup.
+- **The element lives only inside its handler.** Edits are applied when the handler returns, and any later use of the element raises.
+- **Handlers are synchronous.** A handler that returns a promise (every `async` JavaScript function does) or a Python coroutine or other awaitable ends the stream with a `TypeError`. Read what you need before the first `write`.
+- **An absent attribute** is `None` in Python, `null` in Node.js, and `undefined` in WebAssembly.
+
+In Node.js and WebAssembly, in a long synchronous loop that creates many streams, yield between documents (for example `await new Promise(resolve => setImmediate(resolve))` in Node.js, or `setTimeout` in a browser), because handler scopes are held until the current job ends.
+
+The memory limit is the `max_memory` argument in Python (`StreamingSoup(max_memory=...)`) and the `maxMemory` option in JavaScript (`new StreamingSoup({ maxMemory })`, at most 4294967295).
+
+Errors behave the same way in all three:
+
+| Situation | What you get |
+|-----------|--------------|
+| Rejected selector | Python `ValueError`, Node.js code `InvalidArg`, WebAssembly `Error` |
+| A handler throws | That exception, unchanged, from `write` or `end`. The stream is then unusable |
+| A handler returns a promise or another awaitable | `TypeError` from `write` or `end`; the stream is then unusable |
+| A handler registered after the first `write` | An error |
+| `write` or `end` after `end` or after a failure, or from inside a handler | An error |
+| The memory limit is exceeded | An error; the stream is then unusable |
+
+The rest of this chapter uses Rust. The sections on [selectors](#selectors-in-streaming-mode) and [limits](#errors-and-limits) apply to every language.
 
 ## Three states, enforced by the compiler
 
@@ -165,13 +241,26 @@ assert_eq!(processor.end()?.stats().elements_count, 3);
 
 ## Selectors in streaming mode
 
-Handler selectors use `lol_html`'s matcher, a **smaller** language than the one `Soup` accepts. These work: type, `*`, `.class`, `#id`, attribute selectors including `^=`, `$=`, `*=` and the `i` flag, descendant and `>` combinators, `:not(...)`, and selector lists. These are rejected when you register the handler, with an `Error::StreamingSelectorError` that names the problem:
+Handler selectors use `lol_html`'s matcher, a **smaller** language than the one `Soup` accepts. These work: type, `*`, `.class`, `#id`, attribute selectors including `^=`, `$=`, `*=` and the `i` flag, descendant and `>` combinators, `:not(...)`, and selector lists. These are rejected when you register the handler (in Rust with `Error::Streaming`, whose source chain names the problem):
 
 - sibling combinators `+` and `~`
-- some pseudo-classes, for example `:empty` and `:last-child`
+- pseudo-classes that need later input, such as `:empty` and `:last-child`
+- `:has()`, `:is()`, form states such as `:checked`, and `:-scrape-contains()`
 - pseudo-elements and empty selectors
 
 Selectors compare an attribute value as it is written in the source, while `get_attribute` returns it decoded ([#438](https://github.com/bug-ops/scrape-rs/issues/438)). For `<a href="?a=1&amp;b=2">`, the selector `a[href="?a=1&amp;b=2"]` matches and `a[href="?a=1&b=2"]` does not. The same applies to `.class` and `#id`.
+
+### The stream sees tags, not a tree
+
+No document is built, so the elements that HTML implies do not exist. An `<li>` without `</li>` stays open as far as the stream knows, and a `<tbody>` that is not written is not there. Descendant, child, and positional selectors can therefore match differently from `Soup`. On `<ul><li>a<li>b<li>c</ul>`:
+
+| Selector | `Soup` | Stream |
+|----------|--------|--------|
+| `li li` | 0 | 2 |
+| `ul > li` | 3 | 1 |
+| `li:first-child` | 1 | 3 |
+
+Selectors on a single tag (type, class, ID, attribute, `:not()` of those) do not depend on this, except that tags inside `<template>` match too and misnested or repeated tags count as written.
 
 Registration returns the error, so an unsupported selector shows up at start-up:
 
@@ -180,14 +269,28 @@ use scrape_core::{Error, StreamingSoup};
 
 let mut streaming = StreamingSoup::new();
 let rejected = streaming.on_element("h1 + p", |_| Ok(()));
-assert!(matches!(rejected, Err(Error::StreamingSelectorError { .. })));
+assert!(matches!(rejected, Err(Error::Streaming(_))));
 ```
 
 ## Errors and limits
 
 - A handler that returns `Err` stops the stream. The failing `write` returns that error, and every later call fails with `Error::InvalidStreamingState`, because the underlying rewriter cannot be reused after a failure.
 - `StreamingConfig::new().buffer_size(n)` sets the initial parsing buffer (default 8 KiB, at most 1 MiB is preallocated); the buffer still grows when the input needs it. `strict_mode(true)` asks the parser to fail on malformed input instead of recovering.
-- Memory is **not constant**. It grows with the number of open (unclosed) elements and with the length of an unterminated tag or token, such as a tag that spans chunks. Neither is capped, so limit the size of untrusted input yourself.
+- Memory is **not constant**, but it is capped: 64 MiB by default. Past the limit, `write` or `end` returns `Error::StreamingMemoryLimit`, and later calls return `Error::InvalidStreamingState`.
+
+Two things count against the limit:
+
+- every element that has not had its own end tag so far, up to 128 bytes each, whether or not a selector matches it;
+- an unfinished token that a handler has to see whole, held across chunks: a tag that a selector can match, or a comment inside an element with a text handler.
+
+The length of the document alone does not count. HTML that omits optional end tags does: about 524,000 open elements reach the default, for example that many `<li>x` in one list. A very large tag, such as one with a huge inline `data:` URL, can reach it too. Raise the limit for such input:
+
+```rust
+use scrape_core::{StreamingConfig, StreamingSoup};
+
+let config = StreamingConfig::new().max_memory(256 * 1024 * 1024);
+let _streaming = StreamingSoup::with_config(config);
+```
 
 ## Choosing between `Soup` and streaming
 
@@ -196,8 +299,8 @@ assert!(matches!(rejected, Err(Error::StreamingSelectorError { .. })));
 | Several queries on one document, navigation, `closest`, sibling and counting selectors | `Soup` |
 | One pass over a huge input, with extraction by simple selectors | `StreamingSoup` |
 | To modify HTML while passing it through | `StreamingSoup` |
-| Python, Node.js, WebAssembly, or the CLI | `Soup` (streaming is Rust only) |
+| Encodings other than UTF-8 detected for you | `Soup` (see [byte input](../basics/parsing.md#parse-bytes)) |
 
 ## What's Next
 
-The `simd` feature, covered in [Byte-Scanning Helpers](simd.md), is smaller than its name suggests; read it to know whether you need it.
+To understand what `Soup` keeps in memory instead, read [Inside the Document](internals.md).
