@@ -187,8 +187,9 @@ flowchart LR
 **Complexity**: S
 
 ### T-CI-021: Test the pipeline definitions
+**Status**: `zizmor` runs in CI (#401); the consistency check is still open.
 - [ ] Add a CI check that `ci.yml` `ci-gate.needs`, the `ci` mise task and path filters stay consistent (script or `actionlint`)
-- [ ] Run `actionlint`/`zizmor` on workflows
+- [x] Run `actionlint`/`zizmor` on workflows
 **Spec reference**: [[spec#FR-CI-016]]
 **Dependencies**: T-CI-005
 **Files**: `.github/workflows/`, `scripts/`
@@ -223,7 +224,8 @@ flowchart LR
 **Complexity**: S
 
 ### T-CI-026: Fix SECURITY.md claims and contact
-- [ ] Replace `forbid(unsafe_code)` wording with `deny`; add a concrete private reporting channel (GitHub private advisories)
+**Status**: #399: `scrape-core` and `scrape-cli` use `forbid(unsafe_code)`, which `SECURITY.md` now states for those crates, and a private reporting link was added.
+- [x] Replace `forbid(unsafe_code)` wording with `deny`; add a concrete private reporting channel (GitHub private advisories)
 **Spec reference**: [[spec#9. Open Questions]]
 **Dependencies**: [[../release/tasks]] T-REL-017
 **Files**: `.github/SECURITY.md`

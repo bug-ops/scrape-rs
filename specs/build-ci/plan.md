@@ -51,7 +51,7 @@ Docs run in a separate workflow (`docs.yml`): rustdoc, doc-tests, mdBook, Pages 
 | Decision | What the code does | Why | Where |
 |----------|--------------------|-----|-------|
 | Path-filtered pipeline | `changes` computes six flags; heavy jobs `if:` on them | Skip unrelated jobs, keep one required check | `ci.yml` |
-| `ci-gate` as only required check | `needs` list, treats `skipped` as pass | Conditional jobs cannot be individually required | `ci.yml` |
+| `ci-gate` as only required check | `needs` list, treats `skipped` as pass; `changes` itself must succeed | Conditional jobs cannot be individually required | `ci.yml` |
 | Gate prerequisites for bindings | Binding jobs need `fmt` + `clippy`, so those run for any binding change | A binding build is wasted if Rust is red | `ci.yml` comments |
 | mise as task runner and tool pinner | Tasks carry env (`RUSTFLAGS`, `RUSTDOCFLAGS`), `dir`, `depends`; locks per `MISE_ENV` | Same commands locally and in CI | `.config/mise/config.toml` |
 | Rust stays on rustup | `rust-toolchain.toml` stable; nightly only for rustfmt; MSRV leg uses `RUSTUP_TOOLCHAIN` | mise does not manage rust | `config.toml` header comment |
@@ -128,9 +128,9 @@ Least-privilege `permissions`, SHA-pinned actions, checksum-pinned mise, `persis
 | Risk | Impact | Mitigation present |
 |------|--------|--------------------|
 | Filters drift from real dependencies (e.g. docs/mdBook, `.claude`, `scripts/`) | Skipped jobs hide regressions | CHANGELOG #333/#336 show past fixes; none automated |
-| `ci-gate` treats `skipped` as success | A broken `changes` job output yields a green gate | none |
+| `ci-gate` treats `skipped` as success | A broken `changes` job would skip every filtered job | `ci-gate` needs `changes` and fails unless it succeeded |
 | mise pins not auto-updated | Stale tools | manual documented process |
-| Fuzz targets bit-rot | Panics undetected | none (T-CI-019) |
+| Fuzz targets bit-rot | Panics undetected | fuzz targets run in CI (#398) |
 | Coverage not enforced | Regressions in tests unnoticed | Codecov 1% thresholds only if token present |
 
 ## Contracts
@@ -139,7 +139,7 @@ Least-privilege `permissions`, SHA-pinned actions, checksum-pinned mise, `persis
 |------|--------------|---------------|-----------|
 | `changes` job | Checkout available | Six string booleans on outputs | Behavior on force-push of unrelated histories |
 | `setup-mise` action | `install_args` names tools in `config.toml`; lock files committed | Tools installed with `--locked`; none if empty | Tools not in lock for the OS |
-| `ci-gate` | Listed jobs ran or were skipped | Exit 1 iff any listed result is `failure` or `cancelled` | `semver`, `docs` results are ignored by design |
+| `ci-gate` | Listed jobs ran or were skipped | Exit 1 iff `changes` did not succeed or any listed result is `failure` or `cancelled` | `semver`, `docs` results are ignored by design |
 | `msrv` task | `Cargo.toml` contains `rust-version = "<v>"` | `cargo check` passes on `<v>` | Multiple `rust-version` lines (first one wins; template splits on first match) |
 | `mise run ci` | All toolchains and browsers installed | All tasks pass sequentially | Parallel execution (races on cargo/pnpm installs) |
 | `deny.toml` | Network access to advisory DB | Non-zero exit on violation | Offline runs |

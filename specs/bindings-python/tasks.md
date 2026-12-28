@@ -150,21 +150,23 @@ flowchart TD
 **Complexity**: low
 
 ### T-PY-013 (gap): Add `config` to `parse_batch`
+**Status**: resolved by #390.
 **Context**: Node accepts `parseBatch(docs, config)`; Python hardcodes `SoupConfig::default()` ([[parity-matrix#8 Gaps summary]] G-01).
 **Spec reference**: [[spec#FR-PY-026]]
 **Acceptance criteria**:
-- [ ] optional `config` parameter added and stubbed
-- [ ] test: strict config raises with failing index
+- [x] optional `config` parameter added and stubbed
+- [x] test: strict config raises with failing index
 **Dependencies**: T-PY-010
 **Files**: `crates/scrape-py/src/lib.rs`, `__init__.pyi`
 **Complexity**: low
 
 ### T-PY-014 (gap): Define truthiness of Tag and Soup
+**Status**: resolved by #415: `__bool__` returns True.
 **Context**: leaf `Tag` is falsy because only `__len__` exists.
 **Spec reference**: [[spec#FR-PY-022]]
 **Acceptance criteria**:
-- [ ] decision recorded; `__bool__` returns True or documented
-- [ ] test for `bool(leaf_tag)`
+- [x] decision recorded; `__bool__` returns True or documented
+- [x] test for `bool(leaf_tag)`
 **Dependencies**: T-PY-008
 **Files**: `crates/scrape-py/src/tag.rs`, `soup.rs`
 **Complexity**: low
@@ -182,7 +184,7 @@ flowchart TD
 **Spec reference**: [[spec#FR-PY-003]]
 **Acceptance criteria**:
 - [ ] test with `preserve_whitespace=True` shows whitespace text nodes
-- [ ] test with `include_comments=True` shows comment in `to_html()`
+- [x] test with `include_comments=True` shows comment in `to_html()`
 **Dependencies**: T-PY-002
 **Files**: `crates/scrape-py/tests/test_soup.py`
 **Complexity**: low
