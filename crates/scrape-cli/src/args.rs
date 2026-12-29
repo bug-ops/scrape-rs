@@ -169,7 +169,9 @@ pub struct Args {
     )]
     pub url: Option<String>,
 
-    /// Start interactive REPL mode, with the given file or URL already loaded.
+    /// Start interactive REPL mode, with the given file
+    #[cfg_attr(feature = "url", doc = "or URL")]
+    /// already loaded.
     #[arg(
         short = 'i',
         long = "interactive",
@@ -385,7 +387,22 @@ impl Args {
 
 #[cfg(test)]
 mod tests {
+    use clap::CommandFactory;
+
     use super::*;
+
+    #[test]
+    fn test_interactive_help_mentions_a_url_only_with_the_url_feature() {
+        let command = Args::command();
+        let help = command
+            .get_arguments()
+            .find(|arg| arg.get_id() == "interactive")
+            .and_then(clap::Arg::get_help)
+            .unwrap()
+            .to_string();
+
+        assert_eq!(help.contains("URL"), cfg!(feature = "url"), "{help}");
+    }
 
     #[test]
     fn test_parse_named_splits_at_the_first_equals_in_order() {

@@ -239,6 +239,21 @@ The editing methods on `StreamingElement` are:
 
 `kind` is `ContentType::Text` (escaped) or `ContentType::Html` (inserted as markup). Elements you do not touch are written out unchanged. `start()` without a sink discards the output, which is what you want for extraction only.
 
+### Elements without an end tag
+
+The stream does not infer optional end tags. A non-void element written without its own, such as `<p>x` or an `<li>` followed by the next one, stays open until the end tag of an enclosing element closes it or the input ends. Everything up to there counts as its content, so `set_inner_content`, `replace` and `remove` drop the following siblings too.
+
+Nothing tells the caller that this happened, and edits of the end of the element behave as follows. In the examples the handler is on `li` or `p`:
+
+| Call | Input | Output |
+|------|-------|--------|
+| `append("[x]")`, `after("[x]")` | `<p>a` | `<p>a`: the content is lost |
+| `append("[x]")` | `<ul><li>a<li>b</ul>` | `<ul><li>a<li>b[x]</ul>`: written once, before the enclosing end tag |
+| `after("[x]")` | `<ul><li>a<li>b</ul>` | `<ul><li>a<li>b</ul>[x]`: written once, behind the enclosing end tag |
+| `remove()` | `<ul><li>a</ul>` | `<ul>`: the enclosing end tag is deleted |
+
+`replace` and `remove_and_keep_content` delete the enclosing end tag as `remove` does. One end tag makes these changes for one element only: the outermost one it closes, its own element included, that was edited with `append`, `after`, `replace`, `remove` or `remove_and_keep_content`. Those of the elements inside it are dropped. Other edits of an outer element do not count: with only `set_attribute`, `prepend` or `set_inner_content` on the `ul`, `remove()` on an `li` still deletes `</ul>`. `before` and `prepend` are not affected. Void elements such as `<br>` and `<img>` have no content, so none of this applies to them.
+
 ## Feed it from a reader
 
 Loop over any `Read` source with a fixed-size buffer, so the whole document never sits in memory:

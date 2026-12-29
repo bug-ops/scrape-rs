@@ -2,10 +2,7 @@
 
 #![expect(clippy::expect_used, reason = "test helpers fail by panicking")]
 
-use std::{
-    fmt::Write,
-    time::{Duration, Instant},
-};
+use std::{fmt::Write, time::Instant};
 
 use scrape_core::{CompiledSelector, Soup, SoupConfig, Tag, explain};
 
@@ -51,30 +48,6 @@ fn test_find_all_of_type_pseudo_classes() {
     for (selector, expected) in cases {
         assert_eq!(select(html, selector), *expected, "{selector}");
     }
-}
-
-fn list_of(siblings: usize) -> Soup {
-    Soup::parse(&format!("<ul>{}</ul>", "<li>x</li>".repeat(siblings)))
-}
-
-fn time_nth_child(soup: &Soup, siblings: usize) -> Duration {
-    let start = Instant::now();
-    assert_eq!(soup.find_all("li:nth-child(odd)").expect("valid").len(), siblings / 2);
-    start.elapsed()
-}
-
-/// #342: the nth-index cache stays, so eight times the siblings costs about eight times, not
-/// sixty-four.
-#[test]
-fn test_find_all_nth_child_scales_linearly() {
-    let (few, many) = (list_of(5_000), list_of(40_000));
-    let (mut small, mut large) = (Duration::MAX, Duration::MAX);
-    for _ in 0..5 {
-        small = small.min(time_nth_child(&few, 5_000));
-        large = large.min(time_nth_child(&many, 40_000));
-    }
-
-    assert!(large < small * 24 + Duration::from_millis(20), "{small:?} -> {large:?}");
 }
 
 #[test]

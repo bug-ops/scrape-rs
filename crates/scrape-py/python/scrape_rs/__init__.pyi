@@ -481,6 +481,27 @@ class StreamingElement:
 
     Its edits are applied when the handler returns; reads reflect earlier edits.
     Every method raises RuntimeError once the handler has returned.
+
+    # Elements without an end tag
+
+    The stream does not infer optional end tags. A non-void element written without its own, such
+    as `<p>x` or an `<li>` followed by the next one, stays open until the end tag of an enclosing
+    element closes it or the input ends. Everything up to there counts as its content, so
+    `set_inner_content`, `replace` and `remove` drop the following siblings too.
+
+    Nothing tells the caller that this happened, and edits of the end of the element behave as
+    follows:
+
+    - at the end of the input, `append` and `after` content is lost;
+    - at an enclosing end tag, `append` content is written before that tag and `after` content
+      behind it, and `replace`, `remove` and `remove_and_keep_content` delete that tag;
+    - one end tag makes these changes for one element only: the outermost one it closes, its own
+      element included, that was edited with `append`, `after`, `replace`, `remove` or
+      `remove_and_keep_content`. Those of the elements inside it are dropped. Other edits of an
+      outer element, such as `set_attribute`, `prepend` or `set_inner_content`, do not count.
+
+    `before` and `prepend` are not affected. Void elements such as `<br>` and
+    `<img>` have no content, so none of this applies to them.
     """
 
     def tag_name(self) -> str:
@@ -516,7 +537,10 @@ class StreamingElement:
         ...
 
     def after(self, content: str, *, html: bool = False) -> None:
-        """Insert content after the element, escaped unless `html` is true."""
+        """Insert content after the element, escaped unless `html` is true.
+
+        See the class notes on elements without an end tag.
+        """
         ...
 
     def prepend(self, content: str, *, html: bool = False) -> None:
@@ -524,23 +548,38 @@ class StreamingElement:
         ...
 
     def append(self, content: str, *, html: bool = False) -> None:
-        """Insert content as the last child, escaped unless `html` is true."""
+        """Insert content as the last child, escaped unless `html` is true.
+
+        See the class notes on elements without an end tag.
+        """
         ...
 
     def set_inner_content(self, content: str, *, html: bool = False) -> None:
-        """Replace the children, escaping the content unless `html` is true."""
+        """Replace the children, escaping the content unless `html` is true.
+
+        See the class notes on elements without an end tag.
+        """
         ...
 
     def replace(self, content: str, *, html: bool = False) -> None:
-        """Replace the element, escaping the content unless `html` is true."""
+        """Replace the element, escaping the content unless `html` is true.
+
+        See the class notes on elements without an end tag.
+        """
         ...
 
     def remove(self) -> None:
-        """Remove the element and its content."""
+        """Remove the element and its content.
+
+        See the class notes on elements without an end tag.
+        """
         ...
 
     def remove_and_keep_content(self) -> None:
-        """Remove the element but keep its content."""
+        """Remove the element but keep its content.
+
+        See the class notes on elements without an end tag.
+        """
         ...
 
 class StreamingDoctype:

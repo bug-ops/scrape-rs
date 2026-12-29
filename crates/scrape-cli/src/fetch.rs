@@ -4,7 +4,7 @@ use std::{env, time::Duration};
 
 use ureq::{
     Proxy, ProxyProtocol,
-    http::{Uri, uri::Scheme},
+    http::{Uri, header::CONTENT_TYPE, uri::Scheme},
 };
 
 /// The variables the client takes its proxy from, in the order it checks them.
@@ -37,7 +37,8 @@ impl Default for FetchConfig {
 pub struct Page {
     /// The body, decompressed.
     pub body: Vec<u8>,
-    /// The `charset` parameter of the `Content-Type` header, as the server wrote it.
+    /// The `charset` parameter of the `Content-Type` header, as the server wrote it except that
+    /// each non-ASCII byte is U+FFFD.
     pub charset: Option<String>,
 }
 
@@ -172,6 +173,25 @@ fn excluded_by_no_proxy(uri: &Uri) -> bool {
         .is_ok_and(|proxy| proxy.is_no_proxy(uri))
 }
 
+/// The last `charset` parameter of a `Content-Type` value.
+///
+/// Read from the bytes because `ureq`'s `Body::charset` ignores a header with any non-ASCII byte.
+fn charset_param(content_type: &[u8]) -> Option<String> {
+    // Server text reaches error messages, so nothing non-ASCII may drive the terminal.
+    let content_type: String = content_type
+        .iter()
+        .map(|&b| if b.is_ascii() { char::from(b) } else { char::REPLACEMENT_CHARACTER })
+        .collect();
+    let (_, params) = content_type.split_once(';')?;
+
+    // TODO(#471): a `;` inside a quoted value also splits, as in `ureq`.
+    params.rsplit(';').find_map(|param| {
+        let (name, value) = param.trim().split_once('=')?;
+        name.eq_ignore_ascii_case("charset")
+            .then(|| value.strip_circumfix('"', '"').unwrap_or(value).to_owned())
+    })
+}
+
 /// Fetches the body of `url`, leaving it to the caller to decode.
 ///
 /// # Errors
@@ -202,7 +222,8 @@ pub fn fetch_url(url: &str, config: &FetchConfig) -> Result<Page, FetchError> {
     if route == Route::DirectOnly && response.status().is_redirection() {
         return Err(FetchError::UnproxiedRedirect);
     }
-    let charset = response.body().charset().map(str::to_owned);
+    let charset =
+        response.headers().get(CONTENT_TYPE).and_then(|value| charset_param(value.as_bytes()));
     let body = response.body_mut().with_config().limit(config.max_size).read_to_vec()?;
 
     Ok(Page { body, charset })
@@ -228,6 +249,24 @@ mod tests {
             let error = fetch_url(url, &FetchConfig::default()).unwrap_err();
             assert_matches!(error, FetchError::InvalidUrl, "{url}: {error:?}");
             assert!(!error.to_string().contains("secret"));
+        }
+    }
+
+    #[test]
+    fn test_charset_param_is_the_last_one_unquoted() {
+        for (content_type, charset) in [
+            ("text/html", None),
+            ("charset=koi8-r", None),
+            ("text/html; charset =koi8-r", None),
+            ("text/html; CharSet=\"koi8-r\"", Some("koi8-r")),
+            ("text/html; charset=koi8-r; charset=utf-8; a=b", Some("utf-8")),
+            ("text/html; charset=\"", Some("\"")),
+        ] {
+            assert_eq!(
+                charset_param(content_type.as_bytes()).as_deref(),
+                charset,
+                "{content_type}"
+            );
         }
     }
 
