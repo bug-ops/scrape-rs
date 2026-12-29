@@ -139,6 +139,20 @@ impl StreamingDocumentEnd {
     }
 }
 
+/// The switch of a stream to [pass-through](crate::streaming::MemoryLimitAction::PassThrough),
+/// where content can be appended.
+#[derive(Debug)]
+pub struct StreamingPassThrough {
+    _private: (),
+}
+
+impl StreamingPassThrough {
+    /// Writes `content` after the rewritten output and before the first unchanged byte.
+    pub fn append(&mut self, _content: &str, _content_type: ContentType) {
+        todo!()
+    }
+}
+
 /// The registered document-level handlers, each kind run in registration order.
 #[derive(Default)]
 pub(super) struct DocumentHandlers {

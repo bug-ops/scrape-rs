@@ -50,8 +50,10 @@ mod slot;
 
 pub use config::{MemoryLimitAction, StreamingConfig};
 pub use detached::DetachedElement;
-pub use document::{StreamingComment, StreamingDoctype, StreamingDocumentEnd};
-pub use element::{ContentType, StreamingElement};
+pub use document::{
+    StreamingComment, StreamingDoctype, StreamingDocumentEnd, StreamingPassThrough,
+};
+pub use element::{ContentType, StreamingElement, StreamingEndTag};
 pub use failure::StreamingFailure;
 pub use parser::{StreamingSoup, StreamingStats, state};
 pub use slot::{SlotRefusal, StreamSlot};

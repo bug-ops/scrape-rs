@@ -20,7 +20,8 @@ use crate::{
     Error, Result,
     streaming::{
         MemoryLimitAction, StreamingComment, StreamingConfig, StreamingDoctype,
-        StreamingDocumentEnd, StreamingElement, StreamingFailure,
+        StreamingDocumentEnd, StreamingElement, StreamingEndTag, StreamingFailure,
+        StreamingPassThrough,
         document::DocumentHandlers,
         handlers::{Handler, Registration},
         selector::{StreamingSelector, Verification},
@@ -435,15 +436,15 @@ impl StreamingSoup<state::Idle> {
     /// use scrape_core::StreamingSoup;
     ///
     /// let mut streaming = StreamingSoup::new();
-    /// streaming.on_end_tag("div", |name| {
-    ///     println!("{name}");
+    /// streaming.on_end_tag("div", |end| {
+    ///     println!("{}", end.tag_name());
     ///     Ok(())
     /// })?;
     /// # Ok::<(), scrape_core::Error>(())
     /// ```
     pub fn on_end_tag<F>(&mut self, selector: &str, handler: F) -> Result<&mut Self>
     where
-        F: FnMut(&str) -> Result<()> + Send + 'static,
+        F: FnMut(&mut StreamingEndTag) -> Result<()> + Send + 'static,
     {
         self.register(selector, Handler::EndTag(Box::new(handler)))
     }
@@ -517,6 +518,14 @@ impl StreamingSoup<state::Idle> {
     {
         self.data.handlers.document.end.push(Box::new(handler));
         self
+    }
+
+    /// Registers a handler for the switch to [pass-through](MemoryLimitAction::PassThrough).
+    pub fn on_pass_through<F>(&mut self, _handler: F) -> &mut Self
+    where
+        F: FnOnce(&mut StreamingPassThrough) -> Result<()> + Send + 'static,
+    {
+        todo!()
     }
 
     /// Starts the streaming parser, discarding the rewritten output.
@@ -646,7 +655,8 @@ fn end_tag_handler(
                 let name = end_tag.name();
                 // `lol_html` also runs this on the end tag of an ancestor that closes the element.
                 if name == element_name {
-                    (handler.lock().unwrap_or_else(PoisonError::into_inner))(&name)?;
+                    let mut view = StreamingEndTag::new(name);
+                    (handler.lock().unwrap_or_else(PoisonError::into_inner))(&mut view)?;
                 }
                 Ok(())
             }));

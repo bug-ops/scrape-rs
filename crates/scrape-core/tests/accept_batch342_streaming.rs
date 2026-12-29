@@ -91,8 +91,8 @@ fn end_tags(selector: &str, html: &str) -> Vec<String> {
     let sink = Arc::clone(&names);
     let mut streaming = StreamingSoup::new();
     streaming
-        .on_end_tag(selector, move |name| {
-            sink.lock().expect("lock").push(name.to_string());
+        .on_end_tag(selector, move |end| {
+            sink.lock().expect("lock").push(end.tag_name().to_owned());
             Ok(())
         })
         .expect("selector");

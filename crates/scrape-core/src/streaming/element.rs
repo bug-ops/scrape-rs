@@ -265,6 +265,35 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     }
 }
 
+/// The end tag of an element matched by
+/// [`on_end_tag`](crate::StreamingSoup::on_end_tag).
+#[derive(Debug, Clone)]
+pub struct StreamingEndTag {
+    name: String,
+}
+
+impl StreamingEndTag {
+    pub(super) const fn new(name: String) -> Self {
+        Self { name }
+    }
+
+    /// The tag name, lowercased.
+    #[must_use]
+    pub fn tag_name(&self) -> &str {
+        &self.name
+    }
+
+    /// Inserts `content` between the content of the element and its end tag, after earlier calls.
+    pub fn before(&mut self, _content: &str, _content_type: ContentType) {
+        todo!()
+    }
+
+    /// Inserts `content` behind the end tag; a later call lands closer to the tag.
+    pub fn after(&mut self, _content: &str, _content_type: ContentType) {
+        todo!()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

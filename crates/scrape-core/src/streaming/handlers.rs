@@ -2,15 +2,18 @@
 
 use crate::{
     Result,
-    streaming::{element::StreamingElement, selector::StreamingSelector},
+    streaming::{
+        element::{StreamingElement, StreamingEndTag},
+        selector::StreamingSelector,
+    },
 };
 
 /// Callback run for each matched element.
 pub type ElementFn = Box<dyn FnMut(&mut StreamingElement<'_, '_, '_>) -> Result<()> + Send>;
 /// Callback run for each chunk of text inside a matched element.
 pub type TextFn = Box<dyn FnMut(&str) -> Result<()> + Send>;
-/// Callback run with the tag name at the end tag of a matched element.
-pub type EndTagFn = Box<dyn FnMut(&str) -> Result<()> + Send>;
+/// Callback run at the end tag of a matched element.
+pub type EndTagFn = Box<dyn FnMut(&mut StreamingEndTag) -> Result<()> + Send>;
 
 /// What a registered selector reacts to.
 pub enum Handler {

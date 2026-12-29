@@ -67,8 +67,8 @@ fn test_on_end_tag_fires_for_matching_elements_only() {
     let (seen, sink) = log();
     let mut streaming = StreamingSoup::new();
     streaming
-        .on_end_tag("div", move |name| {
-            sink.lock().unwrap().push(name.to_string());
+        .on_end_tag("div", move |end| {
+            sink.lock().unwrap().push(end.tag_name().to_owned());
             Ok(())
         })
         .unwrap();
