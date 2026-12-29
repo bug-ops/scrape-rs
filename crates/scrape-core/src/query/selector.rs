@@ -387,6 +387,12 @@ fn reason(kind: &ParseErrorKind<SelectorError>) -> &'static str {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Calls of `prev_sibling_element` on this thread: the work the nth-index cache bounds.
+    static PREV_SIBLING_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Adapter wrapping a DOM node for selector matching.
 ///
 /// This type implements the [`selectors::Element`] trait, allowing our
@@ -445,6 +451,9 @@ impl Element for ElementWrapper<'_> {
     }
 
     fn prev_sibling_element(&self) -> Option<Self> {
+        #[cfg(test)]
+        PREV_SIBLING_STEPS.set(PREV_SIBLING_STEPS.get() + 1);
+
         let mut current = self.doc.prev_sibling(self.id);
         while let Some(sibling_id) = current {
             if let Some(node) = self.doc.get(sibling_id)
@@ -684,6 +693,22 @@ mod tests {
 
     fn find_element_by_tag(doc: &Document, tag: &str) -> Option<NodeId> {
         doc.nodes().find(|(_, n)| n.kind.tag_name() == Some(tag)).map(|(id, _)| id)
+    }
+
+    /// #342, #467: the nth-index cache stays, so each element of a list asks for its previous
+    /// sibling once. Without the cache it walks all of them, about 500 steps per element here.
+    #[test]
+    fn test_nth_child_takes_linear_sibling_steps() {
+        const SIBLINGS: usize = 1_000;
+        let doc = parse_doc(&format!("<ul>{}</ul>", "<li>x</li>".repeat(SIBLINGS)));
+
+        PREV_SIBLING_STEPS.set(0);
+        let found = crate::query::find_all(&doc, "li:nth-child(odd)").unwrap();
+
+        assert_eq!(found.len(), SIBLINGS / 2);
+        let steps = PREV_SIBLING_STEPS.get();
+        // The lower bound shows that the counter is still wired to the matching.
+        assert!((SIBLINGS..=2 * SIBLINGS).contains(&steps), "{steps}");
     }
 
     #[test]

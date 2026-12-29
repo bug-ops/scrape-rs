@@ -28,6 +28,29 @@ impl From<ContentType> for lol_html::html_content::ContentType {
 ///
 /// This type wraps `lol_html`'s `Element` to provide a stable API that is
 /// independent of upstream changes in `lol_html`.
+///
+/// # Elements without an end tag
+///
+/// The stream does not infer optional end tags. A non-void element written without its own, such
+/// as `<p>x` or an `<li>` followed by the next one, stays open until the end tag of an enclosing
+/// element closes it or the input ends. Everything up to there counts as its content, so
+/// [`set_inner_content`](Self::set_inner_content), [`replace`](Self::replace) and
+/// [`remove`](Self::remove) drop the following siblings too.
+///
+/// Nothing tells the caller that this happened, and edits of the end of the element behave as
+/// follows:
+///
+/// - at the end of the input, [`append`](Self::append) and [`after`](Self::after) content is lost;
+/// - at an enclosing end tag, `append` content is written before that tag and `after` content
+///   behind it, and `replace`, `remove` and
+///   [`remove_and_keep_content`](Self::remove_and_keep_content) delete that tag;
+/// - one end tag makes these changes for one element only: the outermost one it closes, its own
+///   element included, that was edited with `append`, `after`, `replace`, `remove` or
+///   `remove_and_keep_content`. Those of the elements inside it are dropped. Other edits of an
+///   outer element, such as `set_attribute`, `prepend` or `set_inner_content`, do not count.
+///
+/// [`before`](Self::before) and [`prepend`](Self::prepend) are not affected. Void elements such
+/// as `<br>` and `<img>` have no content, so none of this applies to them.
 pub struct StreamingElement<'r, 's, 'e> {
     inner: &'e mut lol_html::send::Element<'r, 's>,
 }
@@ -186,6 +209,8 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
 
     /// Inserts content after this element.
     ///
+    /// See [elements without an end tag](Self#elements-without-an-end-tag).
+    ///
     /// # Examples
     ///
     /// ```ignore
@@ -208,6 +233,8 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
 
     /// Appends content as the last child of this element.
     ///
+    /// See [elements without an end tag](Self#elements-without-an-end-tag).
+    ///
     /// # Examples
     ///
     /// ```ignore
@@ -218,6 +245,8 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     }
 
     /// Sets the inner content of this element, replacing all children.
+    ///
+    /// See [elements without an end tag](Self#elements-without-an-end-tag).
     ///
     /// # Examples
     ///
@@ -230,6 +259,8 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
 
     /// Replaces this element with the given content.
     ///
+    /// See [elements without an end tag](Self#elements-without-an-end-tag).
+    ///
     /// # Examples
     ///
     /// ```ignore
@@ -240,6 +271,8 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     }
 
     /// Removes this element from the document.
+    ///
+    /// See [elements without an end tag](Self#elements-without-an-end-tag).
     ///
     /// # Examples
     ///
@@ -253,6 +286,8 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// Removes this element but keeps its content.
     ///
     /// This unwraps the element, leaving its children in place.
+    ///
+    /// See [elements without an end tag](Self#elements-without-an-end-tag).
     ///
     /// # Examples
     ///

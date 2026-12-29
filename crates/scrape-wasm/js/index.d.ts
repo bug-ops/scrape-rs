@@ -114,6 +114,27 @@ export interface ContentOptions {
  *
  * Its edits are applied when the handler returns; reads reflect earlier edits. Every method
  * throws once the handler has returned.
+ *
+ * # Elements without an end tag
+ *
+ * The stream does not infer optional end tags. A non-void element written without its own, such
+ * as `<p>x` or an `<li>` followed by the next one, stays open until the end tag of an enclosing
+ * element closes it or the input ends. Everything up to there counts as its content, so
+ * `setInnerContent`, `replace` and `remove` drop the following siblings too.
+ *
+ * Nothing tells the caller that this happened, and edits of the end of the element behave as
+ * follows:
+ *
+ * - at the end of the input, `append` and `after` content is lost;
+ * - at an enclosing end tag, `append` content is written before that tag and `after` content
+ *   behind it, and `replace`, `remove` and `removeAndKeepContent` delete that tag;
+ * - one end tag makes these changes for one element only: the outermost one it closes, its own
+ *   element included, that was edited with `append`, `after`, `replace`, `remove` or
+ *   `removeAndKeepContent`. Those of the elements inside it are dropped. Other edits of an
+ *   outer element, such as `setAttribute`, `prepend` or `setInnerContent`, do not count.
+ *
+ * `before` and `prepend` are not affected. Void elements such as `<br>` and
+ * `<img>` have no content, so none of this applies to them.
  */
 export declare class StreamingElement {
 	private constructor();
@@ -142,25 +163,49 @@ export declare class StreamingElement {
 	/** Insert content before the element. */
 	before(content: string, options?: ContentOptions | null): void;
 
-	/** Insert content after the element. */
+	/**
+	 * Insert content after the element.
+	 *
+	 * See the class notes on elements without an end tag.
+	 */
 	after(content: string, options?: ContentOptions | null): void;
 
 	/** Insert content as the first child of the element. */
 	prepend(content: string, options?: ContentOptions | null): void;
 
-	/** Insert content as the last child of the element. */
+	/**
+	 * Insert content as the last child of the element.
+	 *
+	 * See the class notes on elements without an end tag.
+	 */
 	append(content: string, options?: ContentOptions | null): void;
 
-	/** Replace the children of the element. */
+	/**
+	 * Replace the children of the element.
+	 *
+	 * See the class notes on elements without an end tag.
+	 */
 	setInnerContent(content: string, options?: ContentOptions | null): void;
 
-	/** Replace the element with the content. */
+	/**
+	 * Replace the element with the content.
+	 *
+	 * See the class notes on elements without an end tag.
+	 */
 	replace(content: string, options?: ContentOptions | null): void;
 
-	/** Remove the element and its content. */
+	/**
+	 * Remove the element and its content.
+	 *
+	 * See the class notes on elements without an end tag.
+	 */
 	remove(): void;
 
-	/** Remove the element but keep its content. */
+	/**
+	 * Remove the element but keep its content.
+	 *
+	 * See the class notes on elements without an end tag.
+	 */
 	removeAndKeepContent(): void;
 }
 

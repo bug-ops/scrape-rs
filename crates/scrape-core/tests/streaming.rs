@@ -9,6 +9,19 @@ use std::{
 
 use scrape_core::{ContentType, Error, Result, StreamingConfig, StreamingElement, StreamingSoup};
 
+#[expect(clippy::unwrap_used, reason = "a poisoned lock or non-UTF-8 output fails the test")]
+fn rewrite(streaming: StreamingSoup, input: &str) -> Result<String> {
+    let output = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&output);
+    let mut processor =
+        streaming.start_with_output(move |bytes| sink.lock().unwrap().extend_from_slice(bytes));
+    processor.write(input.as_bytes())?;
+    processor.end()?;
+
+    let output = output.lock().unwrap().clone();
+    Ok(String::from_utf8(output).unwrap())
+}
+
 #[test]
 fn test_streaming_element_handler() -> Result<()> {
     let mut streaming = StreamingSoup::new();
@@ -55,22 +68,85 @@ fn test_streaming_content_insertion_methods() -> Result<()> {
         for (content_type, inserted) in
             [(ContentType::Text, "&lt;i&gt;"), (ContentType::Html, "<i>")]
         {
-            let output = Arc::new(Mutex::new(Vec::new()));
-            let sink = Arc::clone(&output);
             let mut streaming = StreamingSoup::new();
             streaming.on_element("p", move |el| {
                 insert(el, "<i>", content_type);
                 Ok(())
             })?;
 
-            let mut processor = streaming
-                .start_with_output(move |bytes| sink.lock().unwrap().extend_from_slice(bytes));
-            processor.write(b"<p>x</p>")?;
-            processor.end()?;
-
-            let output = String::from_utf8(output.lock().unwrap().clone()).unwrap();
+            let output = rewrite(streaming, "<p>x</p>")?;
             assert_eq!(output, expected(inserted), "{content_type:?}");
         }
+    }
+    Ok(())
+}
+
+/// Pins the documented limit of elements without an end tag of their own (#465).
+#[test]
+fn test_streaming_edits_of_elements_without_an_end_tag() -> Result<()> {
+    type Edit = fn(&mut StreamingElement<'_, '_, '_>);
+    let before: Edit = |el| el.before("[B]", ContentType::Html);
+    let after: Edit = |el| el.after("[A]", ContentType::Html);
+    let prepend: Edit = |el| el.prepend("[P]", ContentType::Html);
+    let append: Edit = |el| el.append("[E]", ContentType::Html);
+    let inner: Edit = |el| el.set_inner_content("[I]", ContentType::Html);
+    let replace: Edit = |el| el.replace("[R]", ContentType::Html);
+    let remove: Edit = |el| el.remove();
+    let unwrap: Edit = |el| el.remove_and_keep_content();
+
+    let at_end_of_input = "<p>x";
+    let at_enclosing_end_tag = "<ul><li>a<li>b</ul>z";
+    let cases = [
+        ("<p><img>b</p>", "img", remove, "<p>b</p>"),
+        (at_end_of_input, "p", before, "[B]<p>x"),
+        (at_end_of_input, "p", prepend, "<p>[P]x"),
+        (at_end_of_input, "p", append, "<p>x"),
+        (at_end_of_input, "p", after, "<p>x"),
+        (at_end_of_input, "p", inner, "<p>[I]"),
+        (at_end_of_input, "p", replace, "[R]"),
+        (at_enclosing_end_tag, "li", before, "<ul>[B]<li>a[B]<li>b</ul>z"),
+        (at_enclosing_end_tag, "li", prepend, "<ul><li>[P]a<li>[P]b</ul>z"),
+        (at_enclosing_end_tag, "li", append, "<ul><li>a<li>b[E]</ul>z"),
+        (at_enclosing_end_tag, "li", after, "<ul><li>a<li>b</ul>[A]z"),
+        (at_enclosing_end_tag, "li", inner, "<ul><li>[I]</ul>z"),
+        (at_enclosing_end_tag, "li", replace, "<ul>[R]z"),
+        (at_enclosing_end_tag, "li", remove, "<ul>z"),
+        (at_enclosing_end_tag, "li", unwrap, "<ul>abz"),
+    ];
+
+    for (input, selector, edit, expected) in cases {
+        let mut streaming = StreamingSoup::new();
+        streaming.on_element(selector, move |el| {
+            edit(el);
+            Ok(())
+        })?;
+
+        assert_eq!(rewrite(streaming, input)?, expected, "{input}");
+    }
+
+    let outer_append: Edit = |el| el.append("[ul]", ContentType::Html);
+    let set_attribute: Edit = |el| el.set_attribute("c", "1").unwrap();
+    let nested = [
+        (outer_append, append, "<ul><li>a<li>b[ul]</ul>z"),
+        (outer_append, remove, "<ul>[ul]</ul>z"),
+        (set_attribute, remove, r#"<ul c="1">z"#),
+        (prepend, append, "<ul>[P]<li>a<li>b[E]</ul>z"),
+        (inner, remove, "<ul>[I]z"),
+    ];
+
+    for (outer, inner, expected) in nested {
+        let mut streaming = StreamingSoup::new();
+        streaming
+            .on_element("ul", move |el| {
+                outer(el);
+                Ok(())
+            })?
+            .on_element("li", move |el| {
+                inner(el);
+                Ok(())
+            })?;
+
+        assert_eq!(rewrite(streaming, at_enclosing_end_tag)?, expected);
     }
     Ok(())
 }

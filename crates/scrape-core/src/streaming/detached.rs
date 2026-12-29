@@ -62,6 +62,9 @@ pub(super) enum Edit {
 /// assert_eq!(output, b"<a rel=\"noopener\">L</a>");
 /// # Ok::<(), scrape_core::Error>(())
 /// ```
+///
+/// The applied edits have the same limits on
+/// [elements without an end tag](super::StreamingElement#elements-without-an-end-tag).
 #[derive(Debug)]
 pub struct DetachedElement {
     tag_name: String,

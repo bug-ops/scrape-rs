@@ -62,6 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Document that streaming content changes on an element without an end tag can lose or remove content (#465)
+- CLI `--url` and `:url` read the charset of a `Content-Type` header that holds non-ASCII bytes (#466)
+- CLI `--interactive` help no longer mentions a URL in builds without the `url` feature (#468)
 - CLI `--url` and `:url` decode every content type with the declared charset, no longer truncate the body, and reject unsupported charsets (#469)
 - A small streaming `max_memory` no longer leaves nothing to parse with (#469)
 - Streaming value selectors match an attribute value that holds a raw NUL byte (#469)
