@@ -13,6 +13,7 @@ use crate::{
         matches_selector_with_caches, parse_selector, select_attr_within, select_text_within,
     },
     serialize::{collect_text, serialize_inner_html, serialize_node},
+    text::{self, TextOptions},
 };
 
 /// A reference to an element in the document.
@@ -228,6 +229,31 @@ impl<'a> Tag<'a> {
         result
     }
 
+    /// Returns the text of this element and its descendants, joined as `options` say.
+    ///
+    /// With default options the result equals [`text`](Self::text). See [`TextOptions`] for
+    /// what counts as one piece of text.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use scrape_core::{Soup, TextOptions};
+    ///
+    /// let soup = Soup::parse("<p> a <b> b </b></p>");
+    /// let p = soup.find("p")?.expect("the input has one");
+    ///
+    /// assert_eq!(p.text_with(&TextOptions::new().separator(", ").strip(true)), "a, b");
+    /// # Ok::<(), scrape_core::Error>(())
+    /// ```
+    #[must_use]
+    pub fn text_with(&self, options: &TextOptions<'_>) -> String {
+        // Nothing to split into pieces, so the faster path gives the same result.
+        if *options == TextOptions::default() {
+            return self.text();
+        }
+        text::extract(self.doc, self.id, options)
+    }
+
     /// Collects text content into the provided buffer.
     ///
     /// This method allows buffer reuse for repeated text extraction,
@@ -332,7 +358,7 @@ impl<'a> Tag<'a> {
     ///     assert_eq!(children.len(), 3);
     /// }
     /// ```
-    pub fn children(&self) -> impl Iterator<Item = Tag<'a>> {
+    pub fn children(&self) -> impl Iterator<Item = Tag<'a>> + use<'a> {
         let doc = self.doc;
         doc.children(self.id).elements().map(move |id| Tag::new(doc, id))
     }
@@ -369,7 +395,7 @@ impl<'a> Tag<'a> {
     /// Returns an iterator over all descendant elements.
     ///
     /// Only element nodes are included (text and comments are skipped).
-    pub fn descendants(&self) -> impl Iterator<Item = Tag<'a>> {
+    pub fn descendants(&self) -> impl Iterator<Item = Tag<'a>> + use<'a> {
         let doc = self.doc;
         doc.descendants(self.id).elements().map(move |id| Tag::new(doc, id))
     }
@@ -395,7 +421,7 @@ impl<'a> Tag<'a> {
     ///     assert_eq!(names, vec!["div", "body", "html"]);
     /// }
     /// ```
-    pub fn parents(&self) -> impl Iterator<Item = Tag<'a>> {
+    pub fn parents(&self) -> impl Iterator<Item = Tag<'a>> + use<'a> {
         let doc = self.doc;
         doc.ancestors(self.id).elements().map(move |id| Tag::new(doc, id))
     }
@@ -403,7 +429,7 @@ impl<'a> Tag<'a> {
     /// Returns an iterator over all ancestor elements.
     ///
     /// Alias for [`parents`](Self::parents).
-    pub fn ancestors(&self) -> impl Iterator<Item = Tag<'a>> {
+    pub fn ancestors(&self) -> impl Iterator<Item = Tag<'a>> + use<'a> {
         self.parents()
     }
 
@@ -528,7 +554,7 @@ impl<'a> Tag<'a> {
     ///     assert_eq!(ids, vec!["b", "c"]);
     /// }
     /// ```
-    pub fn next_siblings(&self) -> impl Iterator<Item = Tag<'a>> {
+    pub fn next_siblings(&self) -> impl Iterator<Item = Tag<'a>> + use<'a> {
         let doc = self.doc;
         doc.next_siblings(self.id).elements().map(move |id| Tag::new(doc, id))
     }
@@ -555,7 +581,7 @@ impl<'a> Tag<'a> {
     ///     assert_eq!(ids, vec!["b", "a"]); // Reverse order
     /// }
     /// ```
-    pub fn prev_siblings(&self) -> impl Iterator<Item = Tag<'a>> {
+    pub fn prev_siblings(&self) -> impl Iterator<Item = Tag<'a>> + use<'a> {
         let doc = self.doc;
         doc.prev_siblings(self.id).elements().map(move |id| Tag::new(doc, id))
     }
@@ -581,7 +607,7 @@ impl<'a> Tag<'a> {
     ///     assert_eq!(ids, vec!["a", "c"]); // Document order
     /// }
     /// ```
-    pub fn siblings(&self) -> impl Iterator<Item = Tag<'a>> {
+    pub fn siblings(&self) -> impl Iterator<Item = Tag<'a>> + use<'a> {
         let doc = self.doc;
         doc.siblings(self.id).elements().map(move |id| Tag::new(doc, id))
     }

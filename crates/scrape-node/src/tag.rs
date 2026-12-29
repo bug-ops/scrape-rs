@@ -9,7 +9,7 @@ use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use scrape_core::{Document, NodeId, Soup as CoreSoup, Tag as CoreTag};
 
-use crate::{error::IntoNapiError, selector::CompiledSelector};
+use crate::{error::IntoNapiError, selector::CompiledSelector, text::extract_text};
 
 /// An HTML element in the document.
 ///
@@ -67,6 +67,22 @@ impl Tag {
     #[napi(getter)]
     pub fn text(&self) -> String {
         self.as_core().text()
+    }
+
+    /// Get the text of this element with a separator and per-piece stripping.
+    ///
+    /// @param options - `separator` and `strip`; without them the result equals `text`
+    /// @returns The joined text
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the options are rejected.
+    #[napi(js_name = "getText")]
+    pub fn get_text(
+        &self,
+        #[napi(ts_arg_type = "TextOptions | undefined | null")] options: Option<Unknown<'_>>,
+    ) -> Result<String> {
+        extract_text(options, |options| self.as_core().text_with(options))
     }
 
     /// Get the inner HTML content (excluding this element's tags).

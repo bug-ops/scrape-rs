@@ -12,8 +12,11 @@ Example:
 
 from scrape_rs._core import (
     CompiledSelector,
+    EncodingReport,
     Soup,
     SoupConfig,
+    StreamingElement,
+    StreamingSoup,
     Tag,
     __version__,
     compile_selector,
@@ -22,8 +25,11 @@ from scrape_rs._core import (
 
 __all__ = [
     "CompiledSelector",
+    "EncodingReport",
     "Soup",
     "SoupConfig",
+    "StreamingElement",
+    "StreamingSoup",
     "Tag",
     "compile_selector",
     "parse_batch",

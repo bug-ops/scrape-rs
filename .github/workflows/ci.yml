@@ -383,6 +383,68 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: git diff --exit-code crates/scrape-node/index.js crates/scrape-node/index.d.ts
 
+  # The musl and arm64 addons, which the matrix above does not build: the only load test before a release tag.
+  build-node-platforms:
+    name: Node.js addon (${{ matrix.platform.name }})
+    runs-on: ${{ matrix.platform.os }}
+    timeout-minutes: 20
+    needs: [changes, fmt, clippy]
+    if: |
+      always() &&
+      needs.fmt.result == 'success' &&
+      needs.clippy.result == 'success' &&
+      (needs.changes.outputs.node == 'true' || needs.changes.outputs.core == 'true' || needs.changes.outputs.ci == 'true')
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+          - name: linux-x64-musl
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            zig: true
+          - name: linux-arm64-musl
+            os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            zig: true
+          - name: win32-arm64-msvc
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          targets: ${{ matrix.platform.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: node-${{ matrix.platform.name }}
+      - uses: ./.github/actions/setup-mise
+        with:
+          install_args: node pnpm ${{ matrix.platform.zig && 'aqua:ziglang/zig cargo-zigbuild' || '' }}
+      - name: Build
+        working-directory: crates/scrape-node
+        env:
+          TARGET: ${{ matrix.platform.target }}
+          # The musl addons link with zig: the host cc links against glibc, and musl-gcc finds no libgcc_s.
+          CROSS: ${{ matrix.platform.zig && '--cross-compile' || '' }}
+        shell: bash
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build --target "$TARGET" ${CROSS:+"$CROSS"}
+      - name: Load the addon on Alpine
+        if: endsWith(matrix.platform.name, '-musl')
+        working-directory: crates/scrape-node
+        env:
+          PLATFORM: ${{ matrix.platform.name }}
+        run: scripts/verify-package-alpine.sh "$PLATFORM"
+      - name: Load the addon on Windows arm64
+        if: matrix.platform.name == 'win32-arm64-msvc'
+        working-directory: crates/scrape-node
+        shell: bash
+        run: scripts/verify-package.sh win32-arm64-msvc
+
   build-wasm:
     name: WASM (${{ matrix.browser }})
     runs-on: ${{ matrix.os }}
@@ -521,6 +583,7 @@ jobs:
       - test-all-features
       - build-python
       - build-node
+      - build-node-platforms
       - build-wasm
       - coverage
       - fuzz
@@ -543,6 +606,7 @@ jobs:
             "${{ needs.test-all-features.result }}"
             "${{ needs.build-python.result }}"
             "${{ needs.build-node.result }}"
+            "${{ needs.build-node-platforms.result }}"
             "${{ needs.build-wasm.result }}"
             "${{ needs.coverage.result }}"
             "${{ needs.fuzz.result }}"

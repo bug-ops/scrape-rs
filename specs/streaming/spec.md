@@ -2,7 +2,7 @@
 tags: [sdd, spec, streaming]
 created: 2026-12-20
 status: reverse-engineered
-related: ["[[plan]]", "[[tasks]]", "[[../product/SRS]]", "[[../parallel/spec]]", "[[../simd/spec]]"]
+related: ["[[plan]]", "[[tasks]]", "[[../product/SRS]]", "[[../parallel/spec]]"]
 ---
 
 # Streaming HTML Parser Specification
@@ -15,14 +15,14 @@ Parsing a large HTML document into a DOM (`Soup`) requires memory proportional t
 
 ### Goal
 
-`StreamingSoup` (feature `streaming`, Rust only) wraps `lol_html` 3.0 (`lol_html::send` API) behind a typestate lifecycle `Idle -> Processing -> Finished`. Callers register CSS-selector-scoped element, text and end-tag handlers, feed bytes in arbitrary chunks, optionally receive the rewritten output through a sink, and read byte/element/text-node statistics at the end.
+`StreamingSoup` (feature `streaming`) wraps `lol_html` 3.0 (`lol_html::send` API) behind a typestate lifecycle `Idle -> Processing -> Finished`. Callers register CSS-selector-scoped element, text and end-tag handlers, feed bytes in arbitrary chunks, optionally receive the rewritten output through a sink, and read byte/element/text-node statistics at the end.
 
 Implementation: `crates/scrape-core/src/streaming/` (`mod.rs`, `parser.rs`, `element.rs`, `config.rs`, `handlers.rs`). Re-exported at the crate root in `crates/scrape-core/src/lib.rs` (`ContentType`, `StreamingConfig`, `StreamingElement`, `StreamingSoup`, `StreamingStats`, `state`).
 
 ### Out of Scope
 
 - Building or querying a DOM from a stream (use [[../dom/spec]] / `Soup`).
-- Bindings: streaming is not exposed from Python, Node.js, WASM or the CLI (README.md:210 states "Rust only"; `crates/scrape-cli/src` contains no streaming code).
+- Binding and CLI surfaces (specified in [[../bindings-python/spec]], [[../bindings-node/spec]], [[../bindings-wasm/spec]], [[../cli/spec]]).
 - Constant (O(1)) memory. Memory is NOT constant; see [[#9. Open Questions]] and NFR-PERF-STRM-001.
 - Comment, doctype, document-end and `<template>`-specific handlers, `Finished::output`, `HtmlRewriter`, `RewriterConfig` (removed in #321, CHANGELOG `[0.3.0]`).
 - Async I/O: the API is synchronous and push-based.
@@ -52,7 +52,7 @@ Implementation: `crates/scrape-core/src/streaming/` (`mod.rs`, `parser.rs`, `ele
 **I WANT** a handler error to surface unchanged from `write`/`end`
 **SO THAT** I can distinguish my own errors and the stream cannot be misused afterwards.
 
-- **GIVEN** a handler returning `Err(Error::not_found(..))`
+- **GIVEN** a handler returning `Err(Error::handler_error(..))`
 - **WHEN** `write` triggers it
 - **THEN** `write` returns that exact error and every later `write`/`end` returns `Error::InvalidStreamingState`.
 
@@ -68,9 +68,9 @@ Implementation: `crates/scrape-core/src/streaming/` (`mod.rs`, `parser.rs`, `ele
 ## 3. Functional Requirements
 
 ### FR-STRM-001: Default construction
-WHEN `StreamingSoup::new()` or `StreamingConfig::default()` is called, THE SYSTEM SHALL use `buffer_size = 8192` and `strict_mode = false`.
+WHEN `StreamingSoup::new()` or `StreamingConfig::default()` is called, THE SYSTEM SHALL use `buffer_size = 8192`, `strict_mode = false` and `max_memory = 64 MiB`.
 **Priority**: must
-**Source**: `crates/scrape-core/src/streaming/config.rs` (`Default for StreamingConfig`), `parser.rs` (`StreamingSoup::new`)
+**Source**: `crates/scrape-core/src/streaming/config.rs`
 **Verified by**: `config.rs::tests::test_streaming_config_default`, `parser.rs::tests::test_streaming_soup_new`
 
 ### FR-STRM-002: Configured construction
@@ -86,13 +86,13 @@ WHEN `StreamingConfig::buffer_size(n)` or `strict_mode(b)` is called, THE SYSTEM
 **Verified by**: `config.rs::tests::test_streaming_config_builder`
 
 ### FR-STRM-004: Preallocation clamp
-WHEN the configured `buffer_size` exceeds 1 MiB (`MAX_PREALLOCATED_BUFFER = 1 << 20`), THE SYSTEM SHALL preallocate at most 1 MiB for the `lol_html` parsing buffer and let the buffer grow on demand.
+WHEN processing starts THE SYSTEM SHALL preallocate `min(buffer_size, 1 MiB, max_memory)` for the `lol_html` parsing buffer.
 **Priority**: must
-**Source**: `streaming/parser.rs:start_with_output` (`config.buffer_size.min(MAX_PREALLOCATED_BUFFER)`)
+**Source**: `crates/scrape-core/src/streaming/parser.rs`
 **Verified by**: `parser.rs::tests::test_oversized_buffer_is_clamped` (checks no abort with `usize::MAX`; does not assert the allocation size)
 
 ### FR-STRM-005: Strict mode passthrough
-WHEN `strict_mode` is true, THE SYSTEM SHALL pass `with_strict(true)` to `lol_html` so that parsing ambiguities fail; the failure SHALL surface from `write`/`end` as `Error::HandlerError("rewriting failed: ...")`.
+WHEN `strict_mode` is true, THE SYSTEM SHALL pass `with_strict(true)` to `lol_html` so that parsing ambiguities fail from `write`/`end` as `Error::Streaming`.
 **Priority**: should
 **Source**: `streaming/parser.rs:start_with_output`, `rewriting_error`
 **Verified by**: none found (only the config flag is tested)
@@ -104,9 +104,9 @@ WHEN `on_element(selector, handler)` is called in `Idle`, THE SYSTEM SHALL parse
 **Verified by**: `tests/streaming.rs::test_streaming_element_handler`, `parser.rs::tests::test_register_multiple_handlers`
 
 ### FR-STRM-007: Invalid selector rejection
-WHEN a selector is empty or unsupported by `lol_html` (for example `""`, `div[`, `:::`) is passed to `on_element`, `on_text` or `on_end_tag`, THE SYSTEM SHALL return `Error::StreamingSelectorError` containing the debug-quoted selector and cause, and SHALL NOT panic.
+WHEN a selector that `lol_html` does not accept is passed to `on_element`, `on_text` or `on_end_tag`, THE SYSTEM SHALL return `Error::Streaming` whose source is the `lol_html` cause.
 **Priority**: must
-**Source**: `streaming/parser.rs:register`
+**Source**: `crates/scrape-core/src/streaming/failure.rs`
 **Verified by**: `tests/acceptance_270.rs::test_on_handlers_reject_invalid_selectors_without_panicking`, `tests/streaming.rs::test_streaming_empty_selector`
 
 ### FR-STRM-008: Text handler
@@ -134,9 +134,9 @@ WHEN `start_with_output(sink)` is used, THE SYSTEM SHALL call `sink` with rewrit
 **Verified by**: `tests/acceptance_270.rs::test_start_with_output_streams_rewritten_bytes`, `tests/streaming.rs::test_streaming_element_modification`
 
 ### FR-STRM-012: Handler error propagation
-WHEN a handler returns `Err(e)` where `e` is `scrape_core::Error`, THE SYSTEM SHALL return that same `Error` from `write`/`end`; any other `lol_html::RewritingError` SHALL map to `Error::HandlerError`.
+WHEN a handler returns `Err(e)`, THE SYSTEM SHALL return that same `Error` from `write`/`end`; rewriting failures SHALL map to `Error::Streaming` and the memory limit to `Error::StreamingMemoryLimit`.
 **Priority**: must
-**Source**: `streaming/parser.rs:rewriting_error`
+**Source**: `crates/scrape-core/src/streaming/`
 **Verified by**: `tests/acceptance_270.rs::test_write_handler_error_is_returned_unchanged_and_poisons_the_stream`, `tests/streaming.rs::test_streaming_handler_error_propagation`
 
 ### FR-STRM-013: Failed stream is poisoned
@@ -218,10 +218,22 @@ THE SYSTEM SHALL enable `with_adjust_charset_on_meta_tag(true)` so a `<meta char
 **Verified by**: none found
 
 ### FR-STRM-026: Feature gating and error variants
-WHERE the `streaming` feature is disabled, THE SYSTEM SHALL not compile the module nor the `InvalidStreamingState`, `HandlerError`, `StreamingSelectorError` variants of `Error`.
+WHERE the `streaming` feature is disabled, THE SYSTEM SHALL not compile the module nor the `InvalidStreamingState`, `HandlerError`, `Streaming` and `StreamingMemoryLimit` variants of `Error`.
 **Priority**: must
-**Source**: `crates/scrape-core/src/lib.rs:86-87,112-115`, `crates/scrape-core/src/error.rs:40-96`, `Cargo.toml` (`streaming = ["dep:lol_html"]`)
+**Source**: `crates/scrape-core/src/error.rs`
 **Verified by**: CI feature matrix (default vs all-features); no dedicated test
+
+### FR-STRM-027: Memory limit
+WHEN the memory accounted by `lol_html` exceeds `StreamingConfig::max_memory` THE SYSTEM SHALL return `Error::StreamingMemoryLimit` and every later call SHALL return `InvalidStreamingState`. Accounted are an unfinished tag or comment that a handler has to see whole, and every element without its own end tag so far (up to 128 bytes each, selected or not); document length alone does not count.
+**Priority**: must
+**Source**: `crates/scrape-core/src/streaming/config.rs`
+**Verified by**: `crates/scrape-core/tests/accept_359.rs`
+
+### FR-STRM-028: Detached element
+WHEN `StreamingElement::detach` is called THE SYSTEM SHALL return an owned `DetachedElement` with the same read and edit methods, and WHEN `StreamingElement::apply` receives it back THE SYSTEM SHALL apply its edits in call order, reads having reflected earlier edits.
+**Priority**: must
+**Source**: `crates/scrape-core/src/streaming/detached.rs`
+**Verified by**: `crates/scrape-core/tests/accept_372.rs`
 
 ## 4. Non-Functional Requirements
 
@@ -243,11 +255,11 @@ Failure SHALL never leave a usable rewriter behind (FR-STRM-013).
 ### NFR-USE-STRM-001: Documentation
 Public items carry doc comments; `on_*`/`start_with_output` have runnable doc-tests; `StreamingConfig` and `StreamingElement` examples use `ignore`.
 
-### NFR-COM-STRM-001: Rust-only surface
-Streaming is available from Rust only; bindings use defaults without it.
+### NFR-COM-STRM-001: Surfaces
+Streaming is available from Rust, the Python, Node.js and WASM bindings, and the CLI (`--stream`).
 
 ### NFR-POR-STRM-001: Platform
-`lol_html` is pure Rust; no platform-specific code in `streaming/`. WASM bindings do not enable the feature.
+`lol_html` is pure Rust; no platform-specific code in `streaming/`. WASM bindings enable the feature.
 
 ## 5. Data Model
 
@@ -266,7 +278,7 @@ Streaming is available from Rust only; bindings use defaults without it.
 
 | Case | Behavior | Evidence |
 |------|----------|----------|
-| Empty/invalid selector | `StreamingSelectorError`, no panic | `acceptance_270.rs` |
+| Empty/invalid selector | `Error::Streaming`, no panic | `acceptance_270.rs` |
 | Handler returns own `Error` | Returned unchanged from `write`/`end` | `acceptance_270.rs` |
 | Any write/end after failure | `InvalidStreamingState("the stream failed on an earlier chunk")` | `acceptance_270.rs` |
 | `buffer_size = usize::MAX` | Clamped to 1 MiB preallocation | `parser.rs` test |
@@ -289,16 +301,10 @@ Streaming is available from Rust only; bindings use defaults without it.
 ## 8. Agent Boundaries
 
 **Always**: keep `StreamingSoup` typestate sealed; return handler errors unchanged; drop the rewriter on failure; keep doc-tests for public methods; update `CHANGELOG.md` for behavior changes.
-**Ask first**: bumping `lol_html` major version; adding handler kinds (comments, doctype, document end); exposing streaming in bindings or the CLI; changing `StreamingStats` semantics.
+**Ask first**: bumping `lol_html` major version; adding handler kinds (comments, doctype, document end); changing the streaming surface of the bindings or the CLI; changing `StreamingStats` semantics.
 **Never**: reuse a `lol_html` rewriter after an error; claim constant memory; add `unsafe`; expose `lol_html` types in the public API; edit source while only reverse-engineering specs.
 
 ## 9. Open Questions
-
-> [!question] O(1) memory claim is historical
-> CHANGELOG Phase 18 entry (CHANGELOG.md:259) says "constant O(1) memory usage", and `CLAUDE.md` and `.claude/rules/continuous-improvement.md` ("Streaming O(1) memory", "test with files > 100MB") repeat it. Current code and `docs/src/user-guide/parsing.md` say memory is NOT constant (open-element stack, unterminated token). No memory test exists. Severity: low (docs drift).
-
-> [!question] CLI `--streaming` does not exist
-> `.claude/rules/continuous-improvement.md` documents `scrape --streaming 'a[href]' < large.html` and `CLAUDE.md` says the CLI enables `full`; `crates/scrape-cli/src` has no streaming code (grep for `streaming` finds nothing). Severity: low (stale project docs).
 
 > [!question] Strict mode untested
 > `StreamingConfig::strict_mode` is passed to `lol_html` but no test shows what fails. [NEEDS CLARIFICATION: which inputs are rejected by `lol_html` strict mode and with which `RewritingError` variant?]
@@ -314,4 +320,4 @@ Streaming is available from Rust only; bindings use defaults without it.
 
 ## 10. See Also
 
-[[plan]] · [[tasks]] · [[../query/spec]] · [[../parallel/spec]] · [[../simd/spec]] · `docs/src/user-guide/parsing.md` · `tests/streaming.rs` · `tests/acceptance_270.rs`
+[[plan]] · [[tasks]] · [[../query/spec]] · [[../parallel/spec]] · `docs/src/user-guide/parsing.md` · `tests/streaming.rs` · `tests/acceptance_270.rs`

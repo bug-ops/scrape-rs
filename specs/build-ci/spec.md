@@ -250,9 +250,9 @@ WHEN the `Scheduled` workflow runs THE CI SHALL install the locked tools and rep
 **Verified by**: none found
 
 ### FR-CI-030: Benchmarks
-WHEN `cargo bench -p scrape-core` runs THE workspace SHALL provide criterion benches (`parse`, `simd`, `selector_optimization`, `fragment_and_extraction`, `performance`, `streaming`, `batch_processing`, `streaming_memory`, `traits_and_iterators` files in `crates/scrape-core/benches/`, plus `comparison` and `navigation` at `benches/`), all `harness = false`, and CI SHALL only verify they compile.
+WHEN `cargo bench -p scrape-core` runs THE workspace SHALL provide criterion benches including `parse`, `selector_optimization` (with a `selectors/has` group), `fragment_and_extraction` and `performance`; there is no `simd` bench.
 **Priority**: should
-**Source**: `crates/scrape-core/Cargo.toml` (`[[bench]]`), `benches/*.rs`, task `bench:build`
+**Source**: `crates/scrape-core/benches/`
 **Verified by**: `ci.yml` step "Check benchmarks compile"
 
 ### FR-CI-031: Cross-binding shared test cases
@@ -272,6 +272,18 @@ WHEN a PR or issue is opened THE repository SHALL offer `.github/PULL_REQUEST_TE
 **Priority**: could
 **Source**: `.github/PULL_REQUEST_TEMPLATE.md`, `.github/ISSUE_TEMPLATE/*`
 **Verified by**: none found
+
+### FR-CI-036: Node platform build job
+WHEN the Node path filter matches THE CI SHALL build and load the addon for linux-x64-musl, linux-arm64-musl and win32-arm64-msvc in `build-node-platforms`, which `CI Gate` requires.
+**Priority**: must
+**Source**: `.github/workflows/ci.yml`
+**Verified by**: `ci.yml`
+
+### FR-CI-037: Shared input and output cases
+WHEN binding or CLI tests run THE repository SHALL provide `tests/shared/io_cases.json` (and `io_cases_holdout.json`) for text options and byte input, read by one runner per interface.
+**Priority**: must
+**Source**: `tests/shared/`
+**Verified by**: the five runners
 
 ## 4. Non-Functional Requirements
 
@@ -351,12 +363,6 @@ CI and contributors use the same mise tasks; descriptions name the CI job they b
 
 > [!question] Unverifiable performance claims in the book
 > `docs/src/README.md` and `docs/src/migration/overview.md` state "10-50x faster", a table (parse 1KB 11 µs, `find(".class")` 20 ns, "40,000x"), and "Cheerio 6-20x"; root `README.md` states "8x faster than BeautifulSoup4, 2x faster than Cheerio". The figures disagree with each other, no CI job runs the comparison benches (`benches/compare_python.py`, `compare_node.mjs`, `compare_wasm.html` are manual), and CHANGELOG #333 removed SIMD speedup claims from READMEs but not from the book.
-
-> [!question] WASM size claim vs enforcement
-> `docs/src/getting-started/installation.md` says "~400KB (gzipped ~120KB)"; `release.yml` only prints a warning above 512000 bytes and `crates/scrape-wasm/scripts/analyze-size.sh` is manual; CONTRIBUTING says "keep bundle under 500KB". No hard gate exists. [NEEDS CLARIFICATION: should the size budget fail CI?]
-
-> [!question] CONTRIBUTING.md contradicts the workflows
-> It states release prerequisites `CARGO_REGISTRY_TOKEN` and `NPM_TOKEN`; `release.yml` uses OIDC trusted publishing for crates.io, PyPI and npm and references neither secret. It documents `gh workflow run release.yml -f dry_run=true`; `release.yml` triggers only on tag push and has no `workflow_dispatch` or `dry_run` input. It documents `git cliff --unreleased >> CHANGELOG.md`; there is no `cliff.toml`, and CHANGELOG is hand-written Keep a Changelog. See [[../release/spec]].
 
 > [!question] CLAUDE.md is stale
 > States Python 3.10-3.14 (CI: 3.11-3.15 and 3.15t, `requires-python >=3.11`), lists feature `mmap` (removed, CHANGELOG #321), says CI "runs in two stages" with a coverage upload as stage 2 (semver and docs workflows are additional), and calls the `url` CLI feature non-default in `.claude/rules/continuous-improvement.md` while `crates/scrape-cli/Cargo.toml` makes `url` a default feature.

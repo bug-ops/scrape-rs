@@ -1,20 +1,41 @@
 //! Document indexing for fast element lookup.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 use super::NodeId;
+
+/// The elements carrying one `id`, almost always a single one, which then needs no allocation.
+#[derive(Debug, Clone)]
+enum IdNodes {
+    One(NodeId),
+    Many(Vec<NodeId>),
+}
 
 /// Index for fast element lookup by ID and class.
 #[derive(Debug, Default, Clone)]
 pub struct DocumentIndex {
-    by_id: HashMap<String, Vec<NodeId>>,
+    by_id: HashMap<String, IdNodes>,
     by_class: HashMap<String, Vec<NodeId>>,
+    /// Looking for the first `legend` while matching would rescan the siblings for every
+    /// element inside it.
+    first_legends: HashSet<NodeId>,
 }
 
 impl DocumentIndex {
     /// Records `node_id` under `id`, keeping duplicates in registration (document) order.
     pub(crate) fn register_id(&mut self, id: String, node_id: NodeId) {
-        self.by_id.entry(id).or_default().push(node_id);
+        match self.by_id.entry(id) {
+            Entry::Vacant(entry) => {
+                entry.insert(IdNodes::One(node_id));
+            }
+            Entry::Occupied(mut entry) => match entry.get_mut() {
+                IdNodes::One(first) => {
+                    let nodes = vec![*first, node_id];
+                    entry.insert(IdNodes::Many(nodes));
+                }
+                IdNodes::Many(nodes) => nodes.push(node_id),
+            },
+        }
     }
 
     /// Records `node_id` under every ASCII-whitespace-separated class token, once per token.
@@ -30,6 +51,16 @@ impl DocumentIndex {
         }
     }
 
+    /// Records the first `legend` child of a `fieldset`.
+    pub(crate) fn register_first_legend(&mut self, node_id: NodeId) {
+        self.first_legends.insert(node_id);
+    }
+
+    /// Returns whether `node_id` is the first `legend` child of a `fieldset`.
+    pub(crate) fn is_first_legend(&self, node_id: NodeId) -> bool {
+        self.first_legends.contains(&node_id)
+    }
+
     /// Returns the first element in document order with the given `id`.
     #[must_use]
     pub fn get_by_id(&self, id: &str) -> Option<NodeId> {
@@ -38,7 +69,10 @@ impl DocumentIndex {
 
     /// Returns every element with the given `id`, in document order.
     pub(crate) fn get_all_by_id(&self, id: &str) -> &[NodeId] {
-        self.by_id.get(id).map_or(&[], Vec::as_slice)
+        self.by_id.get(id).map_or(&[], |nodes| match nodes {
+            IdNodes::One(node) => std::slice::from_ref(node),
+            IdNodes::Many(nodes) => nodes,
+        })
     }
 
     /// Looks up elements by class.
@@ -80,7 +114,9 @@ mod tests {
         assert_eq!(index.get_by_id("main"), Some(node1));
 
         index.register_id("main".to_string(), node2);
+        index.register_id("main".to_string(), node2);
         assert_eq!(index.get_by_id("main"), Some(node1));
+        assert_eq!(index.get_all_by_id("main"), [node1, node2, node2]);
     }
 
     #[test]

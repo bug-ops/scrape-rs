@@ -4,8 +4,8 @@
 //! streaming parser processes HTML in chunks and reports it through callbacks.
 //! No document tree is built, but memory is not constant: it grows with the number of
 //! unclosed elements (the open-element stack) and with the length of an unterminated
-//! token, such as a tag split across chunks, which is buffered whole. Neither is
-//! limited, so cap the input size for untrusted HTML.
+//! token, such as a tag split across chunks, which is buffered whole. Both count against
+//! [`StreamingConfig::max_memory`].
 //!
 //! # Features
 //!
@@ -36,10 +36,14 @@
 
 mod attribute_value;
 pub mod config;
+mod detached;
 pub mod element;
+mod failure;
 pub(crate) mod handlers;
 pub mod parser;
 
 pub use config::StreamingConfig;
+pub use detached::DetachedElement;
 pub use element::{ContentType, StreamingElement};
+pub use failure::StreamingFailure;
 pub use parser::{StreamingSoup, StreamingStats, state};

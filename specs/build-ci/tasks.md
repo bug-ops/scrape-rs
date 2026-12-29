@@ -154,9 +154,9 @@ flowchart LR
 ### T-CI-017: Correct CONTRIBUTING.md release section
 **Context**: documents tokens, `dry_run` dispatch and `git cliff >> CHANGELOG.md` that do not exist (see [[spec#9. Open Questions]]).
 **Spec reference**: [[spec#FR-CI-020]]
-- [ ] Remove `CARGO_REGISTRY_TOKEN`/`NPM_TOKEN`; describe OIDC and GitHub environments `pypi`, `npm`
-- [ ] Remove or implement `workflow_dispatch dry_run`
-- [ ] Fix the changelog instruction
+- [x] Remove `CARGO_REGISTRY_TOKEN`/`NPM_TOKEN`; describe OIDC and GitHub environments `pypi`, `npm`
+- [x] Remove or implement `workflow_dispatch dry_run`
+- [x] Fix the changelog instruction
 **Dependencies**: [[../release/tasks]] T-REL-016
 **Files**: `CONTRIBUTING.md` (delegate to tech-writer)
 **Complexity**: S

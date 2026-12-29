@@ -103,12 +103,7 @@ fn test_explain_whitespace_in_attribute_value_is_not_a_descendant_selector() {
         "{:?}",
         explanation.performance_notes
     );
-    assert!(
-        !explanation
-            .hints
-            .iter()
-            .any(|h| matches!(h, OptimizationHint::PreferChildCombinator { .. }))
-    );
+    assert!(!explanation.hints.iter().any(|h| matches!(h, OptimizationHint::TooBroad { .. })));
 }
 
 #[test]

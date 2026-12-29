@@ -16,23 +16,9 @@ use crate::error::{range_error, type_error};
 /// const soup = new Soup("<div>Hello</div>", config);
 /// ```
 #[wasm_bindgen]
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct SoupConfig {
-    max_depth: u32,
-    strict_mode: bool,
-    preserve_whitespace: bool,
-    include_comments: bool,
-}
-
-impl Default for SoupConfig {
-    fn default() -> Self {
-        Self {
-            max_depth: 512,
-            strict_mode: false,
-            preserve_whitespace: false,
-            include_comments: false,
-        }
-    }
+    core: scrape_core::SoupConfig,
 }
 
 #[wasm_bindgen]
@@ -54,21 +40,23 @@ extern "C" {
     fn include_comments_value(this: &SoupConfigLike) -> Result<JsValue, JsValue>;
 }
 
-fn depth_from_js(value: &JsValue) -> Result<u32, JsValue> {
-    let number = value.as_f64().ok_or_else(|| type_error("maxDepth: number expected"))?;
+/// Reads an integer option, because the generated glue would wrap a number out of range.
+pub fn u32_from_js(value: &JsValue, name: &str) -> Result<u32, JsValue> {
+    let number = value.as_f64().ok_or_else(|| type_error(&format!("{name}: number expected")))?;
     if number.fract() != 0.0 || !(0.0..=f64::from(u32::MAX)).contains(&number) {
-        return Err(range_error("maxDepth: expected an integer from 0 to 4294967295"));
+        return Err(range_error(&format!("{name}: expected an integer from 0 to 4294967295")));
     }
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "checked to be an integer in the u32 range"
     )]
-    let depth = number as u32;
-    Ok(depth)
+    let integer = number as u32;
+    Ok(integer)
 }
 
-fn flag_from_js(value: &JsValue, name: &str) -> Result<bool, JsValue> {
+/// Reads a boolean option.
+pub fn flag_from_js(value: &JsValue, name: &str) -> Result<bool, JsValue> {
     value.as_bool().ok_or_else(|| type_error(&format!("{name}: boolean expected")))
 }
 
@@ -90,7 +78,7 @@ impl SoupConfig {
     /// Maximum nesting depth for DOM tree.
     #[wasm_bindgen(getter, js_name = "maxDepth")]
     pub fn max_depth(&self) -> u32 {
-        self.max_depth
+        u32::try_from(self.core.max_depth).unwrap_or(u32::MAX)
     }
 
     /// Sets the maximum nesting depth.
@@ -104,14 +92,14 @@ impl SoupConfig {
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "number")] value: JsValue,
     ) -> Result<(), JsValue> {
-        self.max_depth = depth_from_js(&value)?;
+        self.core.max_depth = u32_from_js(&value, "maxDepth")? as usize;
         Ok(())
     }
 
     /// Enable strict parsing mode (fail on malformed HTML).
     #[wasm_bindgen(getter, js_name = "strictMode")]
     pub fn strict_mode(&self) -> bool {
-        self.strict_mode
+        self.core.strict_mode
     }
 
     /// Sets strict parsing mode.
@@ -124,14 +112,14 @@ impl SoupConfig {
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "boolean")] value: JsValue,
     ) -> Result<(), JsValue> {
-        self.strict_mode = flag_from_js(&value, "strictMode")?;
+        self.core.strict_mode = flag_from_js(&value, "strictMode")?;
         Ok(())
     }
 
     /// Preserve whitespace-only text nodes.
     #[wasm_bindgen(getter, js_name = "preserveWhitespace")]
     pub fn preserve_whitespace(&self) -> bool {
-        self.preserve_whitespace
+        self.core.preserve_whitespace
     }
 
     /// Sets whitespace preservation.
@@ -144,14 +132,14 @@ impl SoupConfig {
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "boolean")] value: JsValue,
     ) -> Result<(), JsValue> {
-        self.preserve_whitespace = flag_from_js(&value, "preserveWhitespace")?;
+        self.core.preserve_whitespace = flag_from_js(&value, "preserveWhitespace")?;
         Ok(())
     }
 
     /// Include comment nodes in DOM.
     #[wasm_bindgen(getter, js_name = "includeComments")]
     pub fn include_comments(&self) -> bool {
-        self.include_comments
+        self.core.include_comments
     }
 
     /// Sets comment inclusion.
@@ -164,7 +152,7 @@ impl SoupConfig {
         &mut self,
         #[wasm_bindgen(unchecked_param_type = "boolean")] value: JsValue,
     ) -> Result<(), JsValue> {
-        self.include_comments = flag_from_js(&value, "includeComments")?;
+        self.core.include_comments = flag_from_js(&value, "includeComments")?;
         Ok(())
     }
 }
@@ -207,11 +195,6 @@ impl SoupConfig {
     /// Converts to core SoupConfig.
     #[must_use]
     pub fn to_core(&self) -> scrape_core::SoupConfig {
-        scrape_core::SoupConfig::builder()
-            .max_depth(self.max_depth as usize)
-            .strict_mode(self.strict_mode)
-            .preserve_whitespace(self.preserve_whitespace)
-            .include_comments(self.include_comments)
-            .build()
+        self.core.clone()
     }
 }

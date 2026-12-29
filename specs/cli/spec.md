@@ -27,7 +27,7 @@ A single binary `scrape` that wraps `scrape-core` (`Soup`, `CompiledSelector`, `
 
 ### Out of Scope
 
-- Streaming and batch-specific flags: the CLI has no `--streaming` or `--batch` flag (see Open Questions); `scrape-core` streaming is not exposed.
+- A `--batch` flag (multiple files are processed as a batch already); streaming is `--stream` (FR-CLI-056).
 - Memory-mapped input (feature `mmap` was removed from core, #321).
 - Writing or mutating HTML, XPath, configuration files, shell completions, authentication or custom headers for `--url`, POST requests, cookies.
 - Parser and selector semantics: see [[../soup-api/spec]] and [[../query/spec]].
@@ -183,10 +183,10 @@ WHEN no files and no `--url` are given THE SYSTEM SHALL read all of stdin as UTF
 **Verified by**: `cli_test.rs` `test_stdin_input`, `test_selector_with_unicode_content`; non-UTF-8 extraction input: none found (REPL variant covered by `test_repl_input_that_is_not_utf8_exits_2`)
 
 ### FR-CLI-018: Parallel file processing with stable order
-WHEN files are given THE SYSTEM SHALL read and extract them in parallel with rayon (`par_iter`) and SHALL return results in input order.
+WHEN files are given THE SYSTEM SHALL read and extract them on a rayon pool, keeping at most twice the thread count in work or waiting, and SHALL write and flush each result in input order as soon as it is ready; an output error stops further jobs. Output bytes, stderr order and exit codes do not depend on the thread count.
 **Priority**: must
-**Source**: `batch.rs` `process_files`
-**Verified by**: `batch.rs` `test_process_files`; ordering assertion: none found
+**Source**: `crates/scrape-cli/src/batch.rs`
+**Verified by**: `crates/scrape-cli/tests/accept_427_cli.rs`
 
 ### FR-CLI-019: Thread count
 WHEN `-j N` is set THE SYSTEM SHALL run the batch on a rayon pool of N threads scoped to the call; otherwise on the global pool. A pool that cannot be built is a run error.
@@ -408,6 +408,30 @@ THE SYSTEM SHALL gate `--url`, `--timeout`, `fetch.rs`, and REPL fetching behind
 **Source**: `crates/scrape-cli/Cargo.toml`; `main.rs`, `args.rs`, `repl.rs` (`cfg(feature = "url")`)
 **Verified by**: `repl.rs` `test_url_says_that_support_is_not_built_in` (only when built without `url`); default-features builds run everything else
 
+### FR-CLI-054: Text separator and stripping
+WHEN `--separator S` or `--strip` is set THE SYSTEM SHALL apply `TextOptions` to text, JSON and CSV output, and SHALL reject either with `--attribute`, `-o html`, `--interactive` or `--explain` as a usage error.
+**Priority**: must
+**Source**: `crates/scrape-cli/src/args.rs`, `extract.rs`
+**Verified by**: `crates/scrape-cli/tests/accept_365_cli.rs`
+
+### FR-CLI-055: Input encoding
+WHEN `--encoding <LABEL|auto>` is set THE SYSTEM SHALL decode files and stdin as `Soup::parse_bytes` does, write nothing about the encoding to stdout, and log file (`<stdin>`), encoding, source and `had_replacements` as a debug event on stderr. It is a usage error with `--url` and `--interactive`. Without it non-UTF-8 input fails as before.
+**Priority**: must
+**Source**: `crates/scrape-cli/src/input.rs`
+**Verified by**: `crates/scrape-cli/tests/accept_364_cli.rs`
+
+### FR-CLI-056: Streaming mode
+WHEN `--stream` is set with `--attribute` and a positional selector THE SYSTEM SHALL print one attribute value per match, as plain text, while reading, matching tags as written in the source. It SHALL reject `--select`, `--first`, JSON/CSV/HTML output, `--url`, `--encoding`, `--interactive`, `--explain` and missing `--attribute` as usage errors, exit 4 for a selector that `depends_on_tree()` and exit 2 for a selector `lol_html` does not accept; `--threads` has no effect and the 64 MiB streaming memory limit applies.
+**Priority**: must
+**Source**: `crates/scrape-cli/src/stream.rs`
+**Verified by**: `crates/scrape-cli/tests/accept_372_cli.rs`
+
+### FR-CLI-057: Streaming mode failures and closed output
+WHEN `--stream` meets a byte that is not valid UTF-8 THE SYSTEM SHALL fail that input with exit 2 after printing the values before it; WHEN stdout is closed it SHALL stop reading, including further files, and exit by what was seen so far.
+**Priority**: must
+**Source**: `crates/scrape-cli/src/stream.rs`, `main.rs`
+**Verified by**: `crates/scrape-cli/tests/cli_test.rs`, `stream.rs` unit tests
+
 ## 4 Non-Functional Requirements
 
 ### NFR-PERF-CLI-001: Parallel batch
@@ -540,7 +564,7 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 > README shows `"Product A","$10.00"`; the `csv` crate writes unquoted fields unless needed. Severity: low (docs).
 
 > [!question] OQ-CLI-006 Project rules mention nonexistent flags
-> `.claude/rules/continuous-improvement.md` suggests `--streaming` and `--batch`; neither exists in `args.rs`. `scrape-core` streaming is not reachable from the CLI although `full` enables it. Severity: low (docs).
+> `.claude/rules/continuous-improvement.md` suggests `--streaming` and `--batch`; neither exists in `args.rs` (the streaming flag is `--stream`, FR-CLI-056). Severity: low (docs).
 
 > [!question] OQ-CLI-007 Empty selector names
 > `=sel` (empty name) is accepted. Duplicate names are rejected since #379. Severity: low.

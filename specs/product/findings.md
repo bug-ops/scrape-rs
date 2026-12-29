@@ -11,6 +11,8 @@ Collected while reverse-engineering the specifications. Each entry also appears 
 
 Severity is the analyst estimate recorded in each digest.
 
+This register is a snapshot of 2026-12-20. The entries about `simd`, `memchr`, parse error spans, `EncodingError`, `as_element_name`, unused optimization hints and `SoupConfigBuilder` are resolved by the `p1-p3-backlog` change.
+
 ## dom, parser
 
 1. parser/sink.rs:296-304 | low-medium | ParseError spans never populated (always None); line()/column()/span_context() unreachable from real parses (task T-PARSE-022).

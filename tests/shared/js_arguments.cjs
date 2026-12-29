@@ -41,6 +41,7 @@ function runArgumentCases(binding) {
 		$tag: tag,
 		$soup: soup,
 		$file: file,
+		$bytes: Buffer.from("<p>x</p>"),
 	};
 
 	const decode = (value) => {
@@ -66,6 +67,9 @@ function runArgumentCases(binding) {
 		parseBatch,
 		"Soup.parseFragment": (...args) => Soup.parseFragment(...args),
 		"Soup.fromFile": (...args) => Soup.fromFile(...args),
+		"Soup.parseAsync": (...args) => Soup.parseAsync(...args),
+		"Soup.fromFileAsync": (...args) => Soup.fromFileAsync(...args),
+		"Soup.fromBytes": (...args) => Soup.fromBytes(...args),
 		"CompiledSelector.compile": (...args) => CompiledSelector.compile(...args),
 	};
 	const receivers = { soup, tag };

@@ -1497,10 +1497,10 @@ version = "0.3.0"
 dependencies = [
  "criterion",
  "cssparser 0.38.0",
+ "encoding_rs",
  "html5ever",
  "lol_html",
  "markup5ever",
- "memchr",
  "precomputed-hash",
  "rayon",
  "selectors 0.44.0",

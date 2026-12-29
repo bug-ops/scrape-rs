@@ -59,8 +59,8 @@ echo '<ul><li class="product">Widget <b>$19.99</b></li></ul>' | scrape 'li.produ
 ## What to expect
 
 - **Spec-compliant parsing.** Broken HTML is repaired the way a browser repairs it: `<p>a<p>b` becomes two paragraphs inside `<html><head></head><body>`.
-- **Read-only documents.** After parsing, you query and extract; you do not edit the tree. Rewriting HTML on the fly is the job of the [streaming parser](advanced/streaming.md) (Rust only).
-- **UTF-8 text in.** The parser takes a string, not bytes. Decode other encodings first.
+- **Read-only documents.** After parsing, you query and extract; you do not edit the tree. Rewriting HTML on the fly is the job of the [streaming parser](advanced/streaming.md).
+- **Text or bytes in.** Parse a string, or give the parser [bytes in any encoding](basics/parsing.md#parse-bytes) and let it detect which.
 - **Familiar API everywhere, not identical.** The same operations exist in every language, with the casing and return conventions of that language. [API Parity Across Languages](bindings/parity.md) lists every difference.
 - **Pre-1.0.** The current release is 0.3.0. Minor releases can contain breaking changes; the [changelog](https://github.com/bug-ops/scrape-rs/blob/main/CHANGELOG.md) lists them.
 - **Honest performance claims.** The repository contains benchmarks (`cargo bench -p scrape-core`). Results depend on your hardware and documents, so this book gives guidance on [tuning](advanced/performance.md) instead of speedup numbers.

@@ -14,14 +14,14 @@ Optional capabilities are Cargo features, all off by default:
 
 ```toml
 [dependencies]
-scrape-core = { version = "0.3", features = ["parallel", "streaming"] }
+scrape-core = { version = "0.3", features = ["encoding", "parallel", "streaming"] }
 ```
 
 | Feature | Adds |
 |---------|------|
 | `parallel` | `scrape_core::parallel::parse_batch*` for multi-core batch parsing |
 | `streaming` | `StreamingSoup`, a callback-based parser that builds no DOM |
-| `simd` | `scrape_core::simd` byte-scanning helpers (does not speed up parsing) |
+| `encoding` | `Soup::parse_bytes`, parsing of bytes in any encoding |
 | `full` | All of the above |
 
 See [Feature Flags](../reference/feature-flags.md) for details.
@@ -65,7 +65,7 @@ echo '<h1>Hello</h1>' | scrape h1
 
 ## Python
 
-Python 3.11 or later, including free-threaded 3.15t. Wheels exist for Linux (x86_64, aarch64), macOS (x86_64, aarch64), and Windows (x86_64).
+Python 3.11 or later, including free-threaded 3.15t. Wheels exist for Linux (x86_64 and aarch64, glibc and musl), macOS (x86_64, aarch64), and Windows (x86_64, arm64).
 
 ```bash
 pip install fast-scrape
@@ -80,7 +80,7 @@ python -c "from scrape_rs import Soup; print(Soup('<h1>Hello</h1>').find('h1').t
 
 ## Node.js
 
-Node.js 22 or later is declared in `package.json`; the project's CI tests Node.js 22, 24, and 26. Native binaries ship for Linux (x86_64 glibc and musl, aarch64 glibc), macOS (x86_64, aarch64), and Windows (x86_64). TypeScript types are included.
+Node.js 22 or later is declared in `package.json`; the project's CI tests Node.js 22, 24, and 26. Native binaries ship for Linux (x86_64 and aarch64, glibc and musl), macOS (x86_64, aarch64), and Windows (x86_64, arm64). TypeScript types are included.
 
 ```bash
 npm install @fast-scrape/node

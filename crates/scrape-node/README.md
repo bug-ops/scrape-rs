@@ -75,6 +75,52 @@ const href = element.attr("href");            // Get attribute
 </details>
 
 <details>
+<summary><strong>Selectors and text</strong></summary>
+
+```typescript
+import { Soup } from '@fast-scrape/node';
+
+const soup = new Soup('<ul> <li><a href="/a">Buy</a></li> <li>Help</li> </ul>');
+
+console.log(soup.findAll('li:has(a)').length);                    // 1
+console.log(soup.selectAttr('a:-scrape-contains("Buy")', 'href')); // [ '/a' ]
+console.log(soup.getText({ separator: '|', strip: true }));        // Buy|Help
+```
+
+</details>
+
+<details>
+<summary><strong>Bytes, async parsing, and streaming</strong></summary>
+
+```typescript
+import { Soup, StreamingSoup } from '@fast-scrape/node';
+
+const decoded = Soup.fromBytes(Buffer.from([0x3c, 0x70, 0x3e, 0xcf]), { encoding: 'windows-1251' });
+console.log(decoded.encoding?.name); // windows-1251
+
+// Parse off the event loop; also Soup.fromFileAsync and parseBatchAsync
+const soup = await Soup.parseAsync('<p>hi</p>');
+console.log(soup.text); // hi
+
+// Rewrite chunk by chunk
+const stream = new StreamingSoup();
+stream.onElement('a', el => el.setAttribute('rel', 'noopener'));
+const output = Buffer.concat([stream.write(Buffer.from('<a href=/x>L</a>')), stream.end()]);
+console.log(output.toString()); // <a href=/x rel="noopener">L</a>
+```
+
+The async functions accept an optional `AbortSignal`. It cancels only a parse that is still queued: a started parse
+completes and resolves, so `AbortSignal.timeout` does not bound parse time.
+
+In a long synchronous loop that creates many streams, yield between documents (for example `await new Promise(resolve => setImmediate(resolve))` in Node.js), because handler scopes are held until the current job ends.
+
+A handler's element is valid only inside the handler, so do not use `async` handlers. The stream holds at most 64 MiB
+(`maxMemory`), and it matches tags as written, not a parsed document. See the
+[streaming guide](https://github.com/bug-ops/scrape-rs/blob/main/book/src/advanced/streaming.md).
+
+</details>
+
+<details>
 <summary><strong>Parse errors and strict mode</strong></summary>
 
 The constructor throws when the document nests deeper than `maxDepth` (default 512). In strict mode it
@@ -120,7 +166,7 @@ for (const soup of soups) {
 Full TypeScript support with exported types:
 
 ```typescript
-import { Soup, Tag, type SoupOptions } from '@fast-scrape/node';
+import { Soup, type SoupConfig } from '@fast-scrape/node';
 
 function extractLinks(soup: Soup): string[] {
     return soup.select("a[href]").map(a => a.attr("href") ?? "");
@@ -132,7 +178,7 @@ function extractLinks(soup: Soup): string[] {
 ## Requirements
 
 - Node.js >= 22
-- Platforms: macOS (arm64, x64), Linux (x64 glibc and musl, arm64 glibc), Windows (x64)
+- Platforms: macOS (arm64, x64), Linux (x64 and arm64, glibc and musl), Windows (x64, arm64)
 
 ## Performance
 

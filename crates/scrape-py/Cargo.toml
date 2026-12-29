@@ -17,7 +17,7 @@ bench = false
 [dependencies]
 pyo3 = { workspace = true, features = ["abi3-py311", "abi3t-py315", "extension-module"] }
 rayon.workspace = true
-scrape-core = { workspace = true, features = ["parallel", "simd"] }
+scrape-core = { workspace = true, features = ["encoding", "parallel", "streaming"] }
 
 [lints]
 workspace = true

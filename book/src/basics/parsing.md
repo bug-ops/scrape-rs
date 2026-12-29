@@ -47,7 +47,7 @@ const soup = new Soup('<html><body><h1>Hello</h1></body></html>');
 console.log(soup.find('h1').text); // Hello
 ```
 
-The input is a string (`&str` in Rust), so it must already be valid UTF-8. If you download bytes, decode them before parsing.
+The input here is a string (`&str` in Rust). If you have bytes in another or an unknown encoding, [parse the bytes](#parse-bytes) instead.
 
 ## Parse a file
 
@@ -80,7 +80,51 @@ soup = Soup.from_file("page.html")  # a str path; pathlib.Path is not accepted
 const soup = Soup.fromFile('page.html');
 ```
 
-A missing or unreadable file is an error: `scrape_core::Error::Io` in Rust, `ValueError` in Python, and an `Error` with code `GenericFailure` in Node.js. A file that is not valid UTF-8 fails the same way.
+A missing or unreadable file is an error: `scrape_core::Error::Io` in Rust, `ValueError` in Python, and an `Error` with code `GenericFailure` in Node.js. A file that is not valid UTF-8 fails the same way; read its bytes and [parse them](#parse-bytes).
+
+## Parse bytes
+
+Downloaded pages are not always UTF-8. Give the parser the bytes and it picks the encoding the way a browser does, by the first rule that applies:
+
+1. a byte order mark;
+2. the label you pass, such as the charset of an HTTP `Content-Type` header;
+3. a `meta` declaration in the first 1024 bytes;
+4. the fallback you pass, or by default UTF-8 if the bytes are valid UTF-8 and windows-1252 otherwise.
+
+A label that names no encoding is ignored. Labels and decoders are those of the WHATWG Encoding Standard. Malformed input becomes U+FFFD and is reported, not rejected.
+
+**Rust** needs the `encoding` feature (`scrape-core = { version = "0.3", features = ["encoding"] }`):
+
+```rust
+use scrape_core::{DecodeOptions, EncodingSource, Soup, SoupConfig};
+
+let options = DecodeOptions::new().label("windows-1251");
+let (soup, report) = Soup::parse_bytes(b"<p>\xcf</p>", &options, SoupConfig::default())?;
+
+assert_eq!(soup.text(), "П");
+assert_eq!(report.name, "windows-1251");
+assert_eq!(report.source, EncodingSource::Caller);
+assert!(!report.had_replacements);
+# Ok::<(), scrape_core::Error>(())
+```
+
+**Python**
+
+```python
+soup = Soup.from_bytes(b"<p>\xcf</p>", "windows-1251")  # also: fallback=..., config=...
+print(soup.text)             # П
+print(soup.encoding.name)    # windows-1251
+print(soup.encoding.source)  # caller
+```
+
+**Node.js and WebAssembly** take a `Buffer` or `Uint8Array`:
+
+```javascript
+const soup = Soup.fromBytes(bytes, { encoding: 'windows-1251' }); // also: fallback
+console.log(soup.encoding); // { name: 'windows-1251', source: 'caller', hadReplacements: false }
+```
+
+`encoding` is `None` (`null`) for a document parsed from a string. Byte input covers whole documents only: fragments and batches take strings. The CLI has [`--encoding`](../advanced/cli.md#other-encodings).
 
 ## The parser repairs broken HTML
 

@@ -46,7 +46,7 @@ graph TD
 | Scoped search = descendants of scope, full-tree matching, `:scope` = scope | one matching iterator for all searches | browser `querySelectorAll` semantics | `find.rs` |
 | Errors sanitized | `parse_selector` maps parser error kinds to own wording and records the position | avoid leaking internals | `selector.rs` |
 | Structure via parsed components, not string scans | `Structure::of` iterates `iter_raw_match_order` | #274 F1: attribute values containing spaces/`*` must not look like combinators | `explain.rs`, `tests/acceptance_274.rs` |
-| `Filter` separate from CSS | plain struct matching, optional SIMD `contains_class` | BeautifulSoup-style API | `filter.rs` |
+| `Filter` separate from CSS | plain struct matching, `split_ascii_whitespace` for classes | BeautifulSoup-style API | `filter.rs` |
 | `:empty` custom | whitespace-only text counts as empty, comments ignored | HTML-oriented scraping semantics | `selector.rs::is_empty` |
 
 ## 3. Project Structure
@@ -94,13 +94,13 @@ In `find.rs` the string and compiled functions share the private `scan`, `scan_w
 | Edge | `tests/phase19_edge_cases.rs` (malformed selectors, Unicode, deep nesting, large documents, explain variants) |
 | Cross-binding | `tests/shared/test_cases.json` via `tests/integration/mod.rs` (Rust), `crates/scrape-py/tests/test_shared.py`, `crates/scrape-wasm/tests/shared.rs` |
 | Doc-tests | `compiled.rs`, `find.rs`, `extraction.rs`, `filter.rs`, `query/mod.rs` |
-| Gaps | `:link`, `:any-link`, `:root`, `:is/:where/:has` rejection, `*-of-type`, `i` flag, type-name case, `closest`-style ancestors-outside-scope, `Filter` with SIMD feature |
+| Gaps | `:link`, `:any-link`, `:root`, `*-of-type`, `i` flag, type-name case, `closest`-style ancestors-outside-scope |
 
 ## 6. Performance
 
 - Plain `#id`/`.class`: hash lookup in `DocumentIndex` (`get_by_id`, `get_by_class`), no parse.
 - Other selectors: one parse, one pre-order walk, one `SelectorCaches` shared across the walk; right-to-left matching by `selectors`.
-- `Filter` class check uses `simd::contains_class` when the `simd` feature is on, else `split_ascii_whitespace`.
+- `Filter` class check uses `split_ascii_whitespace`.
 - `explain` is O(selector length); asserted below 1 ms.
 - Benchmarks: `crates/scrape-core/benches/` (not re-read for this spec).
 

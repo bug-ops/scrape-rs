@@ -31,6 +31,18 @@ impl<'a> TextNodesIter<'a> {
         Self { doc, root, cursor: Some(root) }
     }
 
+    /// Returns the next text node with its id.
+    pub(crate) fn next_node(&mut self) -> Option<(NodeId, &'a str)> {
+        while let Some(id) = self.cursor {
+            let node = self.doc.get(id)?;
+            self.cursor = node.first_child.or_else(|| self.after(id, node));
+            if let NodeKind::Text { content } = &node.kind {
+                return Some((id, content.as_str()));
+            }
+        }
+        None
+    }
+
     /// The node that follows the whole subtree of `id` within the subtree of the root.
     fn after(&self, mut id: NodeId, mut node: &'a Node) -> Option<NodeId> {
         while id != self.root {
@@ -48,14 +60,7 @@ impl<'a> Iterator for TextNodesIter<'a> {
     type Item = &'a str;
 
     fn next(&mut self) -> Option<Self::Item> {
-        while let Some(id) = self.cursor {
-            let node = self.doc.get(id)?;
-            self.cursor = node.first_child.or_else(|| self.after(id, node));
-            if let NodeKind::Text { content } = &node.kind {
-                return Some(content.as_str());
-            }
-        }
-        None
+        self.next_node().map(|(_, content)| content)
     }
 }
 

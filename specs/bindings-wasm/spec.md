@@ -15,11 +15,11 @@ Reverse-engineered from `crates/scrape-wasm` at workspace version 0.3.0 (wasm-bi
 Browser, Deno and edge-runtime code needs the same HTML parsing and CSS selection as the native bindings without a server round trip.
 
 ### Goal
-Expose `scrape-core` (default features only: no `parallel`, no `simd`, no `streaming`) through wasm-bindgen as the ES-module package `@fast-scrape/wasm` built with `wasm-pack --target web`.
+Expose `scrape-core` (features `streaming` and `encoding`; no `parallel`) through wasm-bindgen as the ES-module package `@fast-scrape/wasm` built with `wasm-pack --target web`.
 
 ### Out of Scope
 - Threads (WASM is single-threaded; use Web Workers with separate instances).
-- File system access (`fromFile` does not exist), streaming parser, DOM mutation.
+- File system access (`fromFile` does not exist), mutation of a parsed document.
 - SIMD builds: `hasSimdSupport()`, the `build:simd` script and `--enable-simd` were removed (#336).
 
 ## 2. User Stories
@@ -165,7 +165,7 @@ WHEN the WASM tests run THE SYSTEM SHALL execute every case in `tests/shared/tes
 **Verified by**: `tests/shared.rs` (36 cases, `wasm_bindgen_test`)
 
 ### FR-WASM-022: Build profile
-WHEN a release build runs THE SYSTEM SHALL build with `wasm-pack build --target web --release` and `wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int`; `scripts/analyze-size.sh` SHALL verify the bundle stays under 500 KB.
+WHEN a release build runs THE SYSTEM SHALL build with `wasm-pack build --target web --release` and `wasm-opt -Oz --enable-bulk-memory --enable-nontrapping-float-to-int`; `scripts/analyze-size.sh` SHALL verify the bundle stays under 1,310,720 bytes.
 **Priority**: should
 **Source**: `Cargo.toml` (`[package.metadata.wasm-pack.profile.release]`), `package.json`, `scripts/analyze-size.sh`, `.config/mise/config.toml` (`wasm:build`)
 **Verified by**: CI `wasm:build`; `analyze-size.sh` is manual (not in CI)
@@ -176,10 +176,28 @@ WHEN the package is consumed THE SYSTEM SHALL be an ES module (`"type": "module"
 **Source**: `package.json`
 **Verified by**: none found
 
+### FR-WASM-024: Text options
+WHEN `getText({ separator?, strip? })` is called on `Soup` or `Tag` THE SYSTEM SHALL return what core `text_with` returns.
+**Priority**: must
+**Source**: `crates/scrape-wasm/src/options.rs`
+**Verified by**: `tests/shared/io_cases.json` runner
+
+### FR-WASM-025: Byte input
+WHEN `Soup.fromBytes(uint8Array, { encoding?, fallback? }, config?)` is called THE SYSTEM SHALL decode and parse as core `parse_bytes`; the `encoding` getter SHALL be `{ name, source, hadReplacements }` or `null` for string input.
+**Priority**: must
+**Source**: `crates/scrape-wasm/src/soup.rs`
+**Verified by**: `crates/scrape-wasm/tests/`
+
+### FR-WASM-026: Streaming rewriter
+WHEN `new StreamingSoup({ maxMemory? })` is used THE SYSTEM SHALL register `onElement` and `onText` handlers before the first `write`, return rewritten bytes from `write` and `end`, and escape inserted content unless `{ html: true }`. A thrown value SHALL propagate unchanged and end the stream; a returned promise or thenable raises `TypeError`; late registration, use after `end` or a failure, a re-entrant call or an element used after its callback throws. A stream dropped without `end()` SHALL be collectable with its handlers.
+**Priority**: must
+**Source**: `crates/scrape-wasm/src/streaming.rs`
+**Verified by**: `crates/scrape-wasm/tests/streaming.test.mjs`, `gc.test.mjs`
+
 ## 4. Non-Functional Requirements
 
 ### NFR-PERF-WASM-001: Size budget
-The release bundle SHALL stay under 500 KB (checked by `scripts/analyze-size.sh`; README quotes 285 KB minified+gzip, `docs/src/getting-started/installation.md` quotes ~400 KB / ~120 KB gzip).
+The release bundle SHALL stay under 1,310,720 bytes (1280 KiB; 1,288,868 bytes measured) (checked by `scripts/analyze-size.sh`; README quotes 285 KB minified+gzip, `docs/src/getting-started/installation.md` quotes ~400 KB / ~120 KB gzip).
 
 ### NFR-PERF-WASM-002: Single-threaded
 The module SHALL not use threads or `parallel`; batch parsing is sequential.
@@ -229,12 +247,12 @@ Declarations SHALL accompany the package (FR-WASM-020).
 - SC-WASM-001: `mise run wasm:test` passes on Chrome and Firefox.
 - SC-WASM-002: `mise run wasm:check-dts` reports identical exported names.
 - SC-WASM-003: `mise run wasm:lint` passes.
-- SC-WASM-004: release bundle below 500 KB.
+- SC-WASM-004: release bundle below 1,310,720 bytes.
 
 ## 8. Agent Boundaries
 
 - **Always**: keep `js/index.d.ts` in step with exported Rust items (CI checks names); keep parity with [[../bindings-python/parity-matrix]]; update `CHANGELOG.md`.
-- **Ask first**: enabling `parallel`/`simd`, changing wasm-opt feature flags (browser support), changing the package format (adding a CommonJS or bundler target).
+- **Ask first**: enabling `parallel`, changing wasm-opt feature flags (browser support), changing the package format (adding a CommonJS or bundler target).
 - **Never**: add threading assumptions, `unsafe`, filesystem APIs, or `getrandom`-style dependencies that bloat the bundle.
 
 ## 9. Open Questions
@@ -244,9 +262,6 @@ Declarations SHALL accompany the package (FR-WASM-020).
 
 > [!question] Browser support claims vs build flags
 > README lists Chrome 80+, Firefox 75+, Safari 13+, `installation.md` lists Chrome 57+, Firefox 52+, Safari 11+ and Edge 16+. The release build enables `--enable-bulk-memory` and `--enable-nontrapping-float-to-int`, which older engines (e.g. Safari before 15, Firefox before 79) do not accept, so both tables are likely wrong. Safari is not tested in CI.
-
-> [!question] Bundle size claims disagree
-> README: 285 KB gzip; `installation.md`: ~400 KB raw, ~120 KB gzip; `analyze-size.sh`: limit 500 KB. None is produced by a tracked check.
 
 > [!question] Installation doc path is wrong
 > `docs/src/getting-started/installation.md` imports `./node_modules/@fast-scrape/wasm/scrape_wasm.js`; the package exposes `./pkg/scrape_wasm.js`.

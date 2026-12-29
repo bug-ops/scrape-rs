@@ -77,7 +77,7 @@ let result = Soup::parse_with_config("<div><div>deep</div></div>", config);
 assert!(matches!(result, Err(ParseError::MaxDepthExceeded { max_depth: 2, .. })));
 ```
 
-The error message is `maximum nesting depth of 2 exceeded`. Real pages rarely nest beyond a few dozen levels, so the default of 512 is generous; lower it when parsing untrusted input. Fragment parsing uses the same limit.
+The error message is `maximum nesting depth of 2 exceeded at line 1`. Real pages rarely nest beyond a few dozen levels, so the default of 512 is generous; lower it when parsing untrusted input. Fragment parsing uses the same limit.
 
 ## `strict_mode`: reject malformed input
 
@@ -98,7 +98,7 @@ let stray = Soup::parse_with_config("<!DOCTYPE html><title>t</title><p>x</p></b>
 assert!(matches!(stray, Err(ParseError::MalformedHtml { .. })));
 ```
 
-Use strict mode to validate generated HTML, not to scrape the open web, where nearly every page has at least one error. The message names the first problem, for example `malformed HTML: Unexpected token`. The error does not carry a source position today.
+Use strict mode to validate generated HTML, not to scrape the open web, where nearly every page has at least one error. The message names the first problem and its line, for example `malformed HTML: Unexpected token at line 1`. There is no column.
 
 ## `preserve_whitespace`: keep whitespace-only text
 

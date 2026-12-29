@@ -21,10 +21,10 @@ include = [
 
 [dependencies]
 cssparser.workspace = true
+encoding_rs = { workspace = true, optional = true }
 html5ever.workspace = true
 lol_html = { workspace = true, optional = true }
 markup5ever.workspace = true
-memchr.workspace = true
 precomputed-hash.workspace = true
 rayon = { workspace = true, optional = true }
 selectors.workspace = true
@@ -41,19 +41,14 @@ workspace = true
 
 [features]
 default = []
-simd = []
+encoding = ["dep:encoding_rs"]
 parallel = ["dep:rayon", "dep:tracing"]
 streaming = ["dep:lol_html"]
-full = ["streaming", "simd", "parallel"]
+full = ["encoding", "parallel", "streaming"]
 
 [[bench]]
 name = "parse"
 harness = false
-
-[[bench]]
-name = "simd"
-harness = false
-required-features = ["simd"]
 
 [[bench]]
 name = "selector_optimization"

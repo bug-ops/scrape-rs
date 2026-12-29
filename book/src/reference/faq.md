@@ -21,7 +21,7 @@ Empty or whitespace-only input yields an empty document. So does Rust's infallib
 
 ## "invalid selector" for a selector that works in my browser
 
-scrape-rs rejects `:has()`, `:is()`, `:where()`, pseudo-elements, state pseudo-classes, and jQuery extensions. Unquoted attribute values must be valid identifiers (`[data-id=7]` needs quotes). The error message names the line and column where parsing stopped: the end of the selector, or of the list item that failed, not the character at fault. See [CSS Selector Support](../intermediate/selectors.md#what-is-rejected).
+scrape-rs rejects pseudo-elements, user-action pseudo-classes such as `:hover`, and jQuery extensions such as `:contains()` (use `:-scrape-contains()`). Unquoted attribute values must be valid identifiers (`[data-id=7]` needs quotes). The error message names the line and column where parsing stopped: the end of the selector, or of the list item that failed, not the character at fault. See [CSS Selector Support](../intermediate/selectors.md#what-is-rejected).
 
 ## In WebAssembly, nothing works until I call `init`
 
@@ -29,15 +29,15 @@ Call `await init()` once before creating a `Soup`. See the [WebAssembly guide](.
 
 ## Can I modify the HTML?
 
-Not through `Soup`: documents are read-only. In Rust you can rewrite a stream of HTML with the [streaming parser](../advanced/streaming.md) (`set_attribute`, `remove`, `replace`, and more).
+Not through `Soup`: documents are read-only. You can rewrite a stream of HTML with the [streaming parser](../advanced/streaming.md) (`set_attribute`, `remove`, `replace`, and more).
 
 ## How do I handle a file that is not UTF-8?
 
-The parser takes `str` input. Decode the bytes first (`std::str::from_utf8` or an encoding crate in Rust, `bytes.decode("latin-1")` in Python, `TextDecoder` in JavaScript). `Soup::from_file` and `Soup.from_file` fail on invalid UTF-8.
+Parse its bytes: `Soup::parse_bytes` (Rust, feature `encoding`), `Soup.from_bytes` (Python), `Soup.fromBytes` (JavaScript), or `scrape --encoding auto`. See [Parse bytes](../basics/parsing.md#parse-bytes). `from_file` reads UTF-8 only.
 
-## Does the `simd` feature make parsing faster?
+## The streaming parser fails with a memory limit error
 
-No. Since 0.3.0 the feature only exposes standalone byte-scanning helpers. See [Byte-Scanning Helpers](../advanced/simd.md).
+It holds up to 64 MiB, and every element without its own end tag counts. See [the streaming limits](../advanced/streaming.md#errors-and-limits).
 
 ## Is a `Soup` thread-safe?
 

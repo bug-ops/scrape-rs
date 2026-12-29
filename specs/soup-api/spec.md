@@ -28,7 +28,7 @@ Users of `scrape-core` need one ergonomic entry point to parse HTML and navigate
 ### Out of Scope
 
 - Selector semantics ([[../query/spec]]).
-- Parser/tree-builder behavior, DOM arena and typestate, `parallel`, `simd`, `streaming` modules.
+- Parser/tree-builder behavior, DOM arena and typestate, `parallel`, `streaming` modules.
 - Document mutation (the DOM is sealed after parsing).
 - Binding-specific wrappers (`scrape-py`, `scrape-node`, `scrape-wasm`) and the CLI.
 
@@ -88,13 +88,13 @@ WHEN the builder setters `max_depth`, `strict_mode`, `preserve_whitespace`, `inc
 ### FR-SOUP-005: Depth limit
 WHEN nesting exceeds `max_depth` (including foster-parented and adoption-agency-restructured subtrees), THE SYSTEM SHALL fail configured parsing with `ParseError::MaxDepthExceeded` and the same limit SHALL apply to fragment parsing for every context element.
 **Priority**: must
-**Source**: `soup.rs` (`to_parse_config`, `parse_with_config`, `parse_fragment_with_config`); `parser/` (not specified here)
+**Source**: `soup.rs` (`parse_with_config`, `parse_fragment_with_config`); `parser/` (not specified here)
 **Verified by**: `tests/acceptance_271.rs` (`test_parse_with_config_foster_parented_depth_is_enforced`, `test_parse_fragment_with_config_depth_exceeded_is_an_error`); `tests/parse_regressions.rs::test_max_depth_boundary_*`; `tests/issue_327_331.rs::test_fragment_and_document_share_depth_limit`
 
 ### FR-SOUP-006: Strict mode
 WHEN `strict_mode` is true, THE SYSTEM SHALL return a parse error for malformed input (for example a stray end tag, or a missing doctype per the changelog).
 **Priority**: should
-**Source**: `soup.rs` (`to_parse_config`); `CHANGELOG.md` #321
+**Source**: `soup.rs`; `CHANGELOG.md` #321
 **Verified by**: `tests/acceptance_271.rs::test_parse_with_config_strict_stray_end_tag_is_malformed`, `test_parse_with_config_strict_accepts_well_formed_document`
 
 ### FR-SOUP-007: Whitespace handling
@@ -182,9 +182,9 @@ WHEN `Soup::to_html()` is called, THE SYSTEM SHALL return the root element's `ou
 **Verified by**: `soup.rs::test_soup_to_html`, `test_soup_empty_to_html`; `tests/issue_327_331.rs::test_fragment_template_contents_are_serialized`
 
 ### FR-SOUP-021: Node-count preallocation
-WHEN a document is parsed, THE SYSTEM SHALL pass `max(html.len() / 50, 256)` as the arena capacity estimate.
+WHEN a document is parsed, THE SYSTEM SHALL estimate the arena capacity as `min(count of '<', len / 16).max(256)` and release unused capacity when more than a quarter is unused.
 **Priority**: could
-**Source**: `soup.rs` (`estimate_node_count`)
+**Source**: `crates/scrape-core/src/soup.rs` (`estimate_node_count`)
 **Verified by**: `soup.rs::test_estimate_node_count_*`
 
 ### FR-SOUP-022: `Tag` handle is total
@@ -206,9 +206,9 @@ WHEN `name()`, `get(attr)`, `has_attr(attr)`, `attrs()` are called, THE SYSTEM S
 **Verified by**: `tag.rs::test_tag_name`, `test_tag_get_attribute`, `test_tag_has_attr`, `test_tag_attrs`
 
 ### FR-SOUP-025: Classes
-WHEN `has_class(c)` or `classes()` is called, THE SYSTEM SHALL tokenize `class` on ASCII whitespace only, compare case-sensitively, and (with feature `simd`) use `simd::contains_class` with identical results.
+WHEN `has_class(c)` or `classes()` is called, THE SYSTEM SHALL tokenize `class` on ASCII whitespace only and compare case-sensitively.
 **Priority**: must
-**Source**: `tag.rs` (`has_class`, `classes`)
+**Source**: `crates/scrape-core/src/tag.rs`
 **Verified by**: `tag.rs::test_tag_has_class`, `test_tag_classes`; `tests/acceptance_274.rs::test_class_tokens_*`
 
 ### FR-SOUP-026: Text extraction
@@ -290,16 +290,16 @@ WHEN `is_void_element(name)` is called, THE SYSTEM SHALL return true exactly for
 **Verified by**: `utils.rs::test_is_void_element_true`, `test_is_void_element_false`; `tag.rs::test_void_element_serialization`
 
 ### FR-SOUP-039: Error enum
-WHEN an operation fails, THE SYSTEM SHALL report `Error` (`#[non_exhaustive]`, `thiserror`) with variants `Parse(ParseError)` ("failed to parse HTML"), `Query(QueryError)` ("failed to query the document"), `NotFound { query }`, `AttributeNotFound { name }`, `Io(std::io::Error)`, and, with feature `streaming`, `InvalidStreamingState`, `HandlerError`, `StreamingSelectorError`; `From` is derived for `ParseError`, `QueryError`, `io::Error`; `source()` chains to the inner error.
+WHEN an operation fails, THE SYSTEM SHALL report `Error` (`#[non_exhaustive]`, `thiserror`) with variants `Parse`, `Query`, `Io` and, with feature `streaming`, `InvalidStreamingState`, `HandlerError` (errors returned by handlers), `Streaming(StreamingFailure)` and `StreamingMemoryLimit { max_memory }`. There are no `NotFound`, `AttributeNotFound` or `StreamingSelectorError` variants.
 **Priority**: must
-**Source**: `error.rs`
+**Source**: `crates/scrape-core/src/error.rs`
 **Verified by**: `error.rs::test_error_display`; `tests/acceptance_273.rs`; `tests/issue_batch_317.rs::test_query_error_converts_into_error`
 
 ### FR-SOUP-040: Error constructors
-WHEN `Error::not_found`, `attribute_not_found` (and the feature-gated streaming constructors) are called, THE SYSTEM SHALL build the corresponding variant from `impl Into<String>`.
+THE SYSTEM SHALL provide the feature-gated constructors `Error::invalid_streaming_state` and `Error::handler_error`.
 **Priority**: should
-**Source**: `error.rs`
-**Verified by**: `error.rs::test_error_display` (not_found, attribute_not_found); streaming constructors: none found
+**Source**: `crates/scrape-core/src/error.rs`
+**Verified by**: none found
 
 ### FR-SOUP-041: Source positions
 WHEN `SourcePosition`, `SourceSpan` and `SpanContext` are used, THE SYSTEM SHALL provide 1-indexed line/column plus byte offset, `SourceSpan::len`/`is_empty` (saturating), `SpanContext::from_source` (line text, columns, multi-line spans end at the line end) and `format_highlight` (gutter plus caret line, at least one caret).
@@ -308,9 +308,9 @@ WHEN `SourcePosition`, `SourceSpan` and `SpanContext` are used, THE SYSTEM SHALL
 **Verified by**: `error.rs::test_source_position_creation`, `test_source_span_*`, `test_span_context_*`
 
 ### FR-SOUP-042: Public export surface
-WHEN the crate is consumed, THE SYSTEM SHALL export at the root: `Soup`, `SoupConfig`, `Tag`, `Error`, `Result`, `SourcePosition`, `SourceSpan`, `SpanContext`, parser types (`Html5everParser`, `ParseConfig`, `ParseError`, `ParseResult`, `Parser`), DOM types, `CompiledSelector`, `Filter`, `OptimizationHint`, `QueryError`, `QueryResult`, `SelectorExplanation`, `Specificity`, `TextNodesIter`, `compile_selector`, `explain`, `explain_with_document`, `HtmlSerializer`, `collect_text`, `serialize_inner_html`, `serialize_node`, `escape_attr`, `escape_text`, `is_void_element`; public modules `query`, `serialize`, `utils`, plus `parallel`, `simd`, `streaming` behind features. `SoupConfigBuilder` is not re-exported at the root.
+WHEN the crate is consumed, THE SYSTEM SHALL export at the root `Soup`, `SoupConfig`, `SoupConfigBuilder`, `Tag`, `TextOptions`, `Error`, `Result`, the source position types, the parser, query, serialization and escaping items, the streaming types (feature `streaming`) and `DecodeOptions`, `EncodingReport`, `EncodingSource` (feature `encoding`). There is no `simd` module.
 **Priority**: must
-**Source**: `lib.rs`
+**Source**: `crates/scrape-core/src/lib.rs`
 **Verified by**: compile-time use in `tests/*.rs`, doc-tests in `lib.rs`
 
 ### FR-SOUP-043: Shared cross-binding fixtures
@@ -318,6 +318,18 @@ WHEN the Rust test suite runs, THE SYSTEM SHALL execute `tests/shared/test_cases
 **Priority**: must
 **Source**: `tests/integration/mod.rs` (registered as `[[test]] name = "integration"` in `crates/scrape-core/Cargo.toml`); `tests/shared/test_cases.json`
 **Verified by**: `tests/integration/mod.rs` tests `test_parsing_suite`, `test_selectors_suite`, `test_navigation_suite`, `test_content_extraction_suite`, `test_scoped_queries_suite`, `test_json_version`
+
+### FR-SOUP-044: Text with options
+WHEN `Soup::text_with` or `Tag::text_with` is called with `TextOptions::new().separator(s).strip(b)` THE SYSTEM SHALL join the text pieces (maximal runs of sibling text nodes separated only by comments) with the separator, adding none at either end, and with `strip` SHALL trim Unicode whitespace and leave no empty piece. Default options equal `text()`; the cost is linear in subtree plus output.
+**Priority**: must
+**Source**: `crates/scrape-core/src/text.rs`
+**Verified by**: `crates/scrape-core/tests/accept_365.rs`, `tests/shared/io_cases.json`
+
+### FR-SOUP-045: Byte input with encoding detection
+WHERE feature `encoding` is enabled (off by default, part of `full`), WHEN `Soup::parse_bytes(bytes, &DecodeOptions, config)` is called THE SYSTEM SHALL choose the encoding as BOM, then caller label, then `meta` in the first 1024 bytes, then fallback (default: UTF-8 if valid, else windows-1252), ignore unknown labels, exclude the BOM, replace malformed input with U+FFFD and report `EncodingReport { name, source, had_replacements }`. It fails only as string parsing does.
+**Priority**: must
+**Source**: `crates/scrape-core/src/encoding/`
+**Verified by**: `crates/scrape-core/tests/accept_364.rs`, `tests/shared/io_cases.json`
 
 ## 4. Non-Functional Requirements
 
@@ -359,8 +371,8 @@ Warning-free under workspace pedantic/nursery clippy; suppression only through `
 | Type | Definition | Notes |
 |------|-----------|-------|
 | `Soup { document: Document }` | owner of the sealed DOM | `Debug`; not `Clone` |
-| `SoupConfig { max_depth: usize, strict_mode: bool, preserve_whitespace: bool, include_comments: bool }` | `#[non_exhaustive]`, `Clone`, `Debug`, `Default` | maps 1:1 onto `ParseConfig` |
-| `SoupConfigBuilder` | `Option` per field | `Debug + Default`; public in `soup` module only |
+| `SoupConfig { max_depth: usize, strict_mode: bool, preserve_whitespace: bool, include_comments: bool }` | `#[non_exhaustive]`, `Clone`, `Debug`, `Default` | passed to the parser as is |
+| `SoupConfigBuilder` | wraps a `SoupConfig` | `Debug + Default`; exported at the crate root |
 | `Tag<'a> { doc: &'a Document, id: NodeId }` | `Copy`, `Eq` | |
 | `Error` | see FR-SOUP-039 | |
 | `SourcePosition { line, column, offset }`, `SourceSpan { start, end }`, `SpanContext { line_text, line_number, column_start, column_end }` | `Copy`/`Clone` | `SourcePosition` is 1-indexed |
@@ -424,17 +436,14 @@ Warning-free under workspace pedantic/nursery clippy; suppression only through `
 > [!question] `Soup::parse` hides errors
 > Depth overflow silently produces an empty document with `Soup::parse`; `from_file` and the batch function report it. Severity: low.
 
-> [!question] `SoupConfigBuilder` is not re-exported at the crate root
-> `SoupConfig::builder()` returns a type users cannot name from `scrape_core::` (only `scrape_core::soup`, which is private). Severity: low.
-
 > [!question] Duplicate and stale docs
-> `lib.rs` says "Full CSS selector support"; the grammar rejects `:is/:where/:has` ([[../query/spec#FR-QRY-006]]). `lib.rs` advertises "SIMD acceleration" while the changelog (#333, #336) says READMEs no longer claim SIMD speedups. Severity: low.
+> `lib.rs` says "Full CSS selector support", but some selectors are rejected ([[../query/spec#FR-QRY-006]]). Severity: low.
 
 > [!question] `ancestors()` duplicates `parents()`
 > Two names for one behavior (`tag.rs`). Intentional alias for BeautifulSoup parity, but undocumented in the changelog. Severity: low.
 
 > [!question] Missing tests
-> `from_file`, `parse_fragment_with_context` with non-body contexts and blank input for `parse_fragment_with_config`, `Tag` cross-document inequality, `Soup::select_text/select_attr`, `HtmlSerializer` provided methods, and `Tag::children_by_class` with feature `simd` have no direct test. Severity: low.
+> `from_file`, `parse_fragment_with_context` with non-body contexts and blank input for `parse_fragment_with_config`, `Tag` cross-document inequality, `Soup::select_text/select_attr`, `HtmlSerializer` provided methods, and `Tag::children_by_class` have no direct test. Severity: low.
 
 ## 10. See Also
 

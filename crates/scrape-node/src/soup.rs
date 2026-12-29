@@ -8,7 +8,14 @@ use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use scrape_core::Soup as CoreSoup;
 
-use crate::{config::SoupConfig, error::IntoNapiError, selector::CompiledSelector, tag::Tag};
+use crate::{
+    config::{SoupConfig, options_from_arg},
+    encoding::{DecodeOptions, EncodingReport},
+    error::IntoNapiError,
+    selector::CompiledSelector,
+    tag::Tag,
+    text::extract_text,
+};
 
 /// A parsed HTML document.
 ///
@@ -23,6 +30,8 @@ use crate::{config::SoupConfig, error::IntoNapiError, selector::CompiledSelector
 #[napi]
 pub struct Soup {
     pub(crate) inner: Arc<CoreSoup>,
+    /// Set for byte input only.
+    encoding: Option<scrape_core::EncodingReport>,
 }
 
 #[napi]
@@ -40,7 +49,7 @@ impl Soup {
         html: String,
         #[napi(ts_arg_type = "SoupConfig | undefined | null")] config: Option<Unknown<'_>>,
     ) -> Result<Self> {
-        Self::parse(&html, SoupConfig::core_from_arg(config)?)
+        parse_document(&html, SoupConfig::core_from_arg(config)?).map(Self::from_core)
     }
 
     /// Parse HTML from a file.
@@ -59,8 +68,74 @@ impl Soup {
         #[napi(ts_arg_type = "SoupConfig | undefined | null")] config: Option<Unknown<'_>>,
     ) -> Result<Self> {
         let core_config = SoupConfig::core_from_arg(config)?;
-        let html = std::fs::read_to_string(&path).map_err(IntoNapiError::into_napi_error)?;
-        Self::parse(&html, core_config)
+        parse_document(&read_file(&path)?, core_config).map(Self::from_core)
+    }
+
+    /// Parse HTML from bytes, detecting their encoding.
+    ///
+    /// The encoding is chosen by the first rule that applies: byte order mark,
+    /// `options.encoding`, `meta` declaration in the first 1024 bytes, `options.fallback`.
+    ///
+    /// @param data - Bytes of the document
+    /// @param options - Optional decoding hints
+    /// @param config - Optional parsing configuration
+    /// @returns A new Soup instance whose `encoding` says how the bytes were decoded
+    ///
+    /// @example
+    /// ```javascript
+    /// const soup = Soup.fromBytes(body, { encoding: "windows-1251" });
+    /// console.log(soup.encoding.name, soup.encoding.source); // "windows-1251" "caller"
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an argument is rejected or the document fails to parse.
+    #[napi(factory, js_name = "fromBytes")]
+    pub fn from_bytes(
+        #[napi(ts_arg_type = "Buffer")] data: Unknown<'_>,
+        #[napi(ts_arg_type = "DecodeOptions | undefined | null")] options: Option<Unknown<'_>>,
+        #[napi(ts_arg_type = "SoupConfig | undefined | null")] config: Option<Unknown<'_>>,
+    ) -> Result<Self> {
+        let options: DecodeOptions = options_from_arg(options, "options")?;
+        let core_config = SoupConfig::core_from_arg(config)?;
+        // Read after the options, whose getters can detach the buffer, and copied, because a
+        // worker can write to a shared one while it is being decoded.
+        let data = Buffer::from_unknown(data)?.to_vec();
+        let mut decode = scrape_core::DecodeOptions::new();
+        if let Some(label) = &options.encoding {
+            decode = decode.label(label);
+        }
+        if let Some(fallback) = &options.fallback {
+            decode = decode.fallback(fallback);
+        }
+
+        let (soup, report) = CoreSoup::parse_bytes(&data, &decode, core_config)
+            .map_err(IntoNapiError::into_napi_error)?;
+        Ok(Self { inner: Arc::new(soup), encoding: Some(report) })
+    }
+
+    /// Get how the document was decoded.
+    ///
+    /// @returns The report for a document parsed from bytes, otherwise null
+    #[napi(getter)]
+    pub fn encoding(&self) -> Option<EncodingReport> {
+        self.encoding.map(EncodingReport::from)
+    }
+
+    /// Get the text of the document with a separator and per-piece stripping.
+    ///
+    /// @param options - `separator` and `strip`; without them the result equals `text`
+    /// @returns The joined text
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the options are rejected.
+    #[napi(js_name = "getText")]
+    pub fn get_text(
+        &self,
+        #[napi(ts_arg_type = "TextOptions | undefined | null")] options: Option<Unknown<'_>>,
+    ) -> Result<String> {
+        extract_text(options, |options| self.inner.text_with(options))
     }
 
     /// Find the first element matching a CSS selector.
@@ -209,7 +284,7 @@ impl Soup {
 
         let soup = CoreSoup::parse_fragment_with_config(&html, ctx, core_config)
             .map_err(IntoNapiError::into_napi_error)?;
-        Ok(Self { inner: Arc::new(soup) })
+        Ok(Self::from_core(soup))
     }
 
     // ==================== Extraction Methods ====================
@@ -259,9 +334,17 @@ impl Soup {
 }
 
 impl Soup {
-    fn parse(html: &str, config: scrape_core::SoupConfig) -> Result<Self> {
-        let soup =
-            CoreSoup::parse_with_config(html, config).map_err(IntoNapiError::into_napi_error)?;
-        Ok(Self { inner: Arc::new(soup) })
+    pub(crate) fn from_core(soup: CoreSoup) -> Self {
+        Self { inner: Arc::new(soup), encoding: None }
     }
+}
+
+/// Parses a document for the sync and the promise-returning functions.
+pub fn parse_document(html: &str, config: scrape_core::SoupConfig) -> Result<CoreSoup> {
+    CoreSoup::parse_with_config(html, config).map_err(IntoNapiError::into_napi_error)
+}
+
+/// Reads an input file for the sync and the promise-returning functions.
+pub fn read_file(path: &str) -> Result<String> {
+    std::fs::read_to_string(path).map_err(IntoNapiError::into_napi_error)
 }

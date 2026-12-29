@@ -59,6 +59,35 @@ export declare class CompiledSelector {
  */
 export declare class Soup {
   /**
+   * Parse an HTML string without blocking the event loop.
+   *
+   * @param html - HTML string to parse
+   * @param config - Optional parsing configuration
+   * @param signal - Optional signal that cancels the parse only while it waits for a thread,
+   *   rejecting the promise. A parse that has started finishes and the promise resolves, so
+   *   `AbortSignal.timeout` does not limit the time of a parse
+   * @returns A promise of what `new Soup(html, config)` returns
+   *
+   * # Errors
+   *
+   * Throws if an argument is rejected; the promise rejects if parsing fails.
+   */
+  static parseAsync(html: string, config?: SoupConfig | undefined | null, signal?: AbortSignal | undefined | null): Promise<Soup>
+  /**
+   * Read and parse a file without blocking the event loop.
+   *
+   * @param path - Path to the HTML file
+   * @param config - Optional parsing configuration
+   * @param signal - Optional signal that cancels the work only while it waits for a thread,
+   *   as for `parseAsync`; a started read and parse finish and the promise resolves
+   * @returns A promise of what `Soup.fromFile(path, config)` returns
+   *
+   * # Errors
+   *
+   * Throws if an argument is rejected; the promise rejects if reading or parsing fails.
+   */
+  static fromFileAsync(path: string, config?: SoupConfig | undefined | null, signal?: AbortSignal | undefined | null): Promise<Soup>
+  /**
    * Parse an HTML string into a Soup document.
    *
    * @param html - HTML string to parse
@@ -82,6 +111,45 @@ export declare class Soup {
    * Returns an error if the file cannot be read or fails to parse.
    */
   static fromFile(path: string, config?: SoupConfig | undefined | null): Soup
+  /**
+   * Parse HTML from bytes, detecting their encoding.
+   *
+   * The encoding is chosen by the first rule that applies: byte order mark,
+   * `options.encoding`, `meta` declaration in the first 1024 bytes, `options.fallback`.
+   *
+   * @param data - Bytes of the document
+   * @param options - Optional decoding hints
+   * @param config - Optional parsing configuration
+   * @returns A new Soup instance whose `encoding` says how the bytes were decoded
+   *
+   * @example
+   * ```javascript
+   * const soup = Soup.fromBytes(body, { encoding: "windows-1251" });
+   * console.log(soup.encoding.name, soup.encoding.source); // "windows-1251" "caller"
+   * ```
+   *
+   * # Errors
+   *
+   * Returns an error if an argument is rejected or the document fails to parse.
+   */
+  static fromBytes(data: Buffer, options?: DecodeOptions | undefined | null, config?: SoupConfig | undefined | null): Soup
+  /**
+   * Get how the document was decoded.
+   *
+   * @returns The report for a document parsed from bytes, otherwise null
+   */
+  get encoding(): EncodingReport | null
+  /**
+   * Get the text of the document with a separator and per-piece stripping.
+   *
+   * @param options - `separator` and `strip`; without them the result equals `text`
+   * @returns The joined text
+   *
+   * # Errors
+   *
+   * Returns an error if the options are rejected.
+   */
+  getText(options?: TextOptions | undefined | null): string
   /**
    * Find the first element matching a CSS selector.
    *
@@ -225,6 +293,207 @@ export declare class Soup {
 }
 
 /**
+ * The element a handler of `StreamingSoup.onElement` receives.
+ *
+ * Its edits are applied when the handler returns; reads reflect earlier edits. Every method
+ * throws once the handler has returned.
+ */
+export declare class StreamingElement {
+  /**
+   * Get the tag name.
+   *
+   * # Errors
+   *
+   * Returns an error after the handler has returned, as every method of this class does.
+   */
+  tagName(): string
+  /**
+   * Check if the element has an attribute.
+   *
+   * # Errors
+   *
+   * Returns an error after the handler has returned.
+   */
+  hasAttribute(name: string): boolean
+  /**
+   * Get an attribute value with character references decoded, or null.
+   *
+   * # Errors
+   *
+   * Returns an error after the handler has returned.
+   */
+  getAttribute(name: string): string | null
+  /**
+   * Get all attributes as `[name, value]` pairs.
+   *
+   * # Errors
+   *
+   * Returns an error after the handler has returned.
+   */
+  attributes(): Array<[string, string]>
+  /**
+   * Set an attribute; the value is plain text and is escaped in the output.
+   *
+   * # Errors
+   *
+   * Returns an error if the name is invalid or the handler has returned.
+   */
+  setAttribute(name: string, value: string): void
+  /**
+   * Remove an attribute, if it exists.
+   *
+   * # Errors
+   *
+   * Returns an error after the handler has returned.
+   */
+  removeAttribute(name: string): void
+  /**
+   * Insert content before the element.
+   *
+   * # Errors
+   *
+   * Returns an error if the options are rejected or the handler has returned.
+   */
+  before(content: string, options?: ContentOptions | undefined | null): void
+  /**
+   * Insert content after the element.
+   *
+   * # Errors
+   *
+   * Returns an error if the options are rejected or the handler has returned.
+   */
+  after(content: string, options?: ContentOptions | undefined | null): void
+  /**
+   * Insert content as the first child of the element.
+   *
+   * # Errors
+   *
+   * Returns an error if the options are rejected or the handler has returned.
+   */
+  prepend(content: string, options?: ContentOptions | undefined | null): void
+  /**
+   * Insert content as the last child of the element.
+   *
+   * # Errors
+   *
+   * Returns an error if the options are rejected or the handler has returned.
+   */
+  append(content: string, options?: ContentOptions | undefined | null): void
+  /**
+   * Replace the children of the element.
+   *
+   * # Errors
+   *
+   * Returns an error if the options are rejected or the handler has returned.
+   */
+  setInnerContent(content: string, options?: ContentOptions | undefined | null): void
+  /**
+   * Replace the element with the content.
+   *
+   * # Errors
+   *
+   * Returns an error if the options are rejected or the handler has returned.
+   */
+  replace(content: string, options?: ContentOptions | undefined | null): void
+  /**
+   * Remove the element and its content.
+   *
+   * # Errors
+   *
+   * Returns an error after the handler has returned.
+   */
+  remove(): void
+  /**
+   * Remove the element but keep its content.
+   *
+   * # Errors
+   *
+   * Returns an error after the handler has returned.
+   */
+  removeAndKeepContent(): void
+}
+
+/**
+ * Parses and rewrites HTML chunk by chunk without building a document.
+ *
+ * Register the handlers, write the chunks, then call `end`. The bytes that `write` and `end`
+ * return, put together, are the rewritten document. A handler that throws ends the stream, and
+ * `write` or `end` throws what the handler threw.
+ *
+ * Attribute selectors compare values as written in the source, and text arrives undecoded.
+ *
+ * @example
+ * ```javascript
+ * const stream = new StreamingSoup();
+ * stream.onElement("a[href]", (el) => el.setAttribute("rel", "noopener"));
+ * const out = [stream.write(chunk), stream.end()];
+ * ```
+ */
+export declare class StreamingSoup {
+  /**
+   * Create a stream.
+   *
+   * @param options - Optional memory limit
+   *
+   * # Errors
+   *
+   * Returns an error if the options are rejected.
+   */
+  constructor(options?: StreamingOptions | undefined | null)
+  /**
+   * Call `handler` for every element that matches the selector.
+   *
+   * The element can be used only until the handler returns, so the handler must be synchronous:
+   * a promise it returns makes `write` or `end` throw a `TypeError`.
+   *
+   * @param selector - CSS selector; sibling combinators and pseudo-classes that need later
+   *   input, such as `:last-child`, are rejected
+   * @param handler - Called with the element
+   *
+   * # Errors
+   *
+   * Returns an error if the selector is rejected or a chunk has been written already.
+   */
+  onElement(selector: string, handler: (el: StreamingElement) => void): void
+  /**
+   * Call `handler` with the text inside elements that match the selector.
+   *
+   * One text node may arrive in several pieces. The handler must be synchronous, as for
+   * `onElement`.
+   *
+   * @param selector - CSS selector
+   * @param handler - Called with each piece, as written in the source
+   *
+   * # Errors
+   *
+   * Returns an error if the selector is rejected or a chunk has been written already.
+   */
+  onText(selector: string, handler: (text: string) => void): void
+  /**
+   * Process a chunk of the document. Tags and text may be split anywhere between chunks.
+   *
+   * @param chunk - Bytes of the document
+   * @returns The rewritten output that is available so far
+   *
+   * # Errors
+   *
+   * Returns what a handler threw, or an error if the memory limit is exceeded or the stream
+   * cannot be used. The stream is unusable after a failure.
+   */
+  write(chunk: Buffer): Buffer
+  /**
+   * Process the rest of the input and close the stream.
+   *
+   * @returns The rest of the rewritten output
+   *
+   * # Errors
+   *
+   * As `write`.
+   */
+  end(): Buffer
+}
+
+/**
  * An HTML element in the document.
  *
  * Provides access to element content, attributes, and tree navigation.
@@ -243,6 +512,17 @@ export declare class Tag {
   get name(): string | null
   /** Get the text content of this element and all descendants. */
   get text(): string
+  /**
+   * Get the text of this element with a separator and per-piece stripping.
+   *
+   * @param options - `separator` and `strip`; without them the result equals `text`
+   * @returns The joined text
+   *
+   * # Errors
+   *
+   * Returns an error if the options are rejected.
+   */
+  getText(options?: TextOptions | undefined | null): string
   /** Get the inner HTML content (excluding this element's tags). */
   get innerHTML(): string
   /** Get the outer HTML (including this element's tags). */
@@ -482,6 +762,36 @@ export declare class Tag {
   equals(other: Tag): boolean
 }
 
+/** How new content is read. */
+export interface ContentOptions {
+  /** Insert the content as HTML instead of escaping it. Default: false */
+  html?: boolean
+}
+
+/** Hints for `Soup.fromBytes`. A label that names no encoding is ignored. */
+export interface DecodeOptions {
+  /**
+   * Label from the transport, such as the charset of a `Content-Type` header. It wins over a
+   * `meta` declaration and loses to a byte order mark.
+   */
+  encoding?: string
+  /**
+   * Encoding used when nothing declares one. Default: UTF-8 if the input is valid UTF-8,
+   * windows-1252 otherwise
+   */
+  fallback?: string
+}
+
+/** How a document given as bytes was decoded. */
+export interface EncodingReport {
+  /** Name of the encoding in the WHATWG Encoding Standard, such as `windows-1251`. */
+  name: string
+  /** The rule that chose the encoding. */
+  source: 'bom' | 'caller' | 'meta' | 'fallback'
+  /** Whether malformed input was replaced with U+FFFD. */
+  hadReplacements: boolean
+}
+
 /**
  * Parse multiple HTML documents in parallel.
  *
@@ -509,6 +819,22 @@ export declare class Tag {
 export declare function parseBatch(documents: Array<string>, config?: SoupConfig | undefined | null): Array<Soup>
 
 /**
+ * Parse multiple HTML documents in parallel without blocking the event loop.
+ *
+ * @param documents - Array of HTML strings to parse
+ * @param config - Optional parsing configuration
+ * @param signal - Optional signal that cancels the batch only while it waits for a thread, as
+ *   for `Soup.parseAsync`; a started batch finishes and the promise resolves
+ * @returns A promise of what `parseBatch(documents, config)` returns
+ *
+ * # Errors
+ *
+ * Throws if an argument is rejected; the promise rejects naming the first document that fails
+ * to parse.
+ */
+export declare function parseBatchAsync(documents: Array<string>, config?: SoupConfig | undefined | null, signal?: AbortSignal | undefined | null): Promise<Array<Soup>>
+
+/**
  * Configuration options for HTML parsing.
  *
  * @example
@@ -531,6 +857,34 @@ export interface SoupConfig {
   preserveWhitespace?: boolean
   /** Include comment nodes in DOM. Default: false */
   includeComments?: boolean
+}
+
+/** Options of a `StreamingSoup`. */
+export interface StreamingOptions {
+  /**
+   * Limit of the memory the parser holds, in bytes, an integer from 0 to 4294967295.
+   * Default: 67108864
+   */
+  maxMemory?: number
+}
+
+/**
+ * How `getText` joins the pieces of text.
+ *
+ * @example
+ * ```javascript
+ * const soup = new Soup("<ul>
+<li> one <b>x</b></li>
+<li></li>
+</ul>");
+ * soup.getText({ separator: "|", strip: true }); // "one|x"
+ * ```
+ */
+export interface TextOptions {
+  /** Text put between two pieces. Default: "" */
+  separator?: string
+  /** Trim each piece and skip the empty ones. Default: false */
+  strip?: boolean
 }
 
 /** Get the library version. */

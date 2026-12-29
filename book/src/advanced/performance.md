@@ -35,7 +35,7 @@ With many documents, `parse_batch` runs on every core. See [Batch and Parallel P
 
 ## 3. Do not build a tree you do not need
 
-If you only extract data in one forward pass over a huge document, or rewrite HTML, the [streaming parser](streaming.md) avoids the tree entirely. It is Rust-only and supports a smaller selector language.
+If you only extract data in one forward pass over a huge document, or rewrite HTML, the [streaming parser](streaming.md) avoids the tree entirely. It supports a smaller selector language.
 
 ## 4. Narrow the work
 
@@ -88,10 +88,18 @@ assert_eq!(longest, 5);
 | `include_comments = true` | Keeps comment nodes: more nodes |
 | lower `max_depth` | Rejects pathological documents earlier |
 
-## 9. Build and ship for speed
+## 9. Know the costly selectors
+
+`:has()` can grow faster than quadratically with the number of elements, above all with sibling combinators inside it, and `:-scrape-contains()` grows with nodes times depth. See [CSS Selector Support](../intermediate/selectors.md#relational-and-logical-pseudo-classes).
+
+## 10. Build and ship for speed
 
 - Build Rust in `--release`; debug builds are many times slower.
-- The `simd` feature does not speed up parsing or queries; see [Byte-Scanning Helpers](simd.md). Do not enable it hoping for a gain.
+- Debug builds that run `:nth-*` selectors over long sibling lists can take quadratic time, because with debug assertions on the `selectors` crate recounts positions without its cache. A profile override in a dependency does not reach your build, so add this to your workspace `Cargo.toml` if that hurts:
+  ```toml
+  [profile.dev.package.selectors]
+  debug-assertions = false
+  ```
 - For WebAssembly, measure the end-to-end cost of calling across the JavaScript boundary: many tiny calls (one `find` per element) cost more than a few bigger ones (`selectText`, `findAll`).
 
 ## Measure, then decide

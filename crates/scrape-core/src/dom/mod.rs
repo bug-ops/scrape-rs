@@ -23,7 +23,6 @@ mod attributes;
 mod document;
 mod index;
 mod node;
-pub mod node_type;
 pub mod state;
 mod tag_id;
 
@@ -35,6 +34,5 @@ pub use document::{
 };
 pub use index::DocumentIndex;
 pub use node::{Namespace, Node, NodeId, NodeKind};
-pub use node_type::{CommentMarker, ElementMarker, NodeType, TextMarker};
 pub use state::{Building, DocumentState, MutableState, Queryable, QueryableState, Sealed};
 pub use tag_id::TagId;

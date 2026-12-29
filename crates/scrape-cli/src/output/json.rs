@@ -21,7 +21,7 @@ impl Output for JsonOutput {
         results: &[Extraction],
         context: &OutputContext<'_>,
     ) -> io::Result<()> {
-        self.write_document(writer, Single(results), context.filename)
+        self.write_document(writer, results, context.filename)
     }
 
     fn format_named(
@@ -48,14 +48,13 @@ impl JsonOutput {
     }
 
     fn write_json(&self, writer: &mut dyn Write, document: &impl Serialize) -> io::Result<()> {
-        let output = if self.pretty {
-            serde_json::to_string_pretty(document)
+        if self.pretty {
+            serde_json::to_writer_pretty(&mut *writer, document)?;
         } else {
-            serde_json::to_string(document)
+            serde_json::to_writer(&mut *writer, document)?;
         }
-        .map_err(io::Error::other)?;
 
-        writeln!(writer, "{output}")
+        writeln!(writer)
     }
 }
 
@@ -65,38 +64,12 @@ struct FileDocument<'a, T> {
     results: T,
 }
 
-/// Matches of one selector: plain values for text-only extractions, objects for those with markup.
-struct Single<'a>(&'a [Extraction]);
-
-impl Serialize for Single<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.0.iter().map(Item::from))
-    }
-}
-
 /// Named matches as a map in the order of the selectors, which `serde_json::Value` would sort.
 struct Named<'a>(&'a [(String, Vec<Extraction>)]);
 
 impl Serialize for Named<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_map(self.0.iter().map(|(name, results)| (name, Single(results))))
-    }
-}
-
-#[derive(Serialize)]
-#[serde(untagged)]
-enum Item<'a> {
-    Value(Option<&'a str>),
-    Element(&'a Extraction),
-}
-
-impl<'a> From<&'a Extraction> for Item<'a> {
-    fn from(extraction: &'a Extraction) -> Self {
-        if extraction.attrs.is_some() || extraction.html.is_some() {
-            Self::Element(extraction)
-        } else {
-            Self::Value(extraction.text.as_deref())
-        }
+        serializer.collect_map(self.0.iter().map(|(name, results)| (name, results)))
     }
 }
 
@@ -108,7 +81,7 @@ mod tests {
         super::fixtures::{context, missing, texts},
         *,
     };
-    use crate::extract::OrderedAttributes;
+    use crate::extract::{Element, OrderedAttributes};
 
     fn single(results: &[Extraction], filename: Option<&str>) -> String {
         let mut buf = Vec::new();
@@ -125,11 +98,11 @@ mod tests {
     fn test_format_single_with_attrs_in_source_order() {
         let soup = Soup::parse("<a title=\"t\" href=\"/page\">Link</a>");
         let link = soup.find("a").unwrap().unwrap();
-        let results = [Extraction {
+        let results = [Extraction::Element(Element {
             attrs: Some(OrderedAttributes(link.attrs().unwrap().clone())),
-            html: Some("<a></a>".into()),
+            html: "<a></a>".into(),
             text: Some("Link".into()),
-        }];
+        })];
 
         assert_eq!(
             single(&results, None),
@@ -139,13 +112,14 @@ mod tests {
     }
 
     #[test]
-    fn test_either_kind_of_markup_yields_an_object() {
-        let attrs = Extraction { attrs: Some(OrderedAttributes::default()), ..missing() };
-        let html = Extraction { html: Some("<p>h</p>".into()), ..missing() };
+    fn test_an_element_is_an_object_and_a_missing_value_is_null() {
+        let element =
+            |attrs| Extraction::Element(Element { attrs, html: "<p>h</p>".into(), text: None });
 
         assert_eq!(
-            single(&[attrs, html, missing()], None),
-            "[{\"attrs\":{},\"text\":null},{\"html\":\"<p>h</p>\",\"text\":null},null]\n"
+            single(&[element(Some(OrderedAttributes::default())), element(None), missing()], None),
+            "[{\"attrs\":{},\"html\":\"<p>h</p>\",\"text\":null},{\"html\":\"<p>h</p>\",\"text\":\
+             null},null]\n"
         );
     }
 

@@ -28,7 +28,6 @@
 - [Command-Line Tool](advanced/cli.md)
 - [Batch and Parallel Parsing](advanced/batch.md)
 - [Streaming Parser](advanced/streaming.md)
-- [Byte-Scanning Helpers (SIMD)](advanced/simd.md)
 - [Inside the Document](advanced/internals.md)
 - [Performance Tuning](advanced/performance.md)
 

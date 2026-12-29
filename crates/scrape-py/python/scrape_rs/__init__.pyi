@@ -1,7 +1,7 @@
 """Type stubs for scrape_rs."""
 
-from collections.abc import Iterator
-from typing import TypeVar, overload
+from collections.abc import Callable, Iterator
+from typing import Literal, TypeVar, overload
 
 _T = TypeVar("_T")
 
@@ -22,6 +22,26 @@ class SoupConfig:
         preserve_whitespace: bool = False,
         include_comments: bool = False,
     ) -> None: ...
+    def __repr__(self) -> str: ...
+
+class EncodingReport:
+    """How a document given as bytes was decoded."""
+
+    @property
+    def name(self) -> str:
+        """Get the name of the encoding in the WHATWG Encoding Standard."""
+        ...
+
+    @property
+    def source(self) -> Literal["bom", "caller", "meta", "fallback"]:
+        """Get the rule that chose the encoding."""
+        ...
+
+    @property
+    def had_replacements(self) -> bool:
+        """Get whether malformed input was replaced with U+FFFD."""
+        ...
+
     def __repr__(self) -> str: ...
 
 class CompiledSelector:
@@ -189,6 +209,18 @@ class Tag:
         """Get the text of every matching descendant."""
         ...
 
+    def get_text(self, separator: str = "", strip: bool = False) -> str:
+        """Get the text of this element with its pieces joined.
+
+        Args:
+            separator: Text put between two pieces.
+            strip: Trim each piece and skip the empty ones.
+
+        Returns:
+            The joined text; with the defaults it equals `text`.
+        """
+        ...
+
     def select_attr(self, selector: str, attr: str) -> list[str | None]:
         """Get an attribute of every matching descendant."""
         ...
@@ -264,6 +296,50 @@ class Soup:
 
         Raises:
             ValueError: If the file cannot be read or fails to parse.
+        """
+        ...
+
+    @staticmethod
+    def from_bytes(
+        data: bytes,
+        encoding: str | None = None,
+        *,
+        fallback: str | None = None,
+        config: SoupConfig | None = None,
+    ) -> Soup:
+        """Parse HTML from bytes, detecting their encoding.
+
+        The encoding is chosen by the first rule that applies: byte order mark,
+        `encoding`, `meta` declaration in the first 1024 bytes, `fallback`.
+        A label that names no encoding is ignored.
+
+        Args:
+            data: Bytes of the document.
+            encoding: Label from the transport, such as the charset of a
+                Content-Type header.
+            fallback: Encoding used when nothing declares one (default: UTF-8 if
+                the input is valid UTF-8, windows-1252 otherwise).
+            config: Optional parsing configuration.
+
+        Raises:
+            ValueError: If the document fails to parse.
+        """
+        ...
+
+    @property
+    def encoding(self) -> EncodingReport | None:
+        """Get how the document was decoded; None unless it was parsed from bytes."""
+        ...
+
+    def get_text(self, separator: str = "", strip: bool = False) -> str:
+        """Get the text of the document with its pieces joined.
+
+        Args:
+            separator: Text put between two pieces.
+            strip: Trim each piece and skip the empty ones.
+
+        Returns:
+            The joined text; with the defaults it equals `text`.
         """
         ...
 
@@ -353,6 +429,130 @@ class Soup:
 
     def __repr__(self) -> str:
         """Get string representation for debugging."""
+        ...
+
+class StreamingElement:
+    """The element a handler of `StreamingSoup.on_element` receives.
+
+    Its edits are applied when the handler returns; reads reflect earlier edits.
+    Every method raises RuntimeError once the handler has returned.
+    """
+
+    def tag_name(self) -> str:
+        """Get the tag name."""
+        ...
+
+    def has_attribute(self, name: str) -> bool:
+        """Check if the element has an attribute."""
+        ...
+
+    def get_attribute(self, name: str) -> str | None:
+        """Get an attribute value with character references decoded."""
+        ...
+
+    def attributes(self) -> list[tuple[str, str]]:
+        """Get all attributes as (name, value) pairs."""
+        ...
+
+    def set_attribute(self, name: str, value: str) -> None:
+        """Set an attribute; the value is plain text and is escaped in the output.
+
+        Raises:
+            ValueError: If the attribute name is invalid.
+        """
+        ...
+
+    def remove_attribute(self, name: str) -> None:
+        """Remove an attribute, if it exists."""
+        ...
+
+    def before(self, content: str, *, html: bool = False) -> None:
+        """Insert content before the element, escaped unless `html` is true."""
+        ...
+
+    def after(self, content: str, *, html: bool = False) -> None:
+        """Insert content after the element, escaped unless `html` is true."""
+        ...
+
+    def prepend(self, content: str, *, html: bool = False) -> None:
+        """Insert content as the first child, escaped unless `html` is true."""
+        ...
+
+    def append(self, content: str, *, html: bool = False) -> None:
+        """Insert content as the last child, escaped unless `html` is true."""
+        ...
+
+    def set_inner_content(self, content: str, *, html: bool = False) -> None:
+        """Replace the children, escaping the content unless `html` is true."""
+        ...
+
+    def replace(self, content: str, *, html: bool = False) -> None:
+        """Replace the element, escaping the content unless `html` is true."""
+        ...
+
+    def remove(self) -> None:
+        """Remove the element and its content."""
+        ...
+
+    def remove_and_keep_content(self) -> None:
+        """Remove the element but keep its content."""
+        ...
+
+class StreamingSoup:
+    """Parses and rewrites HTML chunk by chunk without building a document.
+
+    Register the handlers, write the chunks, then call `end`. The bytes that
+    `write` and `end` return, put together, are the rewritten document. An
+    exception of a handler ends the stream, and `write` or `end` raises it.
+
+    Attribute selectors compare values as written in the source, and text arrives
+    undecoded.
+    """
+
+    def __init__(self, *, max_memory: int = 67108864) -> None:
+        """Create a stream that holds at most `max_memory` bytes."""
+        ...
+
+    def on_element(self, selector: str, handler: Callable[[StreamingElement], object]) -> None:
+        """Call `handler` for every element that matches the selector.
+
+        The handler must be synchronous: an awaitable it returns raises TypeError
+        from `write` or `end`.
+
+        Raises:
+            ValueError: If the selector is rejected.
+            TypeError: If the handler is not callable.
+            RuntimeError: If a chunk has been written already.
+        """
+        ...
+
+    def on_text(self, selector: str, handler: Callable[[str], object]) -> None:
+        """Call `handler` with the text inside matching elements, in pieces.
+
+        The handler must be synchronous, as for `on_element`.
+
+        Raises:
+            ValueError: If the selector is rejected.
+            TypeError: If the handler is not callable.
+            RuntimeError: If a chunk has been written already.
+        """
+        ...
+
+    def write(self, chunk: bytes) -> bytes:
+        """Process a chunk and return the rewritten output available so far.
+
+        Raises:
+            RuntimeError: If the memory limit is exceeded or the stream cannot be
+                used. An exception of a handler propagates unchanged.
+        """
+        ...
+
+    def end(self) -> bytes:
+        """Process the rest of the input, close the stream and return the rest.
+
+        Raises:
+            RuntimeError: As `write`.
+        """
         ...
 
 def parse_batch(

@@ -2,6 +2,8 @@
 
 use thiserror::Error;
 
+#[cfg(feature = "streaming")]
+use crate::streaming::StreamingFailure;
 use crate::{parser::ParseError, query::QueryError};
 
 /// Result type alias using [`enum@Error`].
@@ -19,20 +21,6 @@ pub enum Error {
     #[error("failed to query the document")]
     Query(#[from] QueryError),
 
-    /// Element not found.
-    #[error("element not found: {query}")]
-    NotFound {
-        /// The query that returned no results.
-        query: String,
-    },
-
-    /// Attribute not found on element.
-    #[error("attribute '{name}' not found on element")]
-    AttributeNotFound {
-        /// The attribute name that was not found.
-        name: String,
-    },
-
     /// I/O error when reading from file or network.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
@@ -45,7 +33,7 @@ pub enum Error {
         message: String,
     },
 
-    /// Handler callback failed during streaming.
+    /// An error that a streaming handler reports.
     #[cfg(feature = "streaming")]
     #[error("handler error: {message}")]
     HandlerError {
@@ -53,28 +41,22 @@ pub enum Error {
         message: String,
     },
 
-    /// Streaming selector compilation failed.
+    /// The streaming parser rejected a selector or an attribute name, or could not go on.
     #[cfg(feature = "streaming")]
-    #[error("streaming selector error: {message}")]
-    StreamingSelectorError {
-        /// Description of the selector error.
-        message: String,
+    #[error("streaming parser failed")]
+    Streaming(#[source] StreamingFailure),
+
+    /// The streaming parser needed more than
+    /// [`StreamingConfig::max_memory`](crate::StreamingConfig::max_memory) bytes.
+    #[cfg(feature = "streaming")]
+    #[error("streaming parser exceeded its memory limit of {max_memory} bytes")]
+    StreamingMemoryLimit {
+        /// The limit that was exceeded, in bytes.
+        max_memory: usize,
     },
 }
 
 impl Error {
-    /// Creates a new not found error.
-    #[must_use]
-    pub fn not_found(query: impl Into<String>) -> Self {
-        Self::NotFound { query: query.into() }
-    }
-
-    /// Creates a new attribute not found error.
-    #[must_use]
-    pub fn attribute_not_found(name: impl Into<String>) -> Self {
-        Self::AttributeNotFound { name: name.into() }
-    }
-
     /// Creates a new invalid streaming state error.
     #[cfg(feature = "streaming")]
     #[must_use]
@@ -87,13 +69,6 @@ impl Error {
     #[must_use]
     pub fn handler_error(message: impl Into<String>) -> Self {
         Self::HandlerError { message: message.into() }
-    }
-
-    /// Creates a new streaming selector error.
-    #[cfg(feature = "streaming")]
-    #[must_use]
-    pub fn streaming_selector_error(message: impl Into<String>) -> Self {
-        Self::StreamingSelectorError { message: message.into() }
     }
 }
 
@@ -210,12 +185,6 @@ mod tests {
 
         let err = Error::from(QueryError::invalid_selector("div["));
         assert_eq!(err.to_string(), "failed to query the document");
-
-        let err = Error::not_found("div.missing");
-        assert_eq!(err.to_string(), "element not found: div.missing");
-
-        let err = Error::attribute_not_found("href");
-        assert_eq!(err.to_string(), "attribute 'href' not found on element");
     }
 
     #[test]

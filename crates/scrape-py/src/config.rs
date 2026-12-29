@@ -37,12 +37,16 @@ impl PySoupConfig {
     ///     preserve_whitespace: Preserve whitespace-only text nodes.
     ///     include_comments: Include comment nodes in DOM.
     #[new]
-    #[pyo3(signature = (
-        max_depth = 512,
-        strict_mode = false,
-        preserve_whitespace = false,
-        include_comments = false
-    ))]
+    #[pyo3(
+        signature = (
+            max_depth = scrape_core::SoupConfig::default().max_depth,
+            strict_mode = scrape_core::SoupConfig::default().strict_mode,
+            preserve_whitespace = scrape_core::SoupConfig::default().preserve_whitespace,
+            include_comments = scrape_core::SoupConfig::default().include_comments
+        ),
+        text_signature = "(max_depth=512, strict_mode=False, preserve_whitespace=False, \
+                          include_comments=False)"
+    )]
     fn new(
         max_depth: usize,
         strict_mode: bool,
@@ -69,16 +73,5 @@ impl PySoupConfig {
             .preserve_whitespace(self.preserve_whitespace)
             .include_comments(self.include_comments)
             .build()
-    }
-}
-
-impl Default for PySoupConfig {
-    fn default() -> Self {
-        Self {
-            max_depth: 512,
-            strict_mode: false,
-            preserve_whitespace: false,
-            include_comments: false,
-        }
     }
 }

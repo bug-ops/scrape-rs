@@ -31,7 +31,18 @@ def test_stub_declares_every_export():
     assert sorted(set(scrape_rs.__all__) - stub_declarations().keys()) == []
 
 
-@pytest.mark.parametrize("name", ["CompiledSelector", "Soup", "SoupConfig", "Tag"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "CompiledSelector",
+        "EncodingReport",
+        "Soup",
+        "SoupConfig",
+        "StreamingElement",
+        "StreamingSoup",
+        "Tag",
+    ],
+)
 def test_stub_declares_every_public_member(name):
     runtime = {member for member in dir(getattr(scrape_rs, name)) if not member.startswith("_")}
 

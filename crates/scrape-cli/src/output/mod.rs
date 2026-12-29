@@ -81,13 +81,10 @@ mod fixtures {
     }
 
     pub fn texts(values: &[&str]) -> Vec<Extraction> {
-        values
-            .iter()
-            .map(|value| Extraction { attrs: None, html: None, text: Some((*value).into()) })
-            .collect()
+        values.iter().map(|value| Extraction::Value(Some((*value).into()))).collect()
     }
 
     pub fn missing() -> Extraction {
-        Extraction { attrs: None, html: None, text: None }
+        Extraction::Value(None)
     }
 }

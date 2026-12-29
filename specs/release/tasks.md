@@ -120,7 +120,7 @@ flowchart LR
 **Complexity**: S
 
 ### T-REL-012: Pre-release publishing semantics
-- [ ] Add `npm publish --tag next` for pre-release versions, anchor prerelease detection on the version not the ref
+- [x] Add `npm publish --tag next` for pre-release versions, anchor prerelease detection on the version not the ref
 - [ ] Test the bump and wheel naming with a `-rc.N` version
 **Spec reference**: [[spec#FR-REL-016]], [[spec#FR-REL-013]]
 **Dependencies**: T-REL-005, T-REL-008
@@ -151,7 +151,7 @@ flowchart LR
 **Complexity**: M
 
 ### T-REL-016: Correct CONTRIBUTING.md Releasing section
-- [ ] Remove token prerequisites, document OIDC/environments, fix dry-run and changelog instructions (delegate to tech-writer)
+- [x] Remove token prerequisites, document OIDC/environments, fix dry-run and changelog instructions (delegate to tech-writer)
 **Spec reference**: [[spec#FR-REL-024]]
 **Dependencies**: none
 **Files**: `CONTRIBUTING.md`

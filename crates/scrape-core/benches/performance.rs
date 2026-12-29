@@ -2,7 +2,7 @@
 //!
 //! Comprehensive benchmarks for measuring optimization improvements:
 //! - P0: Arena capacity hints, inline functions, text_into()
-//! - P1: SIMD class matching, tag name interning, ID/class indexes
+//! - P1: Class matching, tag name interning, ID/class indexes
 //! - P2: Rayon batch parsing, selector matching shortcuts
 
 #![expect(clippy::unwrap_used, reason = "a benchmark aborts on a broken fixture")]

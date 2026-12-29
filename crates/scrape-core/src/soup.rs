@@ -2,116 +2,18 @@
 //!
 //! The [`Soup`] struct is the primary entry point for parsing and querying HTML documents.
 
+#[cfg(feature = "encoding")]
+use crate::encoding::{self, DecodeOptions, EncodingReport};
 use crate::{
-    Result, Tag,
+    Result, SoupConfig, Tag, TextOptions,
     dom::{Document, Namespace, NodeKind},
-    parser::{Html5everParser, ParseConfig, ParseResult, is_html_whitespace},
+    parser::{Html5everParser, ParseResult, is_html_whitespace},
     query::{
         CompiledSelector, QueryResult, find, find_all, find_all_compiled, find_compiled,
         select_attr, select_text,
     },
     serialize::collect_text,
 };
-
-/// Configuration options for HTML parsing.
-///
-/// # Examples
-///
-/// ```rust
-/// use scrape_core::SoupConfig;
-///
-/// let config = SoupConfig::builder().max_depth(256).strict_mode(false).build();
-/// ```
-#[derive(Debug, Clone)]
-#[non_exhaustive]
-pub struct SoupConfig {
-    /// Maximum nesting depth for DOM tree.
-    pub max_depth: usize,
-    /// Enable strict parsing mode (fail on malformed HTML, including a missing doctype).
-    pub strict_mode: bool,
-    /// Whether to preserve whitespace-only text nodes.
-    pub preserve_whitespace: bool,
-    /// Whether to include comment nodes.
-    pub include_comments: bool,
-}
-
-impl Default for SoupConfig {
-    fn default() -> Self {
-        Self {
-            max_depth: 512,
-            strict_mode: false,
-            preserve_whitespace: false,
-            include_comments: false,
-        }
-    }
-}
-
-impl SoupConfig {
-    /// Creates a new configuration builder.
-    #[must_use]
-    pub fn builder() -> SoupConfigBuilder {
-        SoupConfigBuilder::default()
-    }
-
-    fn to_parse_config(&self) -> ParseConfig {
-        ParseConfig {
-            max_depth: self.max_depth,
-            preserve_whitespace: self.preserve_whitespace,
-            include_comments: self.include_comments,
-            strict_mode: self.strict_mode,
-        }
-    }
-}
-
-/// Builder for [`SoupConfig`].
-#[derive(Debug, Default)]
-pub struct SoupConfigBuilder {
-    max_depth: Option<usize>,
-    strict_mode: Option<bool>,
-    preserve_whitespace: Option<bool>,
-    include_comments: Option<bool>,
-}
-
-impl SoupConfigBuilder {
-    /// Sets the maximum nesting depth.
-    #[must_use]
-    pub fn max_depth(mut self, depth: usize) -> Self {
-        self.max_depth = Some(depth);
-        self
-    }
-
-    /// Enables or disables strict parsing mode.
-    #[must_use]
-    pub fn strict_mode(mut self, strict: bool) -> Self {
-        self.strict_mode = Some(strict);
-        self
-    }
-
-    /// Enables or disables whitespace preservation.
-    #[must_use]
-    pub fn preserve_whitespace(mut self, preserve: bool) -> Self {
-        self.preserve_whitespace = Some(preserve);
-        self
-    }
-
-    /// Enables or disables comment inclusion.
-    #[must_use]
-    pub fn include_comments(mut self, include: bool) -> Self {
-        self.include_comments = Some(include);
-        self
-    }
-
-    /// Builds the configuration.
-    #[must_use]
-    pub fn build(self) -> SoupConfig {
-        SoupConfig {
-            max_depth: self.max_depth.unwrap_or(512),
-            strict_mode: self.strict_mode.unwrap_or(false),
-            preserve_whitespace: self.preserve_whitespace.unwrap_or(false),
-            include_comments: self.include_comments.unwrap_or(false),
-        }
-    }
-}
 
 /// A parsed HTML document.
 ///
@@ -201,13 +103,43 @@ impl Soup {
         if is_html_whitespace(html) {
             return Ok(Self::empty());
         }
-        let estimated_nodes = estimate_node_count(html.len());
-        let document = Html5everParser.parse_with_config_and_capacity(
-            html,
-            &config.to_parse_config(),
-            estimated_nodes,
-        )?;
+        let estimated_nodes = estimate_node_count(html);
+        let document =
+            Html5everParser.parse_with_config_and_capacity(html, &config, estimated_nodes)?;
         Ok(Self { document })
+    }
+
+    /// Decodes `bytes` and parses the document.
+    ///
+    /// The encoding comes from a byte order mark, else from the label in `options`, else from a
+    /// `meta` element in the first 1024 bytes, else from the fallback; see [`DecodeOptions`].
+    /// Malformed input becomes U+FFFD. The document equals the one
+    /// [`parse_with_config`](Self::parse_with_config) builds from the decoded text.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Soup::parse_with_config`].
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use scrape_core::{DecodeOptions, Soup, SoupConfig};
+    ///
+    /// let bytes = b"<meta charset=windows-1251><h1>\xcf\xf0\xe8</h1>";
+    /// let (soup, report) = Soup::parse_bytes(bytes, &DecodeOptions::new(), SoupConfig::default())?;
+    ///
+    /// assert_eq!(report.name, "windows-1251");
+    /// assert_eq!(soup.text(), "\u{41f}\u{440}\u{438}");
+    /// # Ok::<(), scrape_core::Error>(())
+    /// ```
+    #[cfg(feature = "encoding")]
+    pub fn parse_bytes(
+        bytes: &[u8],
+        options: &DecodeOptions<'_>,
+        config: SoupConfig,
+    ) -> ParseResult<(Self, EncodingReport)> {
+        let (text, report) = encoding::decode(bytes, options);
+        Ok((Self::parse_with_config(&text, config)?, report))
     }
 
     fn empty() -> Self {
@@ -314,8 +246,7 @@ impl Soup {
         if is_html_whitespace(html) {
             return Ok(Self::empty());
         }
-        let document =
-            crate::parser::fragment::parse_fragment_impl(html, context, &config.to_parse_config())?;
+        let document = crate::parser::fragment::parse_fragment_impl(html, context, &config)?;
         Ok(Self { document })
     }
 
@@ -539,6 +470,25 @@ impl Soup {
         result
     }
 
+    /// Returns the text of the document, joined as `options` say.
+    ///
+    /// With default options the result equals [`text`](Self::text). See [`TextOptions`] for
+    /// what counts as one piece of text.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use scrape_core::{Soup, TextOptions};
+    ///
+    /// let soup = Soup::parse("<p>a</p><p>b</p>");
+    ///
+    /// assert_eq!(soup.text_with(&TextOptions::new().separator("\n")), "a\nb");
+    /// ```
+    #[must_use]
+    pub fn text_with(&self, options: &TextOptions<'_>) -> String {
+        self.root().map_or_default(|root| root.text_with(options))
+    }
+
     /// Returns the document as an HTML string.
     ///
     /// # Examples
@@ -557,17 +507,26 @@ impl Soup {
     }
 }
 
-/// Estimates the number of nodes in the document based on HTML size.
-///
-/// Uses heuristic: ~1 node per 50 bytes of HTML.
-/// Clamps to minimum of 256 nodes to avoid excessive allocations for small documents.
-#[inline]
-fn estimate_node_count(html_len: usize) -> usize {
-    (html_len / 50).max(256)
+/// Estimates the number of nodes from the number of `<`, so that the arena rarely grows while
+/// parsing: growing keeps the old and the new buffer alive at once. The bound of one node per
+/// 16 bytes keeps input made of `<` from reserving more than it could fill.
+fn estimate_node_count(html: &str) -> usize {
+    // A `u8` counter per chunk of at most 255 bytes cannot overflow and vectorizes far better
+    // than counting in `usize`, which shows on documents that are mostly text.
+    let tags: usize = html
+        .as_bytes()
+        .chunks(usize::from(u8::MAX))
+        .map(|chunk| {
+            usize::from(chunk.iter().fold(0_u8, |count, &byte| count + u8::from(byte == b'<')))
+        })
+        .sum();
+    tags.min(html.len() / 16).max(256)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write;
+
     use super::*;
 
     #[test]
@@ -773,35 +732,25 @@ mod tests {
     }
 
     #[test]
-    fn test_estimate_node_count_minimum() {
-        assert_eq!(estimate_node_count(0), 256);
-        assert_eq!(estimate_node_count(10), 256);
-        assert_eq!(estimate_node_count(100), 256);
-        assert_eq!(estimate_node_count(256 * 50 - 1), 256);
+    fn test_estimate_node_count_follows_the_tags() {
+        assert_eq!(estimate_node_count(""), 256);
+        assert_eq!(estimate_node_count(&"<p>a paragraph of text</p>".repeat(1000)), 1625);
+        assert_eq!(estimate_node_count(&"<p>a paragraph with more text</p>".repeat(1000)), 2000);
+        assert_eq!(estimate_node_count(&"<".repeat(1_000_000)), 62_500);
+        assert_eq!(estimate_node_count(&"x".repeat(1_000_000)), 256);
+        assert_eq!(estimate_node_count(&"<i>a paragraph of</i>".repeat(100_000)), 131_250);
     }
 
     #[test]
-    fn test_estimate_node_count_small() {
-        assert_eq!(estimate_node_count(1000), 256);
-        assert_eq!(estimate_node_count(5000), 256);
-    }
+    fn test_many_repeated_body_tags_merge_every_attribute() {
+        let mut html = String::new();
+        for i in 0..40_000 {
+            write!(html, "<body a{i}>").unwrap();
+        }
+        let soup = Soup::parse(&html);
+        let body = soup.find("body").unwrap().unwrap();
 
-    #[test]
-    fn test_estimate_node_count_medium() {
-        assert_eq!(estimate_node_count(15_000), 300);
-        assert_eq!(estimate_node_count(25_000), 500);
-        assert_eq!(estimate_node_count(50_000), 1000);
-    }
-
-    #[test]
-    fn test_estimate_node_count_large() {
-        assert_eq!(estimate_node_count(100_000), 2000);
-        assert_eq!(estimate_node_count(500_000), 10_000);
-        assert_eq!(estimate_node_count(1_000_000), 20_000);
-    }
-
-    #[test]
-    fn test_estimate_node_count_huge() {
-        assert_eq!(estimate_node_count(10_000_000), 200_000);
+        assert!(body.has_attr("a0") && body.has_attr("a39999"));
+        assert_eq!(body.outer_html().matches("=\"\"").count(), 40_000);
     }
 }

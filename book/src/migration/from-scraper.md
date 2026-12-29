@@ -119,7 +119,7 @@ assert_eq!(pieces.join(" "), "Widget $19.99");
 
 ## Selectors
 
-Both engines parse CSS with the Servo `selectors` crate, but scrape-rs enables a smaller set of extensions: it rejects `:has()`, `:is()`, `:where()`, and pseudo-elements. At the time of writing `scraper` accepts `:has()`; if you use it, rewrite the logic in code. Positional pseudo-classes such as `:nth-child(2)` work in both. [CSS Selector Support](../intermediate/selectors.md) has the details.
+Both engines parse CSS with the Servo `selectors` crate, and `:has()`, `:is()`, `:where()`, and positional pseudo-classes such as `:nth-child(2)` work in scrape-rs. Pseudo-elements are rejected. [CSS Selector Support](../intermediate/selectors.md) has the details.
 
 ## Behavior to re-check after the port
 

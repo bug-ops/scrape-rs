@@ -40,7 +40,7 @@ The DOM crate layer is a leaf: it depends on nothing else in `scrape-core`; the 
 | Arena of nodes in a `Vec` | `Arena<T>` wraps `Vec<T>`; ids are positions | cache locality, no per-node allocation, no `Rc/RefCell` | `dom/arena.rs` |
 | Intrusive linked tree | `first_child/last_child/prev/next/parent` in each `Node` | O(1) append, no per-node child `Vec` | `dom/node.rs` |
 | Typestate lifecycle | `DocumentImpl<S: DocumentState>` with `PhantomData<S>`; `build()`/`seal()` consume `self` | illegal operations do not compile | `dom/document.rs`, `dom/state.rs` |
-| Sealed traits | private `Sealed` supertrait on `DocumentState` and `NodeType` | extension without semver breaks | `dom/state.rs`, `dom/node_type.rs` |
+| Sealed traits | private `Sealed` supertrait on `DocumentState` | extension without semver breaks | `dom/state.rs` |
 | Index built at `build()` only | `build_index` walks root + descendants | index always consistent with final tree, excludes detached nodes | `dom/document.rs` |
 | Class tokenisation on ASCII whitespace | `split_ascii_whitespace` | matches HTML spec (#321) | `dom/index.rs` |
 | `TagId` as `repr(u8)` enum | big `match` in `from_name`/`as_str` | one-byte interning, no hashing | `dom/tag_id.rs` |
@@ -57,7 +57,6 @@ crates/scrape-core/src/dom/
   document.rs   DocumentImpl<S>, Document, mutators, navigation, 12 iterator types (1282 lines incl. tests)
   index.rs      DocumentIndex
   node.rs       NodeId, NodeKind, Node
-  node_type.rs  NodeType + Element/Text/CommentMarker
   state.rs      Building, Queryable, Sealed, DocumentState, MutableState, QueryableState
   tag_id.rs     TagId
 crates/scrape-core/src/lib.rs        root re-exports
@@ -65,7 +64,7 @@ crates/scrape-core/src/lib.rs        root re-exports
 
 ## 4. API Design
 
-Public (crate root): `Document`, `DocumentImpl<S>`, `Building`, `Queryable`, `Sealed`, `DocumentState`, `MutableState`, `QueryableState`, `DocumentIndex`, `Node`, `NodeId`, `NodeKind`, `NodeType`, `ElementMarker`, `TextMarker`, `CommentMarker`, `TagId`, and the iterators `ChildrenIter`, `AncestorsIter`, `DescendantsIter`, `NextSiblingsIter`, `PrevSiblingsIter`, `SiblingsIter` plus six `Element*Iter` adapters.
+Public (crate root): `Document`, `DocumentImpl<S>`, `Building`, `Queryable`, `Sealed`, `DocumentState`, `MutableState`, `QueryableState`, `DocumentIndex`, `Node`, `NodeId`, `NodeKind`, `TagId`, and the iterators `ChildrenIter`, `AncestorsIter`, `DescendantsIter`, `NextSiblingsIter`, `PrevSiblingsIter`, `SiblingsIter` plus six `Element*Iter` adapters.
 
 Crate-private: `Arena`, `Node` fields, `NodeId::new/index`, `DocumentImpl::get_mut`, `set_template_contents`, `template_contents`, `DocumentIndex::register_*`, `get_all_by_id`.
 
@@ -74,7 +73,7 @@ Crate-private: `Arena`, `Node` fields, `NodeId::new/index`, `DocumentImpl::get_m
 | Layer | Tests |
 |---|---|
 | Unit, arena | `dom/arena.rs` `mod tests` (8 tests) |
-| Unit, state/markers | `dom/state.rs` (5), `dom/node_type.rs` (3) |
+| Unit, state/markers | `dom/state.rs` |
 | Unit, nodes/tag | `dom/node.rs` (7), `dom/tag_id.rs` (8) |
 | Unit, index | `dom/index.rs` (9, including 10 000-entry scale and Unicode) |
 | Unit, document | `dom/document.rs` (about 28: navigation, iterators, element adapters) |
@@ -114,7 +113,7 @@ Gaps: direct tests for `insert_before`, `remove_from_parent`, `reparent_children
 |---|---|---|
 | Public Building mutators allow cycles / double attach | infinite loops in iterators | document precondition or make fallible; see [[tasks#T-DOM-021]] |
 | Hidden `template-contents` elements visible via `nodes()` | consumer confusion | filter or doc; see [[tasks#T-DOM-022]] |
-| `TagId` discriminant churn | binding/SIMD assumptions | treat as internal ordering |
+| `TagId` discriminant churn | binding assumptions | treat as internal ordering |
 | Duplicated untested link surgery | regressions in parser-driven restructuring | add direct unit tests (T-DOM-018..020) |
 
 ## 10. Contracts

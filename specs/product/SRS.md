@@ -41,14 +41,12 @@ graph TD
   CORE --> SEL[selectors / cssparser]
   CORE -. streaming .-> LOL[lol_html]
   CORE -. parallel .-> RAY[rayon]
-  CORE -. simd .-> MC[memchr]
 ```
 
 ### 2.2 Feature flags (scrape-core)
 
 | Feature | Effect |
 |---|---|
-| `simd` | memchr-backed class/whitespace/text helpers (see [[../simd/spec]]) |
 | `parallel` | rayon batch parsing |
 | `streaming` | lol_html streaming parser |
 | `full` | all of the above |
@@ -62,19 +60,18 @@ See [[BRD]] sections 7-8 and [[constitution]].
 
 | Capability | FR range | Count | Spec |
 |---|---|---|---|
-| dom | FR-DOM-001 .. FR-DOM-033 | 33 | [[../dom/spec]] |
+| dom | FR-DOM-001 .. FR-DOM-033 | 32 | [[../dom/spec]] |
 | parser | FR-PARSE-001 .. FR-PARSE-037 | 37 | [[../parser/spec]] |
-| query | FR-QRY-001 .. FR-QRY-038 | 38 | [[../query/spec]] |
-| soup-api | FR-SOUP-001 .. FR-SOUP-043 | 43 | [[../soup-api/spec]] |
-| streaming | FR-STRM-001 .. FR-STRM-026 | 26 | [[../streaming/spec]] |
-| simd | FR-SIMD-001 .. FR-SIMD-017 | 17 | [[../simd/spec]] |
+| query | FR-QRY-001 .. FR-QRY-044 | 44 | [[../query/spec]] |
+| soup-api | FR-SOUP-001 .. FR-SOUP-045 | 45 | [[../soup-api/spec]] |
+| streaming | FR-STRM-001 .. FR-STRM-028 | 28 | [[../streaming/spec]] |
 | parallel | FR-PAR-001 .. FR-PAR-012 | 10 | [[../parallel/spec]] |
-| cli | FR-CLI-001 .. FR-CLI-053 | 53 | [[../cli/spec]] |
-| bindings-python | FR-PY-001 .. FR-PY-030 | 30 | [[../bindings-python/spec]] |
-| bindings-node | FR-NODE-001 .. FR-NODE-024 | 24 | [[../bindings-node/spec]] |
-| bindings-wasm | FR-WASM-001 .. FR-WASM-023 | 23 | [[../bindings-wasm/spec]] |
-| build-ci | FR-CI-001 .. FR-CI-033 | 33 | [[../build-ci/spec]] |
-| release | FR-REL-001 .. FR-REL-025 | 25 | [[../release/spec]] |
+| cli | FR-CLI-001 .. FR-CLI-057 | 57 | [[../cli/spec]] |
+| bindings-python | FR-PY-001 .. FR-PY-033 | 33 | [[../bindings-python/spec]] |
+| bindings-node | FR-NODE-001 .. FR-NODE-028 | 28 | [[../bindings-node/spec]] |
+| bindings-wasm | FR-WASM-001 .. FR-WASM-026 | 26 | [[../bindings-wasm/spec]] |
+| build-ci | FR-CI-001 .. FR-CI-037 | 37 | [[../build-ci/spec]] |
+| release | FR-REL-001 .. FR-REL-027 | 27 | [[../release/spec]] |
 
 Total: 392 functional requirements.
 
@@ -134,7 +131,6 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../dom/spec#FR-DOM-029|FR-DOM-029]] Lazy structural iterators (must)
 - [[../dom/spec#FR-DOM-030|FR-DOM-030]] Element-only adapters (must)
 - [[../dom/spec#FR-DOM-031|FR-DOM-031]] Node enumeration (should)
-- [[../dom/spec#FR-DOM-032|FR-DOM-032]] Sealed node-type markers (could)
 - [[../dom/spec#FR-DOM-033|FR-DOM-033]] Public export surface (must)
 
 ### parser
@@ -217,6 +213,11 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../query/spec#FR-QRY-036|FR-QRY-036]] `QueryError` API (must)
 - [[../query/spec#FR-QRY-037|FR-QRY-037]] Result alias and "not found" distinction (must)
 - [[../query/spec#FR-QRY-038|FR-QRY-038]] Public surface of `query` (must)
+- [[../query/spec#FR-QRY-040|FR-QRY-040]] Relational and list pseudo-classes (must)
+- [[../query/spec#FR-QRY-041|FR-QRY-041]] Form-state pseudo-classes (must)
+- [[../query/spec#FR-QRY-042|FR-QRY-042]] Language pseudo-class (must)
+- [[../query/spec#FR-QRY-043|FR-QRY-043]] Text-containment pseudo-class (must)
+- [[../query/spec#FR-QRY-044|FR-QRY-044]] Tree dependence of a compiled selector (must)
 
 ### soup-api
 
@@ -263,6 +264,8 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../soup-api/spec#FR-SOUP-041|FR-SOUP-041]] Source positions (should)
 - [[../soup-api/spec#FR-SOUP-042|FR-SOUP-042]] Public export surface (must)
 - [[../soup-api/spec#FR-SOUP-043|FR-SOUP-043]] Shared cross-binding fixtures (must)
+- [[../soup-api/spec#FR-SOUP-044|FR-SOUP-044]] Text with options (must)
+- [[../soup-api/spec#FR-SOUP-045|FR-SOUP-045]] Byte input with encoding detection (must)
 
 ### streaming
 
@@ -292,26 +295,8 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../streaming/spec#FR-STRM-024|FR-STRM-024]] Thread transfer (should)
 - [[../streaming/spec#FR-STRM-025|FR-STRM-025]] Charset adjustment (could)
 - [[../streaming/spec#FR-STRM-026|FR-STRM-026]] Feature gating and error variants (must)
-
-### simd
-
-- [[../simd/spec#FR-SIMD-001|FR-SIMD-001]] Tag start scan (must)
-- [[../simd/spec#FR-SIMD-002|FR-SIMD-002]] Tag end scan (must)
-- [[../simd/spec#FR-SIMD-003|FR-SIMD-003]] Multi-needle scan (must)
-- [[../simd/spec#FR-SIMD-004|FR-SIMD-004]] Attribute delimiter scan (should)
-- [[../simd/spec#FR-SIMD-005|FR-SIMD-005]] Close-tag scan (must)
-- [[../simd/spec#FR-SIMD-006|FR-SIMD-006]] Self-close scan (should)
-- [[../simd/spec#FR-SIMD-007|FR-SIMD-007]] Substring search (must)
-- [[../simd/spec#FR-SIMD-008|FR-SIMD-008]] All matches (should)
-- [[../simd/spec#FR-SIMD-009|FR-SIMD-009]] Count and contains (should)
-- [[../simd/spec#FR-SIMD-010|FR-SIMD-010]] Reusable finder (should)
-- [[../simd/spec#FR-SIMD-011|FR-SIMD-011]] Class token match (must)
-- [[../simd/spec#FR-SIMD-012|FR-SIMD-012]] Class token iteration (must)
-- [[../simd/spec#FR-SIMD-013|FR-SIMD-013]] Linear-time class scanning (must)
-- [[../simd/spec#FR-SIMD-014|FR-SIMD-014]] Internal consumers (must)
-- [[../simd/spec#FR-SIMD-015|FR-SIMD-015]] CPU label (could)
-- [[../simd/spec#FR-SIMD-016|FR-SIMD-016]] Feature gating (must)
-- [[../simd/spec#FR-SIMD-017|FR-SIMD-017]] Parity with scalar reference (should)
+- [[../streaming/spec#FR-STRM-027|FR-STRM-027]] Memory limit (must)
+- [[../streaming/spec#FR-STRM-028|FR-STRM-028]] Detached element (must)
 
 ### parallel
 
@@ -381,6 +366,10 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../cli/spec#FR-CLI-051|FR-CLI-051]] `:help` and unknown commands (must)
 - [[../cli/spec#FR-CLI-052|FR-CLI-052]] Feature `url` (must)
 - [[../cli/spec#FR-CLI-053|FR-CLI-053]] Unusable proxies are refused (must)
+- [[../cli/spec#FR-CLI-054|FR-CLI-054]] Text separator and stripping (must)
+- [[../cli/spec#FR-CLI-055|FR-CLI-055]] Input encoding (must)
+- [[../cli/spec#FR-CLI-056|FR-CLI-056]] Streaming mode (must)
+- [[../cli/spec#FR-CLI-057|FR-CLI-057]] Streaming mode failures and closed output (must)
 
 ### bindings-python
 
@@ -414,6 +403,9 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../bindings-python/spec#FR-PY-028|FR-PY-028]] Shared cross-binding cases (should)
 - [[../bindings-python/spec#FR-PY-029|FR-PY-029]] Free-threaded module declaration (must)
 - [[../bindings-python/spec#FR-PY-030|FR-PY-030]] Packaging (must)
+- [[../bindings-python/spec#FR-PY-031|FR-PY-031]] Text options (must)
+- [[../bindings-python/spec#FR-PY-032|FR-PY-032]] Byte input (must)
+- [[../bindings-python/spec#FR-PY-033|FR-PY-033]] Streaming rewriter (must)
 
 ### bindings-node
 
@@ -441,6 +433,10 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../bindings-node/spec#FR-NODE-022|FR-NODE-022]] Generated declarations are committed and current (must)
 - [[../bindings-node/spec#FR-NODE-023|FR-NODE-023]] Shared cross-binding cases (should)
 - [[../bindings-node/spec#FR-NODE-024|FR-NODE-024]] Test runner guards against empty runs (should)
+- [[../bindings-node/spec#FR-NODE-025|FR-NODE-025]] Text options (must)
+- [[../bindings-node/spec#FR-NODE-026|FR-NODE-026]] Byte input (must)
+- [[../bindings-node/spec#FR-NODE-027|FR-NODE-027]] Streaming rewriter (must)
+- [[../bindings-node/spec#FR-NODE-028|FR-NODE-028]] Asynchronous parsing (must)
 
 ### bindings-wasm
 
@@ -467,6 +463,9 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../bindings-wasm/spec#FR-WASM-021|FR-WASM-021]] Shared cross-binding cases (should)
 - [[../bindings-wasm/spec#FR-WASM-022|FR-WASM-022]] Build profile (should)
 - [[../bindings-wasm/spec#FR-WASM-023|FR-WASM-023]] Package format (must)
+- [[../bindings-wasm/spec#FR-WASM-024|FR-WASM-024]] Text options (must)
+- [[../bindings-wasm/spec#FR-WASM-025|FR-WASM-025]] Byte input (must)
+- [[../bindings-wasm/spec#FR-WASM-026|FR-WASM-026]] Streaming rewriter (must)
 
 ### build-ci
 
@@ -503,6 +502,8 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../build-ci/spec#FR-CI-031|FR-CI-031]] Cross-binding shared test cases (should)
 - [[../build-ci/spec#FR-CI-032|FR-CI-032]] Line-ending normalization (could)
 - [[../build-ci/spec#FR-CI-033|FR-CI-033]] Contribution templates (could)
+- [[../build-ci/spec#FR-CI-036|FR-CI-036]] Node platform build job (must)
+- [[../build-ci/spec#FR-CI-037|FR-CI-037]] Shared input and output cases (must)
 
 ### release
 
@@ -531,3 +532,4 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../release/spec#FR-REL-023|FR-REL-023]] Security policy (should)
 - [[../release/spec#FR-REL-024|FR-REL-024]] Release documentation for maintainers (should)
 - [[../release/spec#FR-REL-025|FR-REL-025]] Package identities and platform coverage (must)
+- [[../release/spec#FR-REL-027|FR-REL-027]] Pre-release publishing (must)

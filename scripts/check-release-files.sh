@@ -39,6 +39,9 @@ linux-aarch64 *manylinux*_aarch64
 macos-x86_64 macosx_*_x86_64
 macos-aarch64 macosx_*_arm64
 windows-x86_64 win_amd64
+musllinux-x86_64 musllinux_1_2_x86_64
+musllinux-aarch64 musllinux_1_2_aarch64
+windows-aarch64 win_arm64
 EOF
     echo "wheels-sdist python fast_scrape-$py_version.tar.gz"
 }

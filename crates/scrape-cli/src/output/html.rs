@@ -16,12 +16,12 @@ impl Output for HtmlOutput {
         results: &[Extraction],
         context: &OutputContext<'_>,
     ) -> io::Result<()> {
-        for (result, text) in with_value(results) {
+        for fragment in results.iter().filter_map(Extraction::printed) {
             if let Some(name) = context.filename {
                 write_comment(writer, name)?;
                 writer.write_all(&[context.delimiter])?;
             }
-            write_fragment(writer, result, text, context.delimiter)?;
+            write_fragment(writer, fragment, context.delimiter)?;
         }
         Ok(())
     }
@@ -40,16 +40,12 @@ impl Output for HtmlOutput {
         for (name, extractions) in results {
             write_comment(writer, name)?;
             writer.write_all(&[context.delimiter])?;
-            for (extraction, text) in with_value(extractions) {
-                write_fragment(writer, extraction, text, context.delimiter)?;
+            for fragment in extractions.iter().filter_map(Extraction::printed) {
+                write_fragment(writer, fragment, context.delimiter)?;
             }
         }
         Ok(())
     }
-}
-
-fn with_value(results: &[Extraction]) -> impl Iterator<Item = (&Extraction, &str)> {
-    results.iter().filter_map(|e| Some((e, e.text.as_deref()?)))
 }
 
 /// Runs of hyphens are spaced out: without `--` a name cannot close the comment early.
@@ -64,13 +60,8 @@ fn write_comment(writer: &mut dyn Write, name: &str) -> io::Result<()> {
     write!(writer, "<!-- {safe} -->")
 }
 
-fn write_fragment(
-    writer: &mut dyn Write,
-    extraction: &Extraction,
-    text: &str,
-    delimiter: u8,
-) -> io::Result<()> {
-    writer.write_all(extraction.html.as_deref().unwrap_or(text).as_bytes())?;
+fn write_fragment(writer: &mut dyn Write, fragment: &str, delimiter: u8) -> io::Result<()> {
+    writer.write_all(fragment.as_bytes())?;
     writer.write_all(&[delimiter])
 }
 
@@ -94,11 +85,7 @@ mod tests {
 
     #[test]
     fn test_format_single_with_html() {
-        let results = [Extraction {
-            attrs: None,
-            html: Some("<span>Hello</span>".into()),
-            text: Some("Hello".into()),
-        }];
+        let results = [Extraction::Fragment(Some("<span>Hello</span>".into()))];
 
         assert_eq!(single(&results, None), "<span>Hello</span>\n");
     }
@@ -122,7 +109,7 @@ mod tests {
 
     #[test]
     fn test_elements_without_a_value_are_left_out() {
-        let results = [Extraction { html: Some("<a></a>".into()), ..missing() }];
+        let results = [Extraction::Fragment(None), missing()];
 
         assert_eq!(single(&results, Some("a.html")), "");
     }

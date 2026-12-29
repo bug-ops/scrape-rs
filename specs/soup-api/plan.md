@@ -12,7 +12,7 @@ related: ["[[spec]]", "[[tasks]]", "[[../product/SRS]]", "[[../query/plan]]"]
 ```mermaid
 graph TD
     Consumers["CLI / scrape-py / scrape-node / scrape-wasm"] --> Soup
-    Soup["soup.rs: Soup, SoupConfig, SoupConfigBuilder"] --> Parser["parser: Html5everParser, fragment, ParseConfig"]
+    Soup["soup.rs: Soup, SoupConfig, SoupConfigBuilder"] --> Parser["parser: Html5everParser, fragment"]
     Soup --> Doc["dom::Document (sealed arena + index)"]
     Soup --> Tag["tag.rs: Tag<'a>"]
     Tag --> Query["query: find*, select_*, closest, TextNodesIter"]
@@ -34,8 +34,8 @@ graph TD
 |----------|-------------------|----------|
 | Two-tier parse API | `Soup::parse*` swallow errors into an empty soup; `*_with_config` return `ParseResult` | `soup.rs`; changelog #321 |
 | Blank input is not an error at the `Soup` layer | `is_html_whitespace` -> `Ok(Soup::empty())` in both `parse_with_config` and `parse_fragment_with_config` | `soup.rs`; `acceptance_271` |
-| Config mapped to `ParseConfig` field by field | `SoupConfig::to_parse_config` | `soup.rs` |
-| Arena capacity heuristic | `max(len/50, 256)` | `soup.rs::estimate_node_count` |
+| `SoupConfig` is the parser configuration | passed through unchanged | `soup.rs` |
+| Arena capacity heuristic | `min(count of '<', len/16).max(256)` | `soup.rs::estimate_node_count` |
 | `Tag` is a borrowed `Copy` handle | `(&Document, NodeId)`; all reads through `Document::get` so out-of-range ids are harmless | `tag.rs`; `acceptance_275` |
 | Element-only navigation | iterators filter on `kind.is_element()` | `tag.rs` |
 | `closest` starts at the parent | iterates `doc.ancestors` | `tag.rs::test_closest_does_not_match_self` |
@@ -45,7 +45,7 @@ graph TD
 | Escaping lives in `utils` and returns `Cow` | shared by core and bindings | `utils.rs` |
 | `Error` aggregates domain errors | `#[from]` for `ParseError`, `QueryError`, `io::Error`; streaming variants feature-gated | `error.rs` |
 | `non_exhaustive` on config and error types | permits additive changes | changelog #321 |
-| SIMD in class checks | `#[cfg(feature = "simd")] simd::contains_class` else `split_ascii_whitespace` | `tag.rs` |
+| Class checks | `split_ascii_whitespace` | `tag.rs` |
 
 ## 3. Project Structure
 
@@ -101,8 +101,7 @@ impl<'a> Tag<'a> {
 
 ## 6. Performance
 
-- Arena pre-sizing from input length; `Tag` handles are `Copy` and allocation-free; `text_into` avoids allocation on reuse.
-- Class checks use SIMD when the feature is on.
+- Arena pre-sizing from the input; `Tag` handles are `Copy` and allocation-free; `text_into` avoids allocation on reuse.
 - `Soup::find*` benefit from the index fast path ([[../query/plan]]).
 - Benchmarks: `crates/scrape-core/benches/` (not re-read here).
 

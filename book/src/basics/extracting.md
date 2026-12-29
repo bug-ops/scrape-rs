@@ -35,6 +35,35 @@ console.log(new Soup('<p>Hello <b>big</b> world!</p>').find('p').text); // Hello
 
 Character references are decoded: `&amp;` becomes `&` and `&lt;` becomes `<`.
 
+### Separators and stripping
+
+When `text` glues the pieces together, ask for a separator, and optionally strip each piece. A *piece* is a run of adjacent text (comments do not split it). With `strip`, whitespace around each piece is removed and empty pieces are skipped. No separator is added at either end, and the defaults give the same result as `text`.
+
+**Rust** (`Tag::text_with` and `Soup::text_with`):
+
+```rust
+use scrape_core::{Soup, TextOptions};
+
+let soup = Soup::parse("<ul> <li> one <b>x</b></li> <li></li> </ul>");
+let options = TextOptions::new().separator("|").strip(true);
+
+assert_eq!(soup.text_with(&options), "one|x");
+```
+
+**Python** (`Tag.get_text` and `Soup.get_text`):
+
+```python
+soup = Soup("<ul> <li> one <b>x</b></li> <li></li> </ul>")
+print(soup.get_text("|", strip=True))  # one|x
+```
+
+**Node.js and WebAssembly** (`getText`):
+
+```javascript
+const soup = new Soup('<ul> <li> one <b>x</b></li> <li></li> </ul>');
+console.log(soup.getText({ separator: '|', strip: true })); // one|x
+```
+
 ### Whitespace
 
 The parser **drops text nodes that contain only whitespace**, and `text` never trims or collapses anything. That combination has a visible effect: the space between two sibling elements disappears.
@@ -49,11 +78,12 @@ assert_eq!(li.text(), "Widget$19.99"); // the lone space between </a> and <span>
 # Ok::<(), scrape_core::Error>(())
 ```
 
-Three ways to deal with it, from simplest to most precise:
+Ways to deal with it, from simplest to most precise:
 
 1. **Extract the pieces you need** instead of the parent: `li.find("a")` and `li.find(".price")`.
-2. **Join the pieces yourself.** Rust and Python expose `text_nodes` (method in Rust and Python, property `textNodes` in JavaScript), which returns each descendant text node separately.
-3. **Keep whitespace-only text** by setting `preserve_whitespace` in the [configuration](../intermediate/configuration.md), then normalize it.
+2. **Use a separator**, as above: `get_text(" ")`.
+3. **Join the pieces yourself.** Rust and Python expose `text_nodes` (method in Rust and Python, property `textNodes` in JavaScript), which returns each descendant text node separately.
+4. **Keep whitespace-only text** by setting `preserve_whitespace` in the [configuration](../intermediate/configuration.md), then normalize it.
 
 ```rust
 use scrape_core::Soup;

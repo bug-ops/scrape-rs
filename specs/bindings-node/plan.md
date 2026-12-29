@@ -28,7 +28,7 @@ flowchart LR
     Batch --> Par[scrape_core::parallel]
 ```
 
-Depends only on `scrape-core` (`parallel`, `simd`), `napi` (feature `napi9`), `napi-derive`, `napi-build`.
+Depends only on `scrape-core` (`parallel`, `streaming`, `encoding`), `napi` (feature `napi9`), `napi-derive`, `napi-build`.
 
 ## Key Design Decisions
 

@@ -15,17 +15,17 @@ You already scrape with BeautifulSoup, Cheerio, or `scraper`, and you wonder wha
 | Whitespace-only text | Dropped by default | `text` of `<a>x</a> <b>y</b>` is `xy`, not `x y` |
 | Text trimming | `text` never trims or collapses | Add `strip()` / `trim()` where you relied on it |
 | Class attribute | A single string via `get("class")`; split list via `classes` | BeautifulSoup returns a list from `["class"]` |
-| Selector extensions | `:has()`, `:is()`, `:where()`, `:contains()`, `:eq()` are rejected | Rewrite with code (see [selectors](../intermediate/selectors.md)) |
+| Selector extensions | `:contains()` and `:eq()` are rejected | Use `:-scrape-contains()`, or index the result list (see [selectors](../intermediate/selectors.md)) |
 | Mutation | None: the tree is read-only | Rewrite flows that call `append`, `decompose`, `.remove()` |
-| Input | UTF-8 text | Decode bytes first (no encoding sniffing) |
+| Input | Strings, or bytes through `from_bytes` / `fromBytes` / `parse_bytes` | Pass downloaded bytes to the [byte input](../basics/parsing.md#parse-bytes) |
 | XML | Not supported; HTML only | Use an XML parser for feeds |
 | Absent values | `None` / `null` / `undefined`, never an exception from `find` | Remove `try/except` around lookups |
 | Invalid selectors | An error, never a silent empty result | Fix the selector |
 
 ## What scrape-rs does not do
 
-- **Modify the document.** There is no `append`, `insert`, `replace_with`, `decompose`, or `.text(newText)`. In Rust, the [streaming parser](../advanced/streaming.md) rewrites HTML as it passes through.
-- **Detect encodings or parse XML.**
+- **Modify the document.** There is no `append`, `insert`, `replace_with`, `decompose`, or `.text(newText)`. The [streaming parser](../advanced/streaming.md) rewrites HTML as it passes through.
+- **Parse XML.**
 - **Follow jQuery-only selector extensions** such as `:contains()` or `:first`.
 - **Run JavaScript.** Like the others, it parses the HTML it is given. Pages rendered client-side need a browser to produce the final HTML first.
 

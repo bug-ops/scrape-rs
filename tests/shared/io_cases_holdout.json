@@ -1,0 +1,167 @@
+{
+ "text": [
+  {
+   "id": "piece_boundaries",
+   "html": "<div><p>a</p>b<!--c-->d</div>",
+   "selector": "div",
+   "separator": ",",
+   "strip": false,
+   "include_comments": true,
+   "expected": "a,bd"
+  },
+  {
+   "id": "multibyte_separator",
+   "html": "<p><b>a</b><i>b</i></p>",
+   "selector": "p",
+   "separator": " \u2014 ",
+   "strip": false,
+   "include_comments": false,
+   "expected": "a \u2014 b"
+  },
+  {
+   "id": "unicode_whitespace_strip",
+   "html": "<p><b>\u00a0a\u00a0</b><i>\u3000</i><u>b</u></p>",
+   "selector": "p",
+   "separator": "/",
+   "strip": true,
+   "include_comments": false,
+   "expected": "a/b"
+  }
+ ],
+ "bytes": [
+  {
+   "id": "unknown_label_ignored",
+   "hex": "3c6d65746120636861727365743d2277696e646f77732d31323531223e3c703ecff0e8e2e5f23c2f703e",
+   "label": "no-such-charset",
+   "fallback": null,
+   "expected": {
+    "text": "\u041f\u0440\u0438\u0432\u0435\u0442",
+    "encoding": "windows-1251",
+    "source": "meta",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "meta_in_comment",
+   "hex": "3c212d2d3c6d65746120636861727365743d2277696e646f77732d31323531223e2d2d3e3c703ec3a93c2f703e",
+   "label": null,
+   "fallback": null,
+   "expected": {
+    "text": "\u00e9",
+    "encoding": "UTF-8",
+    "source": "fallback",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "meta_after_1024_bytes",
+   "hex": "3c212d2d78787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878787878782d2d3e3c6d65746120636861727365743d2277696e646f77732d31323531223e3c703ec3a93c2f703e",
+   "label": null,
+   "fallback": null,
+   "expected": {
+    "text": "\u00e9",
+    "encoding": "UTF-8",
+    "source": "fallback",
+    "had_replacements": false
+   }
+  },
+  {
+   "id": "replacement_encoding",
+   "hex": "3c703e6162633c2f703e",
+   "label": "iso-2022-kr",
+   "fallback": null,
+   "expected": {
+    "text": "\ufffd",
+    "encoding": "replacement",
+    "source": "caller",
+    "had_replacements": true
+   }
+  },
+  {
+   "id": "caller_fallback",
+   "hex": "3c703ecff0e8e2e5f23c2f703e",
+   "label": null,
+   "fallback": "windows-1251",
+   "expected": {
+    "text": "\u041f\u0440\u0438\u0432\u0435\u0442",
+    "encoding": "windows-1251",
+    "source": "fallback",
+    "had_replacements": false
+   }
+  }
+ ],
+ "select": [
+  {
+   "id": "nth_last_child_of",
+   "html": "<ul><li id=a class=k></li><li id=b class=k></li><li id=c></li></ul>",
+   "selector": "li:nth-last-child(1 of .k)",
+   "expected": [
+    "b"
+   ]
+  },
+  {
+   "id": "has_template",
+   "html": "<div id=a><template><b></b></template></div>",
+   "selector": "div:has(b)",
+   "expected": []
+  },
+  {
+   "id": "indexed_path_in_list",
+   "html": "<i id=x></i><i id=y></i><i id=z></i>",
+   "selector": ":is(#x, #y)",
+   "expected": [
+    "x",
+    "y"
+   ]
+  },
+  {
+   "id": "indexed_path_in_has",
+   "html": "<div id=a><b id=x></b></div>",
+   "selector": "div:has(#x)",
+   "expected": [
+    "a"
+   ]
+  },
+  {
+   "id": "checked_html_only",
+   "html": "<svg><input id=x type=checkbox checked></input></svg><input id=y type=checkbox checked>",
+   "selector": ":checked",
+   "expected": [
+    "y"
+   ]
+  },
+  {
+   "id": "read_only",
+   "html": "<div id=w><input id=a><input id=b readonly><textarea id=c></textarea><textarea id=d disabled></textarea><p id=e>x</p><div id=f contenteditable><p id=g>y</p><p id=h contenteditable=false>z</p></div></div>",
+   "selector": "#w :read-only",
+   "expected": [
+    "b",
+    "d",
+    "e",
+    "h"
+   ]
+  },
+  {
+   "id": "lang_wildcard",
+   "html": "<div lang=en-US><p id=a>x</p><p id=b lang=de>y</p><p id=c lang=''>z</p></div><p id=d lang=EN>w</p>",
+   "selector": "p:lang(\"*-US\")",
+   "expected": [
+    "a"
+   ]
+  },
+  {
+   "id": "contains_next_cell",
+   "html": "<table><tr><td>Price</td><td id=v>5</td></tr></table>",
+   "selector": "td:-scrape-contains(\"Price\") + td",
+   "expected": [
+    "v"
+   ]
+  },
+  {
+   "id": "jquery_contains_rejected",
+   "html": "<p id=a>Price</p><p id=b>price</p><div id=c><span id=d>Pri</span>ce</div>",
+   "selector": "p:contains(\"Price\")",
+   "expected": null
+  }
+ ]
+}

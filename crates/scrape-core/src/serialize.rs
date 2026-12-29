@@ -108,7 +108,7 @@ fn children_holder(doc: &Document, id: NodeId) -> NodeId {
 /// together with the node that holds it.
 fn write_start(doc: &Document, id: NodeId, buf: &mut String) -> Option<(NodeId, NodeId)> {
     match &doc.get(id)?.kind {
-        NodeKind::Element { name, attributes, .. } => {
+        NodeKind::Element { name, namespace, attributes, .. } => {
             buf.push('<');
             buf.push_str(name);
 
@@ -122,7 +122,7 @@ fn write_start(doc: &Document, id: NodeId, buf: &mut String) -> Option<(NodeId, 
 
             buf.push('>');
 
-            if is_void_element(name) {
+            if is_void(*namespace, name) {
                 return None;
             }
             let holder = children_holder(doc, id);
@@ -147,13 +147,18 @@ fn write_start(doc: &Document, id: NodeId, buf: &mut String) -> Option<(NodeId, 
 
 /// Writes the end tag of `id`, if it is an element that has one.
 fn write_end(doc: &Document, id: NodeId, buf: &mut String) {
-    if let Some(NodeKind::Element { name, .. }) = doc.get(id).map(|node| &node.kind)
-        && !is_void_element(name)
+    if let Some(NodeKind::Element { name, namespace, .. }) = doc.get(id).map(|node| &node.kind)
+        && !is_void(*namespace, name)
     {
         buf.push_str("</");
         buf.push_str(name);
         buf.push('>');
     }
+}
+
+/// SVG and `MathML` elements that share a name with an HTML void element have content.
+fn is_void(namespace: Namespace, name: &str) -> bool {
+    namespace == Namespace::Html && is_void_element(name)
 }
 
 /// Whether the parser reads the content of `id` without decoding it. The same names inside SVG or
