@@ -7,12 +7,13 @@
 //! - [`find_within`] - Find first matching element within a subtree
 //! - [`find_all_within`] - Find all matching elements within a subtree
 
-use selectors::{context::SelectorCaches, parser::SelectorList};
+use selectors::parser::SelectorList;
 
 use super::{
     CompiledSelector,
     error::QueryResult,
-    selector::{ScrapeSelector, matches_selector_with_caches, parse_selector},
+    matcher::Matcher,
+    selector::{ScrapeSelector, parse_selector},
 };
 use crate::dom::{Document, NodeId};
 
@@ -145,8 +146,8 @@ fn matching<'a>(
     selectors: &'a SelectorList<ScrapeSelector>,
     scope: Option<NodeId>,
 ) -> impl Iterator<Item = NodeId> + 'a {
-    let mut caches = SelectorCaches::default();
-    elements.filter(move |&id| matches_selector_with_caches(doc, id, selectors, scope, &mut caches))
+    let mut matcher = Matcher::new(doc, selectors, scope);
+    elements.filter(move |&id| matcher.matches(id))
 }
 
 /// Finds the first element matching a compiled selector.

@@ -22,6 +22,21 @@ pub struct SoupConfig {
     /// Parsing returns [`ParseError::MaxDepthExceeded`](crate::ParseError::MaxDepthExceeded) if
     /// this limit is exceeded.
     pub max_depth: usize,
+    /// Maximum number of attributes on one tag of an HTML document or fragment, 1024 by default.
+    ///
+    /// Parsing returns [`ParseError::TooManyAttributes`](crate::ParseError::TooManyAttributes) for
+    /// a tag with more. In a tag longer than twice the limit in bytes, repeated names count too.
+    /// XML and the streaming parser have no such limit.
+    pub max_attributes: usize,
+    /// Number of nodes an HTML parse may create beyond what the input accounts for, 100000 by
+    /// default.
+    ///
+    /// Error recovery can make the HTML parser create more elements than the input holds. Each
+    /// element costs one unit, plus one per attribute and per 64 bytes of attribute data, and half
+    /// the input length is free, which covers the elements written in the source. Parsing returns
+    /// [`ParseError::TooManyNodes`](crate::ParseError::TooManyNodes) once this allowance on top of
+    /// it is spent. XML and the streaming parser have no such limit.
+    pub max_extra_nodes: usize,
     /// Whether to fail on the first html5ever parse error instead of recovering.
     ///
     /// A missing doctype counts as an error.
@@ -36,6 +51,8 @@ impl Default for SoupConfig {
     fn default() -> Self {
         Self {
             max_depth: 512,
+            max_attributes: 1024,
+            max_extra_nodes: 100_000,
             strict_mode: false,
             preserve_whitespace: false,
             include_comments: false,
@@ -71,6 +88,41 @@ impl SoupConfigBuilder {
     #[must_use]
     pub fn max_depth(mut self, depth: usize) -> Self {
         self.config.max_depth = depth;
+        self
+    }
+
+    /// Sets the maximum number of attributes on one tag.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use std::assert_matches;
+    ///
+    /// use scrape_core::{ParseError, Soup, SoupConfig};
+    ///
+    /// let config = SoupConfig::builder().max_attributes(2).build();
+    /// let result = Soup::parse_with_config("<a x y z></a>", config);
+    /// assert_matches!(result, Err(ParseError::TooManyAttributes { max_attributes: 2, .. }));
+    /// ```
+    #[must_use]
+    pub fn max_attributes(mut self, max: usize) -> Self {
+        self.config.max_attributes = max;
+        self
+    }
+
+    /// Sets the number of nodes a parse may create beyond what the input accounts for.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use scrape_core::SoupConfig;
+    ///
+    /// let config = SoupConfig::builder().max_extra_nodes(10_000).build();
+    /// assert_eq!(config.max_extra_nodes, 10_000);
+    /// ```
+    #[must_use]
+    pub fn max_extra_nodes(mut self, max: usize) -> Self {
+        self.config.max_extra_nodes = max;
         self
     }
 

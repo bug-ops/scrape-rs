@@ -38,6 +38,12 @@ extern "C" {
 
     #[wasm_bindgen(method, getter, structural, catch, js_name = "includeComments")]
     fn include_comments_value(this: &SoupConfigLike) -> Result<JsValue, JsValue>;
+
+    #[wasm_bindgen(method, getter, structural, catch, js_name = "maxAttributes")]
+    fn max_attributes_value(this: &SoupConfigLike) -> Result<JsValue, JsValue>;
+
+    #[wasm_bindgen(method, getter, structural, catch, js_name = "maxExtraNodes")]
+    fn max_extra_nodes_value(this: &SoupConfigLike) -> Result<JsValue, JsValue>;
 }
 
 /// Reads an integer option, because the generated glue would wrap a number out of range.
@@ -70,6 +76,8 @@ impl SoupConfig {
     /// - strictMode: false
     /// - preserveWhitespace: false
     /// - includeComments: false
+    /// - maxAttributes: 1024
+    /// - maxExtraNodes: 100000
     #[wasm_bindgen(constructor)]
     pub fn new() -> Self {
         Self::default()
@@ -155,6 +163,48 @@ impl SoupConfig {
         self.core.include_comments = flag_from_js(&value, "includeComments")?;
         Ok(())
     }
+
+    /// Maximum number of attributes on one tag of HTML input.
+    #[wasm_bindgen(getter, js_name = "maxAttributes")]
+    pub fn max_attributes(&self) -> u32 {
+        u32::try_from(self.core.max_attributes).unwrap_or(u32::MAX)
+    }
+
+    /// Sets the maximum number of attributes on one tag.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `TypeError` for a value that is not a number, and a `RangeError` for a number
+    /// that is not an integer in the `u32` range.
+    #[wasm_bindgen(setter, js_name = "maxAttributes")]
+    pub fn set_max_attributes(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "number")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        self.core.max_attributes = u32_from_js(&value, "maxAttributes")? as usize;
+        Ok(())
+    }
+
+    /// Number of nodes an HTML parse may create beyond what the input accounts for.
+    #[wasm_bindgen(getter, js_name = "maxExtraNodes")]
+    pub fn max_extra_nodes(&self) -> u32 {
+        u32::try_from(self.core.max_extra_nodes).unwrap_or(u32::MAX)
+    }
+
+    /// Sets the number of nodes a parse may create beyond what the input accounts for.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `TypeError` for a value that is not a number, and a `RangeError` for a number
+    /// that is not an integer in the `u32` range.
+    #[wasm_bindgen(setter, js_name = "maxExtraNodes")]
+    pub fn set_max_extra_nodes(
+        &mut self,
+        #[wasm_bindgen(unchecked_param_type = "number")] value: JsValue,
+    ) -> Result<(), JsValue> {
+        self.core.max_extra_nodes = u32_from_js(&value, "maxExtraNodes")? as usize;
+        Ok(())
+    }
 }
 
 /// Stores one config property through the checks of its setter.
@@ -177,11 +227,13 @@ impl SoupConfig {
             if !AsRef::<JsValue>::as_ref(&like).is_object() {
                 return Err(type_error("config: object expected"));
             }
-            let properties: [(JsValue, Setter); 4] = [
+            let properties: [(JsValue, Setter); 6] = [
                 (like.max_depth_value()?, Self::set_max_depth),
                 (like.strict_mode_value()?, Self::set_strict_mode),
                 (like.preserve_whitespace_value()?, Self::set_preserve_whitespace),
                 (like.include_comments_value()?, Self::set_include_comments),
+                (like.max_attributes_value()?, Self::set_max_attributes),
+                (like.max_extra_nodes_value()?, Self::set_max_extra_nodes),
             ];
             for (value, set) in properties {
                 if !value.is_undefined() {

@@ -150,4 +150,4 @@ scrape --explain 'div.content > p'
 
 ## What's Next
 
-Parsing itself can be tuned too. [Configuration](configuration.md) covers depth limits, strict mode, whitespace, and comments.
+Parsing itself can be tuned too. [Configuration](configuration.md) covers parse limits, strict mode, whitespace, and comments.

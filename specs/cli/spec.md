@@ -131,9 +131,9 @@ WHEN `--with-filename` is set THE SYSTEM SHALL show filenames; ELSE WHEN `--no-f
 **Verified by**: `args.rs` `test_show_filename_explicit`, `test_show_filename_auto`; `cli_test.rs` `test_no_filename_flag`, `test_with_filename_flag`
 
 ### FR-CLI-010: Clap-generated surface
-WHEN `--help` or `--version` is requested, or clap detects a usage error THE SYSTEM SHALL rely on clap output; usage errors exit with clap's code 2, help and version with 0. `--help` ends with an EXAMPLES block.
+WHEN `--help` or `--version` is requested THE SYSTEM SHALL rely on clap output and exit with 0. WHEN clap detects a usage error THE SYSTEM SHALL print its message to stderr without colour, control characters as FR-CLI-060 says, and exit with clap's code 2. `--help` ends with an EXAMPLES block.
 **Priority**: should
-**Source**: `args.rs` (`#[command(after_help = ...)]`), `Args::parse_and_validate` (`Self::parse()`)
+**Source**: `args.rs` (`#[command(after_help = ...)]`), `Args::parse_and_validate` (`Self::try_parse()`)
 **Verified by**: `cli_test.rs` `test_oversized_timeout_is_rejected` (usage error exit 2); help text none found
 
 ### Extraction
@@ -163,7 +163,7 @@ WHEN the output format is JSON or HTML THE SYSTEM SHALL capture attributes and o
 **Verified by**: `extract.rs` `test_extract_with_html`; `acceptance_272.rs` `test_markup_output_named_selectors_includes_outer_html`, `test_html_output_stdin_prints_outer_html`
 
 ### FR-CLI-015: Parser limits surface as run errors
-WHEN a document exceeds the parser's maximum nesting depth (512) THE SYSTEM SHALL report `maximum nesting depth of 512 exceeded` for that input and exit with code 2 (stdin), or name the file on stderr and continue with other files.
+WHEN a document exceeds a default parser limit (nesting depth 512, 1024 attributes on a tag, 100000 extra nodes) THE SYSTEM SHALL report that error, such as `maximum nesting depth of 512 exceeded`, for that input and exit with code 2 (stdin), or name the file on stderr and continue with other files.
 **Priority**: must
 **Source**: `extract.rs` `Extractor::extract` (`Soup::parse_with_config(.., SoupConfig::default())`); `main.rs` `run_single`, `run_files`
 **Verified by**: `extract.rs` `test_extract_reports_exceeded_depth`; `cli_test.rs` `test_exceeding_max_depth_is_reported_for_stdin`, `test_exceeding_max_depth_is_reported_per_file`
@@ -456,6 +456,18 @@ WHILE stdin and stdout are both terminals THE SYSTEM SHALL read interactive inpu
 **Priority**: should
 **Source**: `crates/scrape-cli/src/repl.rs`
 **Verified by**: manual PTY check
+
+### FR-CLI-060: Control characters on a terminal
+WHEN stdout is a terminal THE SYSTEM SHALL write every C0 control except tab and newline, DEL and U+0080-U+009F that comes from content, labels, file names or interactive output as text (`\x1b`; in JSON as `\u007f` or `\u009b`, which keeps the value). Its own colour codes and record delimiters are written as they are, and pipes and files get the bytes unchanged, also with `--color always`. Diagnostics follow the same rule, judged by stderr.
+**Priority**: must
+**Source**: `crates/scrape-cli/src/terminal.rs`
+**Verified by**: `terminal.rs` unit tests; `output/mod.rs` `test_no_format_passes_a_control_to_a_terminal`, `test_a_pipe_gets_the_bytes_unchanged`; `repl.rs` `test_a_terminal_session_shows_controls_as_text`; `tests/output_hardening.rs`; `args.rs` `test_a_usage_error_shows_the_control_characters_of_arguments`; manual PTY check
+
+### FR-CLI-061: Bounded output memory
+THE SYSTEM SHALL format one match at a time, so that memory does not grow with the total size of nested matches. WHEN files are given a worker holds at most 4 MiB of formatted output per file; larger output is formatted again while it is written.
+**Priority**: must
+**Source**: `crates/scrape-cli/src/extract.rs` `Results`, `main.rs` `query_file`, `output/bounded.rs`
+**Verified by**: `output/mod.rs` `test_later_matches_are_not_rendered_once_writing_fails`; `output/bounded.rs` unit tests; `tests/output_hardening.rs` `test_output_too_large_to_hold_keeps_order_header_and_bytes`
 
 ## 4 Non-Functional Requirements
 

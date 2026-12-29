@@ -144,8 +144,9 @@ handle end tags, the document and the switch to pass-through. See the [streaming
 <details>
 <summary><strong>Parse errors and strict mode</strong></summary>
 
-`Soup(...)` raises `ValueError` when the document nests deeper than `max_depth` (default 512). In strict
-mode it also raises on malformed HTML, which includes a document without `<!DOCTYPE html>`. Empty input gives
+`Soup(...)` raises `ValueError` when the document nests deeper than `max_depth` (default 512), has a tag
+with more than `max_attributes` attributes (1024) or needs more than `max_extra_nodes` extra nodes
+(100000). In strict mode it also raises on malformed HTML, which includes a document without `<!DOCTYPE html>`. Empty input gives
 an empty document.
 
 ```python

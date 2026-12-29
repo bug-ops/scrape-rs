@@ -74,8 +74,10 @@
 //! | :lang() | `p:lang(de, en)` | Language of the nearest `lang` or `xml:lang` |
 //! | :-scrape-contains() | `td:-scrape-contains("Price")` | Extension: case-sensitive substring of the text |
 //!
-//! An invalid argument makes the whole selector invalid, and `:has()` cannot be nested. The time
-//! `:has()` takes can grow faster than quadratically, see [`CompiledSelector`].
+//! An invalid argument makes the whole selector invalid, and `:has()` cannot be nested. A selector
+//! string with more than 256 combinators in total, nested lists included, is invalid too. The time
+//! `:has()` takes can grow faster than quadratically, and so can that of combinators inside
+//! `of S`, see [`CompiledSelector`].
 //!
 //! States come from the markup alone. Links match in any namespace, the form states and `:lang()`
 //! match HTML elements. `:lang()` compares by the extended
@@ -89,6 +91,7 @@ mod explain;
 mod extraction;
 mod filter;
 mod find;
+mod matcher;
 mod pseudo;
 mod selector;
 mod specificity;
@@ -106,6 +109,7 @@ pub use find::{
     find, find_all, find_all_compiled, find_all_within, find_all_within_compiled, find_compiled,
     find_within, find_within_compiled,
 };
-pub(crate) use selector::{matches_selector, matches_selector_with_caches, parse_selector};
+pub(crate) use matcher::Matcher;
+pub(crate) use selector::{matches_selector, parse_selector};
 pub use specificity::Specificity;
 pub use text::TextNodesIter;

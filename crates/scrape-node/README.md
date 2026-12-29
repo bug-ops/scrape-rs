@@ -140,8 +140,9 @@ Names keep their case and selectors match them ignoring ASCII case. A prefix is 
 <details>
 <summary><strong>Parse errors and strict mode</strong></summary>
 
-The constructor throws when the document nests deeper than `maxDepth` (default 512). In strict mode it
-also throws on malformed HTML, which includes a document without `<!DOCTYPE html>`. Empty input gives an
+The constructor throws when the document nests deeper than `maxDepth` (default 512), has a tag with more
+than `maxAttributes` attributes (1024) or needs more than `maxExtraNodes` extra nodes (100000). In strict
+mode it also throws on malformed HTML, which includes a document without `<!DOCTYPE html>`. Empty input gives an
 empty document.
 
 ```typescript

@@ -29,6 +29,26 @@ pub enum ParseError {
         line: usize,
     },
 
+    /// A tag has more attributes than
+    /// [`SoupConfig::max_attributes`](crate::SoupConfig::max_attributes).
+    #[error("more than {max_attributes} attributes on a tag at line {line}")]
+    TooManyAttributes {
+        /// Configured limit on attributes per tag.
+        max_attributes: usize,
+        /// Source line at which the limit was passed, counted from 1.
+        line: usize,
+    },
+
+    /// The HTML parser had to create more nodes than the input accounts for, beyond
+    /// [`SoupConfig::max_extra_nodes`](crate::SoupConfig::max_extra_nodes).
+    #[error("more than {max_extra_nodes} extra nodes created at line {line}")]
+    TooManyNodes {
+        /// Configured limit on extra nodes.
+        max_extra_nodes: usize,
+        /// Source line at which the limit was passed, counted from 1.
+        line: usize,
+    },
+
     /// Input is empty or contains only whitespace.
     #[error("empty or whitespace-only input")]
     EmptyInput,
@@ -64,6 +84,8 @@ impl ParseError {
     pub fn line(&self) -> Option<usize> {
         match self {
             Self::MaxDepthExceeded { line, .. }
+            | Self::TooManyAttributes { line, .. }
+            | Self::TooManyNodes { line, .. }
             | Self::MalformedHtml { line, .. }
             | Self::MalformedXml { line, .. } => Some(*line),
             Self::EmptyInput | Self::InternalError(_) => None,
@@ -83,6 +105,16 @@ mod tests {
         assert_eq!(depth.to_string(), "maximum nesting depth of 512 exceeded at line 10");
         assert_eq!(malformed.to_string(), "malformed HTML: unclosed tag at line 2");
         assert_eq!((depth.line(), malformed.line()), (Some(10), Some(2)));
+    }
+
+    #[test]
+    fn test_messages_of_parse_limits() {
+        let attributes = ParseError::TooManyAttributes { max_attributes: 4, line: 3 };
+        let nodes = ParseError::TooManyNodes { max_extra_nodes: 5, line: 6 };
+
+        assert_eq!(attributes.to_string(), "more than 4 attributes on a tag at line 3");
+        assert_eq!(nodes.to_string(), "more than 5 extra nodes created at line 6");
+        assert_eq!((attributes.line(), nodes.line()), (Some(3), Some(6)));
     }
 
     #[test]

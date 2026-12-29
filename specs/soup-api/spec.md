@@ -74,13 +74,13 @@ WHEN `Soup::parse_with_config(html, config)` is called, THE SYSTEM SHALL return 
 **Verified by**: `tests/acceptance_271.rs::test_parse_with_config_blank_input_is_an_empty_document`, `test_parse_with_config_depth_exceeded_is_an_error_in_both_modes`, `test_parse_with_config_strict_stray_end_tag_is_malformed`, `test_parse_with_config_strict_accepts_well_formed_document`; `soup.rs::test_soup_parse_with_config`
 
 ### FR-SOUP-003: `SoupConfig` defaults and shape
-WHEN `SoupConfig::default()` or `SoupConfig::builder().build()` is used, THE SYSTEM SHALL produce `max_depth = 512`, `strict_mode = false`, `preserve_whitespace = false`, `include_comments = false`; the struct SHALL be `#[non_exhaustive]` with public fields and `Debug + Clone`.
+WHEN `SoupConfig::default()` or `SoupConfig::builder().build()` is used, THE SYSTEM SHALL produce `max_depth = 512`, `max_attributes = 1024`, `max_extra_nodes = 100000`, `strict_mode = false`, `preserve_whitespace = false`, `include_comments = false`; the struct SHALL be `#[non_exhaustive]` with public fields and `Debug + Clone`.
 **Priority**: must
 **Source**: `soup.rs` (`SoupConfig`, `Default`)
 **Verified by**: `soup.rs::test_soup_config_default`
 
 ### FR-SOUP-004: Builder
-WHEN the builder setters `max_depth`, `strict_mode`, `preserve_whitespace`, `include_comments` are chained, THE SYSTEM SHALL record the value of each and `build()` SHALL fall back to the default for unset options.
+WHEN the builder setters `max_depth`, `max_attributes`, `max_extra_nodes`, `strict_mode`, `preserve_whitespace`, `include_comments` are chained, THE SYSTEM SHALL record the value of each and `build()` SHALL fall back to the default for unset options.
 **Priority**: must
 **Source**: `soup.rs` (`SoupConfigBuilder`)
 **Verified by**: `soup.rs::test_soup_config_builder`; used across `tests/*.rs`
@@ -377,7 +377,7 @@ Warning-free under workspace pedantic/nursery clippy; suppression only through `
 | Type | Definition | Notes |
 |------|-----------|-------|
 | `Soup { document: Document }` | owner of the sealed DOM | `Debug`; not `Clone` |
-| `SoupConfig { max_depth: usize, strict_mode: bool, preserve_whitespace: bool, include_comments: bool }` | `#[non_exhaustive]`, `Clone`, `Debug`, `Default` | passed to the parser as is |
+| `SoupConfig { max_depth: usize, max_attributes: usize, max_extra_nodes: usize, strict_mode: bool, preserve_whitespace: bool, include_comments: bool }` | `#[non_exhaustive]`, `Clone`, `Debug`, `Default` | passed to the parser as is |
 | `SoupConfigBuilder` | wraps a `SoupConfig` | `Debug + Default`; exported at the crate root |
 | `Tag<'a> { doc: &'a Document, id: NodeId }` | `Copy`, `Eq` | |
 | `Error` | see FR-SOUP-039 | |

@@ -83,9 +83,10 @@ try {
 |-----------|-------|
 | Invalid selector | code `InvalidArg` |
 | Too deeply nested, or malformed in strict mode | code `InvalidArg` |
+| HTML tag over `maxAttributes`, or more than `maxExtraNodes` extra nodes | code `InvalidArg` |
 | File cannot be read (`Soup.fromFile`) | code `GenericFailure`, message starts `I/O error:` |
 | `parseBatch` failure | code `InvalidArg`, message `document N: ...` |
-| Argument of the wrong type, or a `maxDepth` that is not an integer from 0 to 4294967295 | thrown before anything is parsed |
+| Argument of the wrong type, or a numeric option that is not an integer from 0 to 4294967295 | thrown before anything is parsed |
 
 ## Configuration
 
@@ -97,6 +98,8 @@ const soup = new Soup(html, {
   strictMode: false,
   preserveWhitespace: true,
   includeComments: false,
+  maxAttributes: 256,
+  maxExtraNodes: 10_000,
 });
 ```
 

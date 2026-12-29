@@ -113,8 +113,9 @@ Names keep their case and selectors match them ignoring ASCII case. A prefix is 
 <details>
 <summary><strong>Parse errors</strong></summary>
 
-The `Soup` constructor throws when the document nests deeper than 512 elements. Empty input gives an empty
-document.
+The `Soup` constructor throws when the document nests deeper than 512 elements, has a tag with more than 1024
+attributes (`maxAttributes`), or needs more than 100000 extra nodes (`maxExtraNodes`). Empty input gives an
+empty document.
 
 ```typescript
 import init, { Soup } from '@fast-scrape/wasm';

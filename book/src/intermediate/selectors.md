@@ -235,6 +235,7 @@ These are **not accepted**. Using one is an error (`InvalidSelector`), never a s
 | `:hover`, `:focus`, `:active`, `:visited` | They depend on a user |
 | `:contains(...)`, `:eq(...)`, other jQuery or Cheerio extensions | Not supported; use `:-scrape-contains()` for text |
 | Empty selector, unbalanced brackets, unknown syntax | Invalid CSS |
+| More than 256 combinators in total in one selector string, counted over the whole list and its nested lists | Matching recurses once per combinator |
 
 ```rust
 use scrape_core::{QueryError, Soup};

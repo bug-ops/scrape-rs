@@ -83,6 +83,7 @@ A `Tag` is always truthy, also without child elements. A `Soup` defines only `__
 |-----------|-----------|
 | Invalid selector | `ValueError("invalid selector at line 1, column 4: ...")` |
 | Document too deep, or malformed under `strict_mode`, also in `Soup.parse_xml` | `ValueError` |
+| HTML tag over `max_attributes`, or more than `max_extra_nodes` extra nodes | `ValueError` |
 | File missing or unreadable (`Soup.from_file`) | `ValueError("Failed to read file: ...")` (not `OSError`) |
 | `tag["name"]` with no such attribute | `KeyError` |
 | `parse_batch` with a failing document | `ValueError("document N: ...")` |
@@ -104,6 +105,8 @@ soup = Soup(html, config)
 
 config.max_depth = 128  # attributes are writable
 print(config)           # SoupConfig(max_depth=128, strict_mode=false, ...)
+
+limits = SoupConfig(max_attributes=256, max_extra_nodes=10_000)  # for untrusted input
 ```
 
 `Soup.from_file(path, config=None)` and `Soup.parse_fragment(html, context=None, config=None)` take the same object. `from_file` accepts a `str` or any `os.PathLike[str]`, such as a `pathlib.Path`.

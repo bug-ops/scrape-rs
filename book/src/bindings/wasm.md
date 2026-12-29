@@ -98,6 +98,8 @@ await init();
 const config = new SoupConfig();
 config.maxDepth = 64;
 config.preserveWhitespace = true;
+config.maxAttributes = 256; // limits for untrusted input
+config.maxExtraNodes = 10000;
 
 const soup = new Soup('<p>kept</p>', config);
 ```
@@ -109,7 +111,7 @@ const a = new Soup('<p>a</p>', config);
 const b = new Soup('<p>b</p>', config);
 ```
 
-The setters check their values: a `maxDepth` that is not an integer from 0 to 4294967295 throws a `RangeError`, and a value of another type throws a `TypeError`.
+The setters check their values: a `maxDepth`, `maxAttributes` or `maxExtraNodes` that is not an integer from 0 to 4294967295 throws a `RangeError`, and a value of another type throws a `TypeError`.
 
 ## Errors
 

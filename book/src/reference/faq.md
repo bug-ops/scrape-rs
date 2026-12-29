@@ -17,7 +17,7 @@ Check, in this order:
 
 ## `Soup::parse` returns an empty document
 
-Empty or whitespace-only input yields an empty document. So does Rust's infallible `Soup::parse` when the input nests deeper than 512 levels. Use `Soup::parse_with_config` to see the error. See [Parsing HTML](../basics/parsing.md#when-parsing-can-fail).
+Empty or whitespace-only input yields an empty document. So does Rust's infallible `Soup::parse` when the input passes a parse limit: nesting depth, attributes per tag or extra nodes. Use `Soup::parse_with_config` to see the error. See [Parsing HTML](../basics/parsing.md#when-parsing-can-fail).
 
 ## "invalid selector" for a selector that works in my browser
 

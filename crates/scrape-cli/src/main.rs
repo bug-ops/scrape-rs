@@ -11,6 +11,7 @@ mod input;
 mod output;
 mod repl;
 mod stream;
+mod terminal;
 
 #[cfg(feature = "url")]
 use std::time::Duration;
@@ -18,6 +19,7 @@ use std::{
     fs::{self, File},
     io::{self, BufWriter, IsTerminal, Read, Write},
     ops::ControlFlow,
+    path::Path,
     process::ExitCode,
 };
 
@@ -27,10 +29,14 @@ use args::{Args, ArgsError, ColorMode, OutputFormat};
 // unused.
 #[cfg(test)]
 use assert_cmd as _;
-use extract::{Capture, Extractor, Matches, Query, Source};
-use output::{CsvOutput, HtmlOutput, JsonOutput, Output, OutputContext, PipeWriter, TextOutput};
-use scrape_core::{Soup, query::explain};
+use extract::{Capture, Extractor, Matches, Query, Results, Source};
+use input::{Decoding, Extracted};
+use output::{
+    CsvOutput, HtmlOutput, JsonOutput, Output, OutputContext, PipeWriter, TextOutput, format_within,
+};
+use scrape_core::{EncodingReport, Soup, query::explain};
 use stream::{Stream, StreamError, Streamed};
+use terminal::{Controls, Notation, TerminalWriter, report};
 use tracing_subscriber::{EnvFilter, filter::LevelFilter};
 
 fn main() -> ExitCode {
@@ -39,7 +45,7 @@ fn main() -> ExitCode {
     let args = match Args::parse_and_validate() {
         Ok(args) => args,
         Err(e) => {
-            eprintln!("Error: {e}");
+            report(format_args!("Error: {e}"));
             return ExitCode::from(match e {
                 ArgsError::Conflict(_) => 2,
                 ArgsError::Invalid(_) => 4,
@@ -51,7 +57,7 @@ fn main() -> ExitCode {
         Ok(status) => status.into(),
         Err(e) => {
             if !args.quiet {
-                eprintln!("Error: {e:#}");
+                report(format_args!("Error: {e:#}"));
             }
             Status::Failed.into()
         }
@@ -96,7 +102,7 @@ fn init_tracing() {
         .finish();
     // Not `init()`: that also forwards `log` records, and those of ureq can carry the request URL.
     if let Err(e) = tracing::subscriber::set_global_default(subscriber) {
-        eprintln!("Warning: logging is disabled: {e}");
+        report(format_args!("Warning: logging is disabled: {e}"));
     }
 }
 
@@ -107,11 +113,13 @@ fn run(args: &Args) -> anyhow::Result<Status> {
 
     // Stdout alone is line buffered: one write call for every match.
     let mut writer = BufWriter::new(PipeWriter::new(io::stdout().lock()));
+    let controls = Controls::of(&io::stdout());
 
     let status = if args.explain {
-        run_explain(args.selector.as_deref(), &mut writer)?
+        let mut shown = TerminalWriter::new(&mut writer, controls, Notation::Text);
+        run_explain(args.selector.as_deref(), &mut shown)?
     } else if args.stream {
-        run_stream(args, &mut writer)?
+        run_stream(args, controls, &mut writer)?
     } else {
         let query = match args.selector {
             Some(ref selector) => Query::single(selector)?,
@@ -129,9 +137,9 @@ fn run(args: &Args) -> anyhow::Result<Status> {
         let output = make_output(args);
 
         if args.files.is_empty() {
-            run_single(args, &extractor, output.as_ref(), &mut writer)?
+            run_single(args, &extractor, output.as_ref(), controls, &mut writer)?
         } else {
-            run_files(args, &extractor, output.as_ref(), &mut writer)?
+            run_files(args, &extractor, output.as_ref(), controls, &mut writer)?
         }
     };
 
@@ -149,13 +157,14 @@ fn run_repl(args: &Args) -> anyhow::Result<Status> {
         repl.set_document(soup);
     }
 
+    let mut stdout = TerminalWriter::new(io::stdout(), Controls::of(&io::stdout()), Notation::Text);
     if io::stdin().is_terminal() && io::stdout().is_terminal() {
-        repl.run_terminal(&mut io::stdout())?;
+        repl.run_terminal(&mut stdout)?;
         return Ok(Status::Matched);
     }
 
     // The session ends with its reader, rather than going on to read commands nobody sees.
-    match repl.run(io::stdin().lock(), &mut io::stdout()) {
+    match repl.run(io::stdin().lock(), &mut stdout) {
         Err(e) if e.kind() != io::ErrorKind::BrokenPipe => Err(e.into()),
         _ => Ok(Status::Matched),
     }
@@ -219,7 +228,7 @@ fn fetch_document(args: &Args, url: &str) -> anyhow::Result<Soup> {
 fn extract_single(args: &Args, extractor: &Extractor<'_>) -> anyhow::Result<Matches> {
     #[cfg(feature = "url")]
     if let Some(ref url) = args.url {
-        return Ok(extractor.query_document(&fetch_document(args, url)?));
+        return Ok(extractor.query_document(fetch_document(args, url)?));
     }
 
     let extracted = args.decoding().extract_reader(extractor, io::stdin().lock())?;
@@ -231,18 +240,24 @@ fn run_single(
     args: &Args,
     extractor: &Extractor<'_>,
     output: &dyn Output,
+    controls: Controls,
     writer: &mut dyn Write,
 ) -> anyhow::Result<Status> {
     let matches = extract_single(args, extractor)?;
-    let context =
-        OutputContext { filename: None, delimiter: args.delimiter(), first_document: true };
-    output.format(writer, &matches, &context)?;
-    Ok(Status::of_matches(matches.has_value()))
+    let context = OutputContext {
+        filename: None,
+        delimiter: args.delimiter(),
+        first_document: true,
+        controls,
+    };
+    output.format(writer, extractor, &matches, &context)?;
+    Ok(Status::of_matches(extractor.has_value(&matches)))
 }
 
 /// Streams stdin, or the files one after another, until the reader of the output is gone.
 fn run_stream<W: Write>(
     args: &Args,
+    controls: Controls,
     writer: &mut BufWriter<PipeWriter<W>>,
 ) -> anyhow::Result<Status> {
     let selector = args.selector.as_deref().context("--stream requires a selector")?;
@@ -251,9 +266,10 @@ fn run_stream<W: Write>(
     let output = make_output(args);
 
     let mut print = |input: &mut dyn Read, filename: Option<&str>| {
-        let context = OutputContext { filename, delimiter: args.delimiter(), first_document: true };
+        let context =
+            OutputContext { filename, delimiter: args.delimiter(), first_document: true, controls };
         stream.run(input, &mut |values| {
-            output.format_single(writer, values, &context)?;
+            output.format_single(writer, Results::Ready(values), &context)?;
             writer.flush()?;
             // Endless input would otherwise be read forever.
             Ok(if writer.get_ref().is_closed() {
@@ -291,7 +307,7 @@ fn run_stream<W: Write>(
             Err(StreamError::Input(e)) => {
                 failed = true;
                 if !args.quiet {
-                    eprintln!("{filename}: {e:#}");
+                    report(format_args!("{filename}: {e:#}"));
                 }
             }
         }
@@ -300,10 +316,60 @@ fn run_stream<W: Write>(
     Ok(if failed { Status::Failed } else { Status::of_matches(found) })
 }
 
+/// Most output of one file that its worker holds ready. Larger output is formatted again while it
+/// is written, since nested matches can make it many times the size of the file.
+const HELD_OUTPUT: usize = 4 * 1024 * 1024;
+
+/// What a worker hands over for one file.
+struct Queried {
+    /// Whether the file yielded any value.
+    found: bool,
+    /// How the file was decoded, if its encoding was detected.
+    encoding: Option<EncodingReport>,
+    results: FileOutput,
+}
+
+/// The results of one file on their way to the output.
+enum FileOutput {
+    /// Formatted by the worker, without a header.
+    Formatted(Vec<u8>),
+    /// Too large to hold formatted.
+    Unformatted(Box<Matches>),
+}
+
+/// Queries one file and formats what was found, so that the workers share that work too.
+fn query_file(
+    args: &Args,
+    decoding: Decoding<'_>,
+    extractor: &Extractor<'_>,
+    output: &dyn Output,
+    controls: Controls,
+    path: &Path,
+) -> anyhow::Result<Queried> {
+    let Extracted { matches, encoding } = decoding.extract_file(extractor, path)?;
+    let filename = path.display().to_string();
+    let context = OutputContext {
+        filename: args.show_filename().then_some(filename.as_str()),
+        delimiter: args.delimiter(),
+        // Which file is the first to be written is not known here.
+        first_document: false,
+        controls,
+    };
+    let formatted =
+        format_within(HELD_OUTPUT, |writer| output.format(writer, extractor, &matches, &context))?;
+    Ok(Queried {
+        found: extractor.has_value(&matches),
+        encoding,
+        results: formatted
+            .map_or_else(|| FileOutput::Unformatted(Box::new(matches)), FileOutput::Formatted),
+    })
+}
+
 fn run_files(
     args: &Args,
     extractor: &Extractor<'_>,
     output: &dyn Output,
+    controls: Controls,
     writer: &mut dyn Write,
 ) -> anyhow::Result<Status> {
     let mut found = false;
@@ -314,21 +380,34 @@ fn run_files(
     batch::process_files(
         &args.files,
         args.parallel,
-        |path| decoding.extract_file(extractor, path),
+        |path| query_file(args, decoding, extractor, output, controls, path),
         |file| {
             match file.result {
-                Ok(extracted) => {
+                Ok(queried) => {
                     // Logged here so that the lines follow the order of the files.
-                    extracted.log_encoding(&file.filename);
-                    let matches = extracted.matches;
-                    found |= matches.has_value();
+                    if let Some(report) = queried.encoding {
+                        input::log_encoding(&file.filename, report);
+                    }
+                    found |= queried.found;
                     // Empty results are formatted too: they are a JSON document and a CSV header.
                     let context = OutputContext {
                         filename: args.show_filename().then_some(file.filename.as_str()),
                         delimiter: args.delimiter(),
                         first_document,
+                        controls,
                     };
-                    output.format(writer, &matches, &context)?;
+                    match queried.results {
+                        FileOutput::Formatted(bytes) => {
+                            if first_document {
+                                let columns = extractor.query.column_names();
+                                output.write_header(writer, &columns, &context)?;
+                            }
+                            writer.write_all(&bytes)?;
+                        }
+                        FileOutput::Unformatted(matches) => {
+                            output.format(writer, extractor, &matches, &context)?;
+                        }
+                    }
                     first_document = false;
                 }
                 Err(e) => {
@@ -336,7 +415,7 @@ fn run_files(
                     if !args.quiet {
                         // Keeps the diagnostic after the results that precede it.
                         writer.flush()?;
-                        eprintln!("{}: {e}", file.filename);
+                        report(format_args!("{}: {e}", file.filename));
                     }
                 }
             }

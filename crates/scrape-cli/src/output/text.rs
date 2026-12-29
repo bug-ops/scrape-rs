@@ -2,7 +2,7 @@
 
 use std::io::{self, Write};
 
-use super::{Extraction, Output, OutputContext};
+use super::{Output, OutputContext, Results};
 
 /// Plain text output formatter.
 ///
@@ -16,14 +16,15 @@ impl Output for TextOutput {
     fn format_single(
         &self,
         writer: &mut dyn Write,
-        results: &[Extraction],
+        results: Results<'_>,
         context: &OutputContext<'_>,
     ) -> io::Result<()> {
-        for text in results.iter().filter_map(Extraction::printed) {
+        for result in results.iter() {
+            let Some(text) = result.printed() else { continue };
             if let Some(filename) = context.filename {
-                self.write_label(writer, "35", filename)?;
+                self.write_label(writer, "35", &context.controls.apply(filename))?;
             }
-            writer.write_all(text.as_bytes())?;
+            writer.write_all(context.controls.apply(text).as_bytes())?;
             writer.write_all(&[context.delimiter])?;
         }
         Ok(())
@@ -32,16 +33,17 @@ impl Output for TextOutput {
     fn format_named(
         &self,
         writer: &mut dyn Write,
-        results: &[(String, Vec<Extraction>)],
+        results: &[(&str, Results<'_>)],
         context: &OutputContext<'_>,
     ) -> io::Result<()> {
-        for (name, extractions) in results {
-            for text in extractions.iter().filter_map(Extraction::printed) {
+        for &(name, results) in results {
+            for result in results.iter() {
+                let Some(text) = result.printed() else { continue };
                 if let Some(filename) = context.filename {
-                    self.write_label(writer, "35", filename)?;
+                    self.write_label(writer, "35", &context.controls.apply(filename))?;
                 }
-                self.write_label(writer, "36", name)?;
-                writer.write_all(text.as_bytes())?;
+                self.write_label(writer, "36", &context.controls.apply(name))?;
+                writer.write_all(context.controls.apply(text).as_bytes())?;
                 writer.write_all(&[context.delimiter])?;
             }
         }
@@ -63,22 +65,23 @@ impl TextOutput {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::fixtures::{context, missing, texts},
+        super::fixtures::{columns, context, missing, texts},
         *,
     };
+    use crate::extract::Extraction;
 
     const PLAIN: TextOutput = TextOutput { color: false };
 
     fn single(results: &[Extraction], context: &OutputContext<'_>) -> String {
         let mut buf = Vec::new();
-        PLAIN.format_single(&mut buf, results, context).unwrap();
+        PLAIN.format_single(&mut buf, Results::Ready(results), context).unwrap();
         String::from_utf8(buf).unwrap()
     }
 
     fn named(output: &TextOutput, context: &OutputContext<'_>) -> String {
         let results = [("title".into(), texts(&["Hello"])), ("link".into(), vec![missing()])];
         let mut buf = Vec::new();
-        output.format_named(&mut buf, &results, context).unwrap();
+        output.format_named(&mut buf, &columns(&results), context).unwrap();
         String::from_utf8(buf).unwrap()
     }
 

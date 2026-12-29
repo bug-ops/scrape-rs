@@ -53,7 +53,7 @@ WHEN `scrape_rs` is imported THE SYSTEM SHALL re-export `CompiledSelector`, `Sou
 **Verified by**: `crates/scrape-py/tests/test_stub_parity.py::test_stub_declares_every_export`
 
 ### FR-PY-002: SoupConfig construction and mutation
-WHEN `SoupConfig(max_depth=512, strict_mode=False, preserve_whitespace=False, include_comments=False)` is called THE SYSTEM SHALL create a mutable object whose four fields are readable and writable properties and whose `__repr__` is `SoupConfig(max_depth=.., strict_mode=.., preserve_whitespace=.., include_comments=..)`.
+WHEN `SoupConfig(max_depth=512, strict_mode=False, preserve_whitespace=False, include_comments=False, max_attributes=1024, max_extra_nodes=100000)` is called THE SYSTEM SHALL create a mutable object whose six fields are readable and writable properties and whose `__repr__` is `SoupConfig(max_depth=.., strict_mode=.., preserve_whitespace=.., include_comments=.., max_attributes=.., max_extra_nodes=..)`.
 **Priority**: must
 **Source**: `crates/scrape-py/src/config.rs` (`PySoupConfig`)
 **Verified by**: `test_soup.py::TestSoupParsing::test_config_all_fields`, `::test_config_repr`
@@ -83,7 +83,7 @@ WHEN `Soup.from_file(path, config=None)` is called with `str` or `os.PathLike[st
 **Verified by**: `test_soup.py::TestSoupFromFile` (`test_from_file`, `test_from_file_with_config`, `test_from_file_not_found_raises`), `crates/scrape-py/tests/test_accept_447.py`
 
 ### FR-PY-007: Fragment parsing
-WHEN `Soup.parse_fragment(html, context=None, config=None)` is called THE SYSTEM SHALL parse without html/body wrapping using `context` (default `"body"`) and raise `ValueError` on parse errors including `max_depth` overflow.
+WHEN `Soup.parse_fragment(html, context=None, config=None)` is called THE SYSTEM SHALL parse without html/body wrapping using `context` (default `"body"`) and raise `ValueError` on parse errors, including a passed limit (depth, attributes, nodes).
 **Priority**: must
 **Source**: `soup.rs` (`parse_fragment`)
 **Verified by**: `test_fragment_and_extraction.py::TestFragmentParsing` (10 tests), `test_acceptance_bindings.py::test_parse_fragment_max_depth_exceeded_raises_value_error`

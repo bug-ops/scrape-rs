@@ -23,8 +23,10 @@ use selectors::{
 };
 
 use super::{
+    compiled::nested_selectors,
     error::{QueryError, QueryResult},
     filter::lists_class,
+    matcher::{Matcher, has_combinator},
     pseudo::{NonTSPseudoClass, is_link},
 };
 use crate::{
@@ -240,25 +242,52 @@ impl Parser<'_> for SelectorParser<'_> {
     }
 }
 
+/// Matching recurses once per combinator, so their number bounds the stack it needs.
+pub(super) const MAX_COMBINATORS: usize = 256;
+
 /// Parses a CSS selector string into a compiled selector list.
 ///
 /// # Errors
 ///
-/// Returns [`QueryError::InvalidSelector`] if the selector syntax is invalid.
+/// Returns [`QueryError::InvalidSelector`] if the selector syntax is invalid, or if the string has
+/// more than 256 combinators in total, counted over all selectors of the list and those nested in
+/// them.
 pub fn parse_selector(selector: &str) -> QueryResult<SelectorList<ScrapeSelector>> {
     let ours = SelectorParser::new(selector);
     let mut input = cssparser::Parser::new(selector);
 
-    SelectorList::parse(&ours, &mut input, ParseRelative::No).map_err(|error| {
+    let list = SelectorList::parse(&ours, &mut input, ParseRelative::No).map_err(|error| {
         let range = ours.refused.take().unwrap_or_else(|| locate(&ours));
-        QueryError::InvalidSelector {
-            message: reason(&error.kind).to_string(),
-            span: Some(SourceSpan::new(
-                position(selector, range.start),
-                position(selector, range.end),
-            )),
-        }
-    })
+        invalid(selector, reason(&error.kind).to_string(), range)
+    })?;
+
+    if list.slice().iter().map(combinators).sum::<usize>() > MAX_COMBINATORS {
+        return Err(invalid(
+            selector,
+            format!("too many combinators, the limit is {MAX_COMBINATORS}"),
+            0..selector.len(),
+        ));
+    }
+    Ok(list)
+}
+
+/// The error for the bytes `range` of `selector`.
+fn invalid(selector: &str, message: String, range: Range<usize>) -> QueryError {
+    QueryError::InvalidSelector {
+        message,
+        span: Some(SourceSpan::new(position(selector, range.start), position(selector, range.end))),
+    }
+}
+
+/// The number of combinators in `selector`, those of nested lists and of `:has()` included.
+fn combinators(selector: &Selector<ScrapeSelector>) -> usize {
+    selector
+        .iter_raw_match_order()
+        .map(|component| {
+            usize::from(component.is_combinator())
+                + nested_selectors(component).map(combinators).sum::<usize>()
+        })
+        .sum()
 }
 
 /// Finds the token that makes the selector invalid, for the errors the parser did not refuse
@@ -389,8 +418,8 @@ fn reason(kind: &ParseErrorKind<SelectorError>) -> &'static str {
 
 #[cfg(test)]
 thread_local! {
-    /// Calls of `prev_sibling_element` on this thread: the work the nth-index cache bounds.
-    static PREV_SIBLING_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Steps to a sibling element on this thread: the work that counting positions costs.
+    pub(super) static SIBLING_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Adapter wrapping a DOM node for selector matching.
@@ -408,6 +437,16 @@ impl<'a> ElementWrapper<'a> {
     #[must_use]
     pub fn new(doc: &'a Document, id: NodeId) -> Self {
         Self { doc, id }
+    }
+
+    /// The node this wraps.
+    pub(super) const fn id(&self) -> NodeId {
+        self.id
+    }
+
+    /// The tag name as written in the document.
+    pub(super) fn tag_name(self) -> Option<&'a str> {
+        self.doc.get(self.id)?.kind.tag_name()
     }
 }
 
@@ -452,7 +491,7 @@ impl Element for ElementWrapper<'_> {
 
     fn prev_sibling_element(&self) -> Option<Self> {
         #[cfg(test)]
-        PREV_SIBLING_STEPS.set(PREV_SIBLING_STEPS.get() + 1);
+        SIBLING_STEPS.set(SIBLING_STEPS.get() + 1);
 
         let mut current = self.doc.prev_sibling(self.id);
         while let Some(sibling_id) = current {
@@ -467,6 +506,9 @@ impl Element for ElementWrapper<'_> {
     }
 
     fn next_sibling_element(&self) -> Option<Self> {
+        #[cfg(test)]
+        SIBLING_STEPS.set(SIBLING_STEPS.get() + 1);
+
         let mut current = self.doc.next_sibling(self.id);
         while let Some(sibling_id) = current {
             if let Some(node) = self.doc.get(sibling_id)
@@ -644,22 +686,26 @@ impl Element for ElementWrapper<'_> {
 
 /// Checks if an element on its own matches a selector list, with `:scope` bound to it.
 ///
-/// For many elements use [`matches_selector_with_caches`], which reuses the caches.
+/// For many elements use a [`Matcher`], which keeps what it has found out.
 #[must_use]
 pub fn matches_selector(
     doc: &Document,
     id: NodeId,
     selectors: &SelectorList<ScrapeSelector>,
 ) -> bool {
-    let mut caches = SelectorCaches::default();
-    matches_selector_with_caches(doc, id, selectors, Some(id), &mut caches)
+    // A matcher allocates, which a selector without combinators has no use for.
+    if selectors.slice().iter().any(has_combinator) {
+        Matcher::new(doc, selectors, Some(id)).matches(id)
+    } else {
+        matches_selector_with_caches(doc, id, selectors, Some(id), &mut SelectorCaches::default())
+    }
 }
 
-/// Checks if an element matches a selector list, reusing provided caches.
+/// Matches one element on its own: nothing that it finds out about combinators is kept for the
+/// next one.
 ///
 /// `scope` is the element `:scope` stands for; without one it stands for the root element.
-#[must_use]
-pub fn matches_selector_with_caches(
+pub(super) fn matches_selector_with_caches(
     doc: &Document,
     id: NodeId,
     selectors: &SelectorList<ScrapeSelector>,
@@ -695,18 +741,18 @@ mod tests {
         doc.nodes().find(|(_, n)| n.kind.tag_name() == Some(tag)).map(|(id, _)| id)
     }
 
-    /// #342, #467: the nth-index cache stays, so each element of a list asks for its previous
-    /// sibling once. Without the cache it walks all of them, about 500 steps per element here.
+    /// #342, #467: positions are counted once, so a list takes about one sibling step per
+    /// element. Counting each element's position on its own takes about 500 here.
     #[test]
     fn test_nth_child_takes_linear_sibling_steps() {
         const SIBLINGS: usize = 1_000;
         let doc = parse_doc(&format!("<ul>{}</ul>", "<li>x</li>".repeat(SIBLINGS)));
 
-        PREV_SIBLING_STEPS.set(0);
+        SIBLING_STEPS.set(0);
         let found = crate::query::find_all(&doc, "li:nth-child(odd)").unwrap();
 
         assert_eq!(found.len(), SIBLINGS / 2);
-        let steps = PREV_SIBLING_STEPS.get();
+        let steps = SIBLING_STEPS.get();
         // The lower bound shows that the counter is still wired to the matching.
         assert!((SIBLINGS..=2 * SIBLINGS).contains(&steps), "{steps}");
     }

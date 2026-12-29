@@ -321,10 +321,10 @@ Performance improvements:
 |------|---------|
 | 0 | Success, matches found |
 | 1 | No matches found, or no matched element has the `-a` attribute |
-| 2 | Runtime error: an invalid selector, one `--stream` does not support, an input that cannot be read, fetched or decoded, or a document nested deeper than 512 elements. Also conflicting options |
+| 2 | Runtime error: an invalid selector, one `--stream` does not support, an input that cannot be read, fetched or decoded, or a document over a parse limit: nested deeper than 512 elements, more than 1024 attributes on a tag, or more than 100000 extra nodes. Also conflicting options |
 | 4 | Argument validation error, such as a repeated `--select` name or a tree-dependent selector with `--stream` |
 
-With several files, one that cannot be read or exceeds the nesting limit makes the exit code 2, even if other files
+With several files, one that cannot be read or passes a parse limit makes the exit code 2, even if other files
 matched. The matches from those other files are still printed.
 
 A closed stdout, as in `scrape 'a' page.html | head`, is not an error: it does not change the exit code.

@@ -59,8 +59,9 @@ pub struct Soup {
 impl Soup {
     /// Parses an HTML string into a `Soup` document.
     ///
-    /// This uses the default configuration and never fails: input nested deeper than
-    /// [`SoupConfig::max_depth`] yields an empty document. Use
+    /// This uses the default configuration and never fails: input that passes a limit of it
+    /// ([`max_depth`](SoupConfig::max_depth), [`max_attributes`](SoupConfig::max_attributes) or
+    /// [`max_extra_nodes`](SoupConfig::max_extra_nodes)) yields an empty document. Use
     /// [`Soup::parse_with_config`] to observe that error.
     ///
     /// # Examples
@@ -82,7 +83,11 @@ impl Soup {
     /// # Errors
     ///
     /// Returns [`ParseError::MaxDepthExceeded`](crate::ParseError::MaxDepthExceeded) if nesting
-    /// exceeds `config.max_depth`, and
+    /// exceeds `config.max_depth`,
+    /// [`ParseError::TooManyAttributes`](crate::ParseError::TooManyAttributes) if a tag has more
+    /// than `config.max_attributes` attributes,
+    /// [`ParseError::TooManyNodes`](crate::ParseError::TooManyNodes) if the tree grows past what
+    /// the input accounts for by more than `config.max_extra_nodes`, and
     /// [`ParseError::MalformedHtml`](crate::ParseError::MalformedHtml) if `config.strict_mode`
     /// is set and the input is malformed.
     ///
@@ -225,8 +230,8 @@ impl Soup {
     /// # Errors
     ///
     /// Returns [`Error::Io`](crate::Error::Io) if the file cannot be read, and
-    /// [`Error::Parse`](crate::Error::Parse) if its content exceeds a parser limit, such as the
-    /// default maximum depth.
+    /// [`Error::Parse`](crate::Error::Parse) if its content passes a limit of the default
+    /// [`SoupConfig`]: nesting depth, attributes per tag or extra nodes.
     ///
     /// # Examples
     ///

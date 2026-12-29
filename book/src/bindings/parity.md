@@ -78,14 +78,14 @@ All four libraries wrap the same Rust core, so they find the same elements and r
 ## Behavior that is identical everywhere
 
 - Blank or whitespace-only input gives an empty document, even in strict mode.
-- Strict mode rejects a stray end tag and a missing doctype; `max_depth` overflow raises.
+- Strict mode rejects a stray end tag and a missing doctype; passing `max_depth`, `max_attributes` or `max_extra_nodes` raises.
 - `children_by_name` ignores ASCII case, and `text_nodes` returns the descendant text in document order.
 - Navigation properties return elements only; `prev_*` siblings and ancestors come nearest first; `closest` excludes the element itself.
 - Class matching is case-sensitive; attribute and tag names in selectors are not. `get` and `has_attr` ignore the case of a name on HTML elements only; on SVG and MathML elements, and in XML documents, they need the exact name.
 - Attributes keep their source order in `attrs` and in serialized HTML; of duplicate names the first one wins. JavaScript objects are the exception: in Node.js and WebAssembly, `attrs` lists integer-like names first (`1`, `2`, then the rest).
 - Text inside `<script>`, `<style>`, and the other raw text elements of HTML is serialized as written, without escaping.
 - An invalid selector gives the same error text, for example `invalid selector at line 1, column 4: unexpected end of input`.
-- Defaults: `max_depth` 512, everything else `false`.
+- Defaults: `max_depth` 512, `max_attributes` 1024, `max_extra_nodes` 100000, everything else `false`.
 
 The bindings run shared test fixtures against the same expected results as Rust, which is what keeps the core behaviors aligned.
 
@@ -99,7 +99,7 @@ The bindings run shared test fixtures against the same expected results as Rust,
 | JavaScript identity | `===` between two lookups of the same element is `false`; use `equals` |
 | Node.js `compileSelector` | No such function: use `CompiledSelector.compile` |
 | Threads | Python and Node.js parse batches in parallel; WebAssembly is sequential |
-| Rust `Soup::parse` | Never fails (deep nesting gives an empty document); other languages raise |
+| Rust `Soup::parse` | Never fails (input over a parse limit gives an empty document); other languages raise |
 
 ## Only in some languages
 

@@ -15,6 +15,10 @@ class SoupConfig:
     strict_mode: bool
     preserve_whitespace: bool
     include_comments: bool
+    max_attributes: int
+    """Maximum number of attributes on one tag of HTML input."""
+    max_extra_nodes: int
+    """Number of nodes an HTML parse may create beyond what the input accounts for."""
 
     def __init__(
         self,
@@ -22,6 +26,8 @@ class SoupConfig:
         strict_mode: bool = False,
         preserve_whitespace: bool = False,
         include_comments: bool = False,
+        max_attributes: int = 1024,
+        max_extra_nodes: int = 100000,
     ) -> None: ...
     def __repr__(self) -> str: ...
 
