@@ -96,7 +96,7 @@ flowchart LR
 **Spec reference**: [[spec#FR-CI-027]]
 - [x] rustdoc + doctests + mdBook, deploy on main only
 **Dependencies**: T-CI-006
-**Files**: `.github/workflows/docs.yml`, `docs/book.toml`
+**Files**: `.github/workflows/docs.yml`, `book/book.toml`
 **Complexity**: S
 
 ### T-CI-010: Coverage and semver signal
@@ -137,7 +137,7 @@ flowchart LR
 ### T-CI-015: Fuzz targets exist
 **Spec reference**: [[spec#FR-CI-029]]
 - [x] `parse_fuzzer`, `selector_fuzzer` source present
-- [ ] Wired into CI (see T-CI-019)
+- [x] Wired into CI (`ci.yml` job `fuzz`, see T-CI-019)
 **Dependencies**: none
 **Files**: `fuzz/**`
 **Complexity**: S
@@ -166,9 +166,9 @@ flowchart LR
 **Spec reference**: [[spec#9. Open Questions]]
 - [x] Decide Node minimum (raise `engines` to 22 or add a Node 20 CI leg)
 - [ ] Remove or source performance claims
-- [ ] Update `CLAUDE.md` Python range and `mmap`
+- [x] Update `CLAUDE.md` Python range and `mmap`
 **Dependencies**: none
-**Files**: `docs/src/**`, `crates/scrape-node/package.json`, `CLAUDE.md`
+**Files**: `README.md`, `crates/*/README.md`, `crates/scrape-node/package.json`, `CLAUDE.md`
 **Complexity**: M
 
 ### T-CI-019: Run fuzz targets in CI or on a schedule
@@ -203,14 +203,14 @@ flowchart LR
 **Complexity**: S
 
 ### T-CI-023: Verify `ring` absence
-- [ ] Run `cargo tree -i ring --workspace --all-features --target all` and record result; explain `rustls-webpki` lock edge
+- [x] Run `cargo tree -i ring --workspace --all-features --target all` and record result; explain `rustls-webpki` lock edge (empty; see [[spec#9. Open Questions]])
 **Spec reference**: [[spec#NFR-SEC-CI-004]]
 **Dependencies**: none
 **Files**: `Cargo.lock`, `deny.toml`
 **Complexity**: S
 
 ### T-CI-024: Docs workflow tuning
-- [ ] Path-filter the docs job; separate concurrency groups for PR vs deploy; use `rust-cache` like ci.yml
+- [ ] Path-filter the docs job; use `rust-cache` like ci.yml (separate concurrency groups for PR and deploy are done, #343)
 **Spec reference**: [[spec#FR-CI-027]]
 **Dependencies**: T-CI-009
 **Files**: `.github/workflows/docs.yml`

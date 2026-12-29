@@ -148,7 +148,7 @@ flowchart TD
 ### T-NODE-013 (gap): Fix README `SoupOptions`
 **Context**: README imports a non-existent `SoupOptions` type (owner: tech-writer).
 **Acceptance criteria**:
-- [ ] README uses `SoupConfig`
+- [x] README uses `SoupConfig`
 **Dependencies**: none
 **Files**: `crates/scrape-node/README.md`
 **Complexity**: low
@@ -189,3 +189,11 @@ flowchart TD
 - [x] Both handlers work and their objects fail after the handler returns
 - [x] Declarations carry the pass-through limits
 **Files**: `crates/scrape-node/src/`, `index.d.ts`, `index.js`
+
+## Change resource-bounds (2026-12-29)
+
+### T-NODE-019: Parse limit options (#474)
+**Spec reference**: [[spec#FR-NODE-003]], [[spec#FR-NODE-004]]
+**Acceptance criteria**:
+- [x] `maxAttributes` and `maxExtraNodes` are range checked and applied, also in batches (`parse_limits.test.js`)
+**Files**: `src/config.rs`, `index.d.ts`

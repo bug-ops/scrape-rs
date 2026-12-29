@@ -146,16 +146,16 @@ flowchart TD
 
 ### T-WASM-013 (gap): Verify browser support and size claims
 **Acceptance criteria**:
-- [ ] one correct support table (README, `docs/src/getting-started/installation.md`) consistent with bulk-memory and nontrapping-float-to-int
+- [ ] one correct support table (README, `book/src/getting-started/installation.md`) consistent with bulk-memory and nontrapping-float-to-int
 - [ ] one size figure produced by a tracked check; fix import path in installation doc (owner: tech-writer)
 **Dependencies**: T-WASM-001
-**Files**: `crates/scrape-wasm/README.md`, `docs/src/getting-started/installation.md`
+**Files**: `crates/scrape-wasm/README.md`, `book/src/getting-started/installation.md`
 **Complexity**: low
 
 ### T-WASM-014 (gap): Assert `attrs` contents and error handling
 **Acceptance criteria**:
 - [x] test that `attrs` object holds every attribute
-- [ ] `Reflect::set` failure handled instead of ignored
+- [x] `Reflect::set` failure handled instead of ignored (the `attrs` getter now uses `Object::from_entries` and returns its error)
 **Dependencies**: T-WASM-006
 **Files**: `crates/scrape-wasm/src/tag.rs`, `tests/web.rs`
 **Complexity**: low
@@ -197,3 +197,11 @@ flowchart TD
 - [x] Both handlers work and their objects fail after the handler returns
 - [x] Declarations carry the pass-through limits
 **Files**: `crates/scrape-wasm/src/`, `js/index.d.ts`
+
+## Change resource-bounds (2026-12-29)
+
+### T-WASM-020: Parse limit options (#474)
+**Spec reference**: [[spec#FR-WASM-002]], [[spec#FR-WASM-003]]
+**Acceptance criteria**:
+- [x] `maxAttributes` and `maxExtraNodes` have checked accessors and are applied (`parse_limits.test.mjs`)
+**Files**: `src/config.rs`, `js/index.d.ts`

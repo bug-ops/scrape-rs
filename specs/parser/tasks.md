@@ -294,7 +294,7 @@ flowchart LR
 **Complexity**: low
 
 ### T-PARSE-028: GAP fragment context coverage and capacity API
-**Context**: `tbody`/`table`/`tr`/`select` contexts documented in `docs/src/user-guide/parsing.md` assert only that a root exists; `parse_with_config_and_capacity` has no direct test.
+**Context**: `tbody`/`table`/`tr`/`select` contexts documented for fragments assert only that a root exists; `parse_with_config_and_capacity` has no direct test.
 **Spec reference**: [[spec#FR-PARSE-004]], [[spec#FR-PARSE-027]]
 **Acceptance criteria**:
 - [ ] tests that `tr` is found for `tbody`, `td` for `tr`, `option` for `select`
@@ -302,3 +302,20 @@ flowchart LR
 **Dependencies**: T-PARSE-014
 **Files**: `crates/scrape-core/src/parser/fragment.rs`, `crates/scrape-core/src/parser/tests.rs`
 **Complexity**: low
+
+## Change resource-bounds (2026-12-29)
+
+### T-PARSE-029: Attribute and node limits with early stop (#474)
+**Spec reference**: [[spec#FR-PARSE-041]], [[spec#FR-PARSE-042]], [[spec#FR-PARSE-043]]
+**Acceptance criteria**:
+- [x] `max_attributes` and `max_extra_nodes` reject with `TooManyAttributes` and `TooManyNodes`
+- [x] Parsing stops at the first passed limit, which wins over strict errors
+- [x] Piecewise parsing builds the same document as whole-input parsing (`limit_tests.rs`)
+**Files**: `parser/{feed,sink,error,limit_tests}.rs`, `config.rs`
+
+### T-PARSE-030: Parse time independent of distinct tag names; keep inner U+FEFF (#474)
+**Spec reference**: [[spec#FR-PARSE-044]], [[spec#FR-PARSE-045]]
+**Acceptance criteria**:
+- [x] Names of closed elements are released
+- [x] Only a leading U+FEFF is dropped
+**Files**: `parser/{feed,sink}.rs`

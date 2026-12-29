@@ -42,7 +42,7 @@ flowchart TD
 |----------|--------------------|-----|-------|
 | Tag-driven release | Trigger `v*.*.*`, tag version equals `Cargo.toml` | One source of truth (workspace version) | `release.yml` `validate` |
 | OIDC everywhere | `id-token: write`; crates-io-auth-action, PyPI trusted publisher, npm `--provenance` | No stored secrets | `release.yml` |
-| Idempotent publishing | `skip-existing`, `ignore-unpublished-changes`, `publish_once` via `npm view` | Re-run after partial failure | `release.yml`, CHANGELOG #336 |
+| Idempotent publishing | `skip-existing`, `ignore-unpublished-changes`, `scripts/npm-publish-once.sh` via `npm view` | Re-run after partial failure | `release.yml`, CHANGELOG #336 |
 | Platform npm packages | Main package plus `optionalDependencies` pinned to the same version; main published last | Install never sees a main package without binaries | `release.yml`, `crates/scrape-node/package.json` |
 | Verify what is published | `verify-package.sh` produces tarballs that are then published | Test the artifact, not the source tree | `crates/scrape-node/scripts/verify-package.sh` |
 | Two stable-ABI wheels | `cp311-abi3` and `cp315-abi3.abi3t` per platform, count asserted | Python 3.11+ and free-threaded 3.15t without a wheel per minor | `release.yml`, CHANGELOG #321/#333 |
@@ -117,7 +117,7 @@ OIDC trusted publishing for crates.io, PyPI (environment `pypi`) and npm (enviro
 | `validate` | Tag `vX.Y.Z`; `Cargo.toml` has `version = ` at line start | `outputs.version = X.Y.Z` or job fails | Tags not starting with `v`; first `version =` not workspace version |
 | `bump-version.sh` | Run from any cwd in repo; `Cargo.toml` readable; `jq` for optionalDeps | Listed manifests at new version; loader literal replaced or exit 1 | Dirty tree, partial failure mid-way (no rollback) |
 | `validate_semver` | String | Accepts `N.N.N[-pre][+build]` | Leading `v`, 4-part versions (rejected) |
-| `publish_once` | npm authenticated by OIDC; `VERSION` set | Package present at `VERSION` or exit non-zero | Registry eventual consistency after publish |
+| `scripts/npm-publish-once.sh` | npm authenticated by OIDC; `VERSION` set | Package present at `VERSION` or exit non-zero | Registry eventual consistency after publish |
 | `verify-package.sh` | `.node` binary for platform present | Tarballs verified and left in `tarball-dir` | Platforms other than the one passed |
 | `publish-npm` assertions | Main and platform manifests in sync | All six platform names/versions equal tag version | Added platform missing from `optionalDependencies` |
 | Wheel assertion | maturin output in `dist/` | Exactly one abi3 and one abi3t wheel | Additional wheel types |

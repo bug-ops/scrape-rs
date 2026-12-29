@@ -156,3 +156,11 @@ graph LR
 ### T-SOUP-036: Export `SoupConfigBuilder`
 - [x] Re-export `SoupConfigBuilder` from the crate root (or return an opaque type) so `SoupConfig::builder()` is nameable
 **Dependencies**: T-SOUP-012. **Files**: `lib.rs`. **Complexity**: low
+
+## Change resource-bounds (2026-12-29)
+
+### T-SOUP-037: Expose the parse limits on `SoupConfig` (#474)
+**Spec reference**: [[spec#FR-SOUP-003]], [[spec#FR-SOUP-004]]
+**Acceptance criteria**:
+- [x] Fields, defaults and builder setters for `max_attributes` and `max_extra_nodes`
+**Files**: `config.rs`, `soup.rs`

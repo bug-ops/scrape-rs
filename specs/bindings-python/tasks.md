@@ -216,9 +216,9 @@ flowchart TD
 ### T-PY-020 (gap): Fix misnamed test and doc claims
 **Acceptance criteria**:
 - [ ] rename `test_children_by_name_case_sensitive`
-- [ ] docs no longer claim "Identical API" or "Stable" without qualification (owner: tech-writer)
+- [x] docs no longer claim "Identical API" or "Stable" without qualification (#343)
 **Dependencies**: none
-**Files**: `crates/scrape-py/tests/test_fragment_and_extraction.py`, `docs/src/README.md`
+**Files**: `crates/scrape-py/tests/test_fragment_and_extraction.py`, `book/src/README.md`
 **Complexity**: low
 
 ## Change url-encoding-streaming-handlers (2026-12-29)
@@ -229,3 +229,11 @@ flowchart TD
 - [x] Both handlers work and their objects fail after the handler returns
 - [x] Declarations carry the pass-through limits
 **Files**: `crates/scrape-py/src/`, `python/scrape_rs/`
+
+## Change resource-bounds (2026-12-29)
+
+### T-PY-022: Parse limit options (#474)
+**Spec reference**: [[spec#FR-PY-002]], [[spec#FR-PY-007]]
+**Acceptance criteria**:
+- [x] `SoupConfig` has six fields; passed limits raise `ValueError` (`test_parse_limits.py`)
+**Files**: `src/config.rs`, `python/scrape_rs/__init__.pyi`

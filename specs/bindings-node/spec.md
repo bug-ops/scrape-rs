@@ -300,7 +300,7 @@ npm publish SHALL use `--provenance`; the release job verifies the tarballs befo
 > `selectAttr` is typed `Array<string | undefined | null>` while runtime yields `null`; `Tag.attrs` is typed `Record<string,string>`.
 
 > [!question] Documentation claims
-> `docs/src/README.md` says "Identical API for Rust, Python, Node.js, and WASM"; the bindings differ (see [[../bindings-python/parity-matrix]]). Platform README claims "Uses all CPU cores via native threads" for `parseBatch`, which holds only via the global rayon pool (no thread-count control, unlike Python `n_threads`).
+> Platform README claims "Uses all CPU cores via native threads" for `parseBatch`, which holds only via the global rayon pool (no thread-count control, unlike Python `n_threads`).
 
 > [!question] `index.js` generated size and WASI branches
 > `index.js` is 849 lines of generated loader including WASI and `linux-arm64-musl` style branches for targets not in `napi.targets`; packages for those targets are not published (CHANGELOG #321).

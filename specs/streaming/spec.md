@@ -142,7 +142,7 @@ WHEN a handler returns `Err(e)`, THE SYSTEM SHALL return that same `Error` from 
 ### FR-STRM-013: Failed stream is poisoned
 WHEN `write` or `end` fails, THE SYSTEM SHALL drop the `lol_html` rewriter (it panics if reused after a fatal error) and every subsequent `write`/`end` SHALL return `Error::InvalidStreamingState`.
 **Priority**: must
-**Source**: `streaming/parser.rs` (`RewriterSlot::take`)
+**Source**: `streaming/parser.rs` (`stage.take()` in `write` and `end`)
 **Verified by**: `tests/acceptance_270.rs::test_write_handler_error_is_returned_unchanged_and_poisons_the_stream`
 
 ### FR-STRM-014: End transition
@@ -283,10 +283,16 @@ WHEN an end-tag handler runs THE SYSTEM SHALL pass it a `StreamingEndTag` whose 
 **Source**: `crates/scrape-core/src/streaming/element.rs`
 **Verified by**: `crates/scrape-core/tests/accept_458_streaming.rs`
 
+### FR-STRM-037: Elements without an end tag
+THE SYSTEM SHALL NOT infer optional end tags: a non-void element written without its own stays open until the end tag of an enclosing element or the end of input, and `set_inner_content`, `replace` and `remove` drop the following siblings too. Nothing reports this. At the end of input `append` and `after` content is lost; at an enclosing end tag `append` content is written before that tag and `after` content behind it, `replace`, `remove` and `remove_and_keep_content` delete that tag, and one end tag makes these changes for one element only (the outermost one it closes that was edited with one of those five). `before`, `prepend` and void elements are not affected. The documentation of the core and binding element types and the book SHALL state this.
+**Priority**: must
+**Source**: `crates/scrape-core/src/streaming/element.rs` (type documentation); behaviour of `lol_html`
+**Verified by**: `crates/scrape-core/tests/streaming.rs` `test_streaming_edits_of_elements_without_an_end_tag`
+
 ## 4. Non-Functional Requirements
 
 ### NFR-PERF-STRM-001: Memory is bounded by nesting depth and unterminated tokens, not constant
-Memory SHALL grow with the number of unclosed elements and with the length of an unterminated token (tag/comment split across chunks, buffered whole). Neither is limited. (`streaming/mod.rs` module docs; `docs/src/user-guide/parsing.md:114-125`.) Verification: no test; `benches/streaming_memory.rs` measures throughput, not memory.
+Memory SHALL grow with the number of unclosed elements and with the length of an unterminated token (tag/comment split across chunks, buffered whole). Neither is limited. (`streaming/mod.rs` module docs; `book/src/basics/parsing.md:114-125`.) Verification: no test; `benches/streaming_memory.rs` measures throughput, not memory.
 
 ### NFR-PERF-STRM-002: Throughput benchmarks
 `benches/streaming.rs` (init, registration, transitions, writes, memory overhead of the typestate) and `benches/streaming_memory.rs` (streaming vs single-shot parse at multiple sizes, chunked, text extraction) SHALL exist; both are no-ops (`dummy_bench`) when the feature is off.
@@ -376,4 +382,4 @@ Streaming is available from Rust, the Python, Node.js and WASM bindings, and the
 
 ## 10. See Also
 
-[[plan]] · [[tasks]] · [[../query/spec]] · [[../parallel/spec]] · `docs/src/user-guide/parsing.md` · `tests/streaming.rs` · `tests/acceptance_270.rs`
+[[plan]] · [[tasks]] · [[../query/spec]] · [[../parallel/spec]] · `book/src/advanced/streaming.md` · `tests/streaming.rs` · `tests/acceptance_270.rs`

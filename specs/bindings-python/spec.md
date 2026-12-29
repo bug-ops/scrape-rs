@@ -338,7 +338,7 @@ Python sources SHALL pass `ruff` (rules E, W, F, I, B, C4, UP, ARG, SIM; line le
 > `test_fragment_and_extraction.py::test_children_by_name_case_sensitive` asserts case-insensitive matching (2 matches for `SPAN`/`span`) and its comment says "HTML normalizes to lowercase"; it does not test the ASCII-case-insensitive lookup of the argument (only `test_acceptance_bindings.py` does).
 
 > [!question] Documentation mismatches
-> `docs/src/README.md` calls Python "Stable" and claims an "Identical API" across platforms, while `pyproject.toml` classifier is `Development Status :: 3 - Alpha`, the version is 0.3.0, and the API differs (see [[parity-matrix#8 Gaps summary]]). README performance numbers are not reproducible from the repo tests.
+> README performance numbers are not reproducible from the repo tests. (The "Identical API" and "Stable" claims were removed by #343; see [[parity-matrix#8 Gaps summary]] for the API differences.)
 
 > [!question] Attribute order
 > `Tag.attrs` order follows a `HashMap`; documentation implies a dict (insertion-ordered) but source order is lost.
@@ -348,4 +348,4 @@ Python sources SHALL pass `ruff` (rules E, W, F, I, B, C4, UP, ARG, SIM; line le
 - [[plan]], [[tasks]], [[parity-matrix]]
 - [[../bindings-node/spec]], [[../bindings-wasm/spec]]
 - [[../query/spec]], [[../parser/spec]], [[../dom/spec]], [[../parallel/spec]]
-- `crates/scrape-py/README.md`, `docs/src/getting-started/quick-start.md`
+- `crates/scrape-py/README.md`, `book/src/getting-started/quick-start.md`

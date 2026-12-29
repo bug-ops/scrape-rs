@@ -12,7 +12,7 @@ Structured after ISO/IEC/IEEE 29148:2018. Requirement statements live in the per
 ## 1. Introduction
 
 ### 1.1 Purpose
-Define the externally observable behaviour of scrape-rs 0.3.0 as implemented.
+Define the externally observable behaviour of scrape-rs 0.4.0 as implemented.
 
 ### 1.2 Scope
 An HTML5 parsing and CSS-selector querying core (Rust), a CLI, and Python, Node.js and WebAssembly bindings. See [[BRD]].
@@ -61,19 +61,19 @@ See [[BRD]] sections 7-8 and [[constitution]].
 | Capability | FR range | Count | Spec |
 |---|---|---|---|
 | dom | FR-DOM-001 .. FR-DOM-033 | 32 | [[../dom/spec]] |
-| parser | FR-PARSE-001 .. FR-PARSE-037 | 37 | [[../parser/spec]] |
-| query | FR-QRY-001 .. FR-QRY-044 | 44 | [[../query/spec]] |
-| soup-api | FR-SOUP-001 .. FR-SOUP-045 | 45 | [[../soup-api/spec]] |
-| streaming | FR-STRM-001 .. FR-STRM-036 | 36 | [[../streaming/spec]] |
-| parallel | FR-PAR-001 .. FR-PAR-012 | 10 | [[../parallel/spec]] |
-| cli | FR-CLI-001 .. FR-CLI-057 | 57 | [[../cli/spec]] |
-| bindings-python | FR-PY-001 .. FR-PY-033 | 33 | [[../bindings-python/spec]] |
-| bindings-node | FR-NODE-001 .. FR-NODE-028 | 28 | [[../bindings-node/spec]] |
-| bindings-wasm | FR-WASM-001 .. FR-WASM-026 | 26 | [[../bindings-wasm/spec]] |
-| build-ci | FR-CI-001 .. FR-CI-037 | 37 | [[../build-ci/spec]] |
+| parser | FR-PARSE-001 .. FR-PARSE-045 | 45 | [[../parser/spec]] |
+| query | FR-QRY-001 .. FR-QRY-047 | 47 | [[../query/spec]] |
+| soup-api | FR-SOUP-001 .. FR-SOUP-046 | 46 | [[../soup-api/spec]] |
+| streaming | FR-STRM-001 .. FR-STRM-037 | 37 | [[../streaming/spec]] |
+| parallel | FR-PAR-001 .. FR-PAR-013 | 11 | [[../parallel/spec]] |
+| cli | FR-CLI-001 .. FR-CLI-061 | 61 | [[../cli/spec]] |
+| bindings-python | FR-PY-001 .. FR-PY-035 | 35 | [[../bindings-python/spec]] |
+| bindings-node | FR-NODE-001 .. FR-NODE-030 | 30 | [[../bindings-node/spec]] |
+| bindings-wasm | FR-WASM-001 .. FR-WASM-027 | 27 | [[../bindings-wasm/spec]] |
+| build-ci | FR-CI-001 .. FR-CI-038 | 38 | [[../build-ci/spec]] |
 | release | FR-REL-001 .. FR-REL-027 | 27 | [[../release/spec]] |
 
-Total: 400 functional requirements.
+Total: 436 functional requirements.
 
 ### 3.2 External interfaces
 
@@ -112,7 +112,7 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../dom/spec#FR-DOM-010|FR-DOM-010]] Tag id is one byte (should)
 - [[../dom/spec#FR-DOM-011|FR-DOM-011]] Sealed lifecycle states (must)
 - [[../dom/spec#FR-DOM-012|FR-DOM-012]] One-way state transitions (must)
-- [[../dom/spec#FR-DOM-013|FR-DOM-013]] Mutators only while building (must)
+- [[../dom/spec#FR-DOM-013|FR-DOM-013]] Mutators only while building, and only in the crate (must)
 - [[../dom/spec#FR-DOM-014|FR-DOM-014]] Public `Document` alias and default (must)
 - [[../dom/spec#FR-DOM-015|FR-DOM-015]] Construction capacity (should)
 - [[../dom/spec#FR-DOM-016|FR-DOM-016]] Append child with O(1) link update (must)
@@ -172,6 +172,14 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../parser/spec#FR-PARSE-035|FR-PARSE-035]] MathML integration points (should)
 - [[../parser/spec#FR-PARSE-036|FR-PARSE-036]] Linear-time text accumulation (should)
 - [[../parser/spec#FR-PARSE-037|FR-PARSE-037]] UTF-8 input only (should)
+- [[../parser/spec#FR-PARSE-038|FR-PARSE-038]] XML parsing (must)
+- [[../parser/spec#FR-PARSE-039|FR-PARSE-039]] XML recovery and strict mode (must)
+- [[../parser/spec#FR-PARSE-040|FR-PARSE-040]] selectedcontent (must)
+- [[../parser/spec#FR-PARSE-041|FR-PARSE-041]] Attributes per tag (must)
+- [[../parser/spec#FR-PARSE-042|FR-PARSE-042]] Node budget (must)
+- [[../parser/spec#FR-PARSE-043|FR-PARSE-043]] Stop at a passed limit (must)
+- [[../parser/spec#FR-PARSE-044|FR-PARSE-044]] Parse time and distinct names (must)
+- [[../parser/spec#FR-PARSE-045|FR-PARSE-045]] Byte order mark (must)
 
 ### query
 
@@ -213,11 +221,15 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../query/spec#FR-QRY-036|FR-QRY-036]] `QueryError` API (must)
 - [[../query/spec#FR-QRY-037|FR-QRY-037]] Result alias and "not found" distinction (must)
 - [[../query/spec#FR-QRY-038|FR-QRY-038]] Public surface of `query` (must)
+- [[../query/spec#FR-QRY-039|FR-QRY-039]] Test one element against a selector (must)
 - [[../query/spec#FR-QRY-040|FR-QRY-040]] Relational and list pseudo-classes (must)
 - [[../query/spec#FR-QRY-041|FR-QRY-041]] Form-state pseudo-classes (must)
 - [[../query/spec#FR-QRY-042|FR-QRY-042]] Language pseudo-class (must)
 - [[../query/spec#FR-QRY-043|FR-QRY-043]] Text-containment pseudo-class (must)
 - [[../query/spec#FR-QRY-044|FR-QRY-044]] Tree dependence of a compiled selector (must)
+- [[../query/spec#FR-QRY-045|FR-QRY-045]] Selectors on XML documents (must)
+- [[../query/spec#FR-QRY-046|FR-QRY-046]] Matching time of combinators and counting pseudo-classes (must)
+- [[../query/spec#FR-QRY-047|FR-QRY-047]] Combinator limit (must)
 
 ### soup-api
 
@@ -266,6 +278,7 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../soup-api/spec#FR-SOUP-043|FR-SOUP-043]] Shared cross-binding fixtures (must)
 - [[../soup-api/spec#FR-SOUP-044|FR-SOUP-044]] Text with options (must)
 - [[../soup-api/spec#FR-SOUP-045|FR-SOUP-045]] Byte input with encoding detection (must)
+- [[../soup-api/spec#FR-SOUP-046|FR-SOUP-046]] Fragment from bytes (must)
 
 ### streaming
 
@@ -305,10 +318,11 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../streaming/spec#FR-STRM-034|FR-STRM-034]] Decoded attribute values in selectors (must)
 - [[../streaming/spec#FR-STRM-035|FR-STRM-035]] Pass-through handler (must)
 - [[../streaming/spec#FR-STRM-036|FR-STRM-036]] End tag view (must)
+- [[../streaming/spec#FR-STRM-037|FR-STRM-037]] Elements without an end tag (must)
 
 ### parallel
 
-- [[../parallel/spec#FR-PAR-001|FR-PAR-001]] Batch parse with defaults (must)
+- [[../parallel/spec#FR-PAR-001|FR-PAR-001]] One batch function (must)
 - [[../parallel/spec#FR-PAR-002|FR-PAR-002]] Order preservation (must)
 - [[../parallel/spec#FR-PAR-003|FR-PAR-003]] Empty and single batches (must)
 - [[../parallel/spec#FR-PAR-004|FR-PAR-004]] Configured batch with per-document results (must)
@@ -318,6 +332,7 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../parallel/spec#FR-PAR-010|FR-PAR-010]] Tracing span (could)
 - [[../parallel/spec#FR-PAR-011|FR-PAR-011]] Feature gating and re-export (must)
 - [[../parallel/spec#FR-PAR-012|FR-PAR-012]] Binding consumers surface per-document errors (should)
+- [[../parallel/spec#FR-PAR-013|FR-PAR-013]] Batch of bytes (must)
 
 ### cli
 
@@ -363,6 +378,7 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../cli/spec#FR-CLI-040|FR-CLI-040]] Response size cap and page decoding (must)
 - [[../cli/spec#FR-CLI-041|FR-CLI-041]] HTTPS stays on HTTPS (must)
 - [[../cli/spec#FR-CLI-042|FR-CLI-042]] No URL material in messages or logs (must)
+- [[../cli/spec#FR-CLI-053|FR-CLI-053]] Unusable proxies are refused (must)
 - [[../cli/spec#FR-CLI-043|FR-CLI-043]] Session loop (must)
 - [[../cli/spec#FR-CLI-044|FR-CLI-044]] REPL exit status (must)
 - [[../cli/spec#FR-CLI-045|FR-CLI-045]] `:load` (must)
@@ -373,11 +389,14 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../cli/spec#FR-CLI-050|FR-CLI-050]] `:tree` (should)
 - [[../cli/spec#FR-CLI-051|FR-CLI-051]] `:help` and unknown commands (must)
 - [[../cli/spec#FR-CLI-052|FR-CLI-052]] Feature `url` (must)
-- [[../cli/spec#FR-CLI-053|FR-CLI-053]] Unusable proxies are refused (must)
 - [[../cli/spec#FR-CLI-054|FR-CLI-054]] Text separator and stripping (must)
 - [[../cli/spec#FR-CLI-055|FR-CLI-055]] Input encoding (must)
 - [[../cli/spec#FR-CLI-056|FR-CLI-056]] Streaming mode (must)
 - [[../cli/spec#FR-CLI-057|FR-CLI-057]] Streaming mode failures and closed output (must)
+- [[../cli/spec#FR-CLI-058|FR-CLI-058]] XML input (must)
+- [[../cli/spec#FR-CLI-059|FR-CLI-059]] Line editing in interactive mode (should)
+- [[../cli/spec#FR-CLI-060|FR-CLI-060]] Control characters on a terminal (must)
+- [[../cli/spec#FR-CLI-061|FR-CLI-061]] Bounded output memory (must)
 
 ### bindings-python
 
@@ -414,6 +433,8 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../bindings-python/spec#FR-PY-031|FR-PY-031]] Text options (must)
 - [[../bindings-python/spec#FR-PY-032|FR-PY-032]] Byte input (must)
 - [[../bindings-python/spec#FR-PY-033|FR-PY-033]] Streaming rewriter (must)
+- [[../bindings-python/spec#FR-PY-034|FR-PY-034]] XML and byte input (must)
+- [[../bindings-python/spec#FR-PY-035|FR-PY-035]] Streaming options and document handlers (must)
 
 ### bindings-node
 
@@ -445,6 +466,8 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../bindings-node/spec#FR-NODE-026|FR-NODE-026]] Byte input (must)
 - [[../bindings-node/spec#FR-NODE-027|FR-NODE-027]] Streaming rewriter (must)
 - [[../bindings-node/spec#FR-NODE-028|FR-NODE-028]] Asynchronous parsing (must)
+- [[../bindings-node/spec#FR-NODE-029|FR-NODE-029]] XML and byte input (must)
+- [[../bindings-node/spec#FR-NODE-030|FR-NODE-030]] Constructors require new (must)
 
 ### bindings-wasm
 
@@ -465,7 +488,7 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../bindings-wasm/spec#FR-WASM-015|FR-WASM-015]] Sibling collections (must)
 - [[../bindings-wasm/spec#FR-WASM-016|FR-WASM-016]] Scoped queries and child count (must)
 - [[../bindings-wasm/spec#FR-WASM-017|FR-WASM-017]] textNodes and filtered children (must)
-- [[../bindings-wasm/spec#FR-WASM-018|FR-WASM-018]] parseBatch (sequential, no config) (must)
+- [[../bindings-wasm/spec#FR-WASM-018|FR-WASM-018]] parseBatch (sequential) (must)
 - [[../bindings-wasm/spec#FR-WASM-019|FR-WASM-019]] version() (should)
 - [[../bindings-wasm/spec#FR-WASM-020|FR-WASM-020]] Type declarations (must)
 - [[../bindings-wasm/spec#FR-WASM-021|FR-WASM-021]] Shared cross-binding cases (should)
@@ -474,6 +497,7 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../bindings-wasm/spec#FR-WASM-024|FR-WASM-024]] Text options (must)
 - [[../bindings-wasm/spec#FR-WASM-025|FR-WASM-025]] Byte input (must)
 - [[../bindings-wasm/spec#FR-WASM-026|FR-WASM-026]] Streaming rewriter (must)
+- [[../bindings-wasm/spec#FR-WASM-027|FR-WASM-027]] XML and byte input (must)
 
 ### build-ci
 
@@ -506,12 +530,15 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../build-ci/spec#FR-CI-027|FR-CI-027]] Documentation workflow (should)
 - [[../build-ci/spec#FR-CI-028|FR-CI-028]] Codecov configuration (could)
 - [[../build-ci/spec#FR-CI-029|FR-CI-029]] Fuzz targets (could)
+- [[../build-ci/spec#FR-CI-034|FR-CI-034]] Workflow audit (should)
+- [[../build-ci/spec#FR-CI-035|FR-CI-035]] Tool pin report (could)
 - [[../build-ci/spec#FR-CI-030|FR-CI-030]] Benchmarks (should)
 - [[../build-ci/spec#FR-CI-031|FR-CI-031]] Cross-binding shared test cases (should)
 - [[../build-ci/spec#FR-CI-032|FR-CI-032]] Line-ending normalization (could)
 - [[../build-ci/spec#FR-CI-033|FR-CI-033]] Contribution templates (could)
 - [[../build-ci/spec#FR-CI-036|FR-CI-036]] Node platform build job (must)
 - [[../build-ci/spec#FR-CI-037|FR-CI-037]] Shared input and output cases (must)
+- [[../build-ci/spec#FR-CI-038|FR-CI-038]] CLI without the url feature (must)
 
 ### release
 
@@ -522,6 +549,7 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../release/spec#FR-REL-005|FR-REL-005]] Python wheels, two stable ABIs per platform (must)
 - [[../release/spec#FR-REL-006|FR-REL-006]] Python sdist (must)
 - [[../release/spec#FR-REL-007|FR-REL-007]] PyPI trusted publishing (must)
+- [[../release/spec#FR-REL-026|FR-REL-026]] Release file check (must)
 - [[../release/spec#FR-REL-008|FR-REL-008]] Node.js native builds for six platforms (must)
 - [[../release/spec#FR-REL-009|FR-REL-009]] npm platform-package consistency (must)
 - [[../release/spec#FR-REL-010|FR-REL-010]] Package verification before publishing (must)
