@@ -7,6 +7,9 @@ const { StreamingSoup } = require("..");
 
 const bytes = (text) => Buffer.from(text, "latin1");
 const oversized = `<a title='${"y".repeat(8192)}'>x</a>`;
+// Cut at 3/4: a tag split across writes is held whole, and only held bytes count.
+const cut = (oversized.length * 3) / 4;
+const halves = [oversized.slice(0, cut), oversized.slice(cut)];
 
 function rewrite(soup, chunks) {
 	const out = chunks.map((chunk) => soup.write(bytes(chunk)));
@@ -54,7 +57,7 @@ describe("StreamingSoup end tags and pass-through", () => {
 		soup.onPassThrough((pass) => pass.append("<m>", { html: true }));
 
 		assert.strictEqual(
-			rewrite(soup, ["<a>1</a>", oversized, "<a>2</a>"]),
+			rewrite(soup, ["<a>1</a>", ...halves, "<a>2</a>"]),
 			`<a rel="n">1</a><m>${oversized}<a>2</a>`,
 		);
 	});

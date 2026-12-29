@@ -34,6 +34,11 @@ fn text(output: &Output) -> String {
     String::from_utf8(output.lock().expect("lock").clone()).expect("utf-8")
 }
 
+/// Cut at 3/4: a tag split across writes is held whole, and only held bytes count.
+fn split(input: &str) -> (&[u8], &[u8]) {
+    input.as_bytes().split_at(input.len() * 3 / 4)
+}
+
 /// A start tag that does not fit in 4096 bytes.
 fn oversized() -> String {
     format!("<a title='{}'>x</a>", "y".repeat(8192))
@@ -57,7 +62,10 @@ fn test_on_pass_through_appends_between_rewritten_and_unchanged_output() {
     let mut processor = streaming.start_with_output(sink(&output));
 
     processor.write(b"<a>1</a>").expect("write");
-    processor.write(oversized().as_bytes()).expect("write");
+    let tag = oversized();
+    let (head, tail) = split(&tag);
+    processor.write(head).expect("write");
+    processor.write(tail).expect("write");
     processor.write(b"<a>2</a>").expect("write");
     processor.end().expect("end");
 
@@ -67,7 +75,7 @@ fn test_on_pass_through_appends_between_rewritten_and_unchanged_output() {
 
 #[test]
 fn test_on_pass_through_runs_once_and_only_at_the_switch() {
-    for (input, expected) in [("<a>1</a>".to_string(), 0), (oversized().repeat(2), 1)] {
+    for (input, expected) in [("<a>1</a>".to_string(), 0), (oversized(), 1)] {
         let runs = Arc::new(AtomicUsize::new(0));
         let seen = Arc::clone(&runs);
         let mut streaming = passing(4096);
@@ -78,8 +86,11 @@ fn test_on_pass_through_runs_once_and_only_at_the_switch() {
         });
         let mut processor = streaming.start();
 
-        processor.write(input.as_bytes()).expect("write");
-        processor.write(input.as_bytes()).expect("write");
+        for _ in 0..2 {
+            let (head, tail) = split(&input);
+            processor.write(head).expect("write");
+            processor.write(tail).expect("write");
+        }
         processor.end().expect("end");
 
         assert_eq!(runs.load(Ordering::Relaxed), expected);
@@ -94,7 +105,10 @@ fn test_on_pass_through_error_fails_the_write_and_the_stream() {
     streaming.on_pass_through(|_| Err(Error::handler_error("no marker")));
     let mut processor = streaming.start_with_output(sink(&output));
 
-    let error = processor.write(oversized().as_bytes()).expect_err("handler error");
+    let tag = oversized();
+    let (head, tail) = split(&tag);
+    let error =
+        processor.write(head).and_then(|()| processor.write(tail)).expect_err("handler error");
 
     assert!(error.to_string().contains("no marker"), "{error}");
     assert_matches!(processor.write(b"x"), Err(Error::InvalidStreamingState { .. }));
@@ -135,7 +149,9 @@ fn test_on_pass_through_never_runs_when_the_limit_fails_the_stream() {
     });
     let mut processor = streaming.start();
 
-    let result = processor.write(format!("<a title='{}'>", "y".repeat(8192)).as_bytes());
+    let tag = oversized();
+    let (head, tail) = split(&tag);
+    let result = processor.write(head).and_then(|()| processor.write(tail));
 
     assert!(matches!(result, Err(Error::StreamingMemoryLimit { .. })));
     assert_eq!(runs.load(Ordering::Relaxed), 0);

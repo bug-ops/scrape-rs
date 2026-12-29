@@ -13,6 +13,12 @@ def oversized():
     return b"<a title='" + b"y" * 8192 + b"'>x</a>"
 
 
+def split(data):
+    """Cut at 3/4: a tag split across writes is held whole, and only held bytes count."""
+    cut = len(data) * 3 // 4
+    return data[:cut], data[cut:]
+
+
 def test_on_end_tag_inserts_around_the_end_tag():
     soup = StreamingSoup()
     names = []
@@ -44,7 +50,7 @@ def test_on_pass_through_appends_before_the_unchanged_bytes():
     soup.on_element("a", lambda el: el.set_attribute("rel", "n"))
     soup.on_pass_through(lambda switch: switch.append("<m>", html=True))
 
-    output = run(soup, b"<a>1</a>", oversized(), b"<a>2</a>")
+    output = run(soup, b"<a>1</a>", *split(oversized()), b"<a>2</a>")
 
     assert output == b'<a rel="n">1</a><m>' + oversized() + b"<a>2</a>"
 
