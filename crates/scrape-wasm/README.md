@@ -86,9 +86,26 @@ console.log(chunks.map(c => new TextDecoder().decode(c)).join('')); // <a href=/
 
 In a long synchronous loop that creates many streams, yield between documents (for example `await new Promise(resolve => setTimeout(resolve))`), because handler scopes are held until the current job ends.
 
-A handler's element is valid only inside the handler. The stream holds at most 64 MiB (`maxMemory`), and it matches
-tags as written, not a parsed document. See the
+A handler's element is valid only inside the handler. The stream holds at most 64 MiB (`maxMemory`); at the limit it fails, or copies the rest through with
+`passThroughOnMemoryLimit`. It matches start tags as written, not a parsed document, so combinators are rejected.
+`onDoctype`, `onComment` and `onDocumentEnd` handle the document itself. See the
 [streaming guide](https://github.com/bug-ops/scrape-rs/blob/main/book/src/advanced/streaming.md).
+
+</details>
+
+<details>
+<summary><strong>XML</strong></summary>
+
+```typescript
+import init, { Soup } from '@fast-scrape/wasm';
+
+await init();
+
+const feed = Soup.parseXml('<rss><item><media:title>a</media:title></item></rss>');
+console.log(feed.find('item > media\\:title').text); // a
+```
+
+Names keep their case and selectors match them ignoring ASCII case. A prefix is part of the name and is escaped.
 
 </details>
 
@@ -186,12 +203,12 @@ Native-speed parsing in browsers:
 
 ## Bundle size
 
-The `.wasm` file, including the streaming parser and the decoders for every encoding:
+The `.wasm` file, including the streaming parser, the XML parser and the decoders for every encoding:
 
 | Build | Size |
 |-------|------|
-| Gzip | about **530 KB** |
-| Uncompressed | about 1.25 MB |
+| Gzip | about **570 KB** |
+| Uncompressed | about 1.35 MB |
 
 **Tip:** Zero-copy serialization provides 50-70% memory savings in HTML extraction.
 

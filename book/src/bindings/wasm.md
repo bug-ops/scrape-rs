@@ -119,7 +119,7 @@ Failures are thrown as `Error` objects. An argument of the wrong type is a `Type
 try {
   soup.find('div[');
 } catch (error) {
-  console.log(error.message); // invalid selector at line 1, column 5: unexpected end of input
+  console.log(error.message); // invalid selector at line 1, column 4: unexpected end of input
 }
 
 try {
@@ -129,7 +129,9 @@ try {
 }
 ```
 
-## Bytes and streaming
+## Bytes, XML and streaming
+
+`Soup.parseFragmentBytes`, `parseBatchBytes` (sequential) and `Soup.parseXml(xml, config?)` work as in [Node.js](nodejs.md#bytes-xml-and-streaming), with `Uint8Array` in place of `Buffer`.
 
 `Soup.fromBytes(new Uint8Array(await response.arrayBuffer()), { encoding })` decodes pages that are not UTF-8 ([Parse bytes](../basics/parsing.md#parse-bytes)), and `StreamingSoup` processes HTML chunk by chunk ([Streaming Parser](../advanced/streaming.md#python-nodejs-and-webassembly)). `getText({ separator, strip })` works as in Node.js.
 
@@ -141,7 +143,7 @@ Objects returned by the module live in WebAssembly memory. Modern runtimes relea
 
 ## Bundle size
 
-The `.wasm` file is about 1.25 MB, about 530 KB with gzip; it includes the streaming parser and the decoders for every encoding.
+The `.wasm` file is about 1.35 MB, about 570 KB with gzip; it includes the streaming parser, the XML parser and the decoders for every encoding.
 
 ## Browser support
 

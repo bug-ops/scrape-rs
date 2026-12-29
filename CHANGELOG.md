@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- Streaming handlers reject combinators and positional pseudo-classes, attribute selectors compare decoded values, and UTF-16 streaming input is an error (#460)
+- Node.js and WASM change the message for a stream that is already processing a chunk (#460)
+- `<selectedcontent>` is filled with the selected option, which adds to the text of such a `select` (#460)
+- `StreamingStats` has a new public `passed_through` field (#460)
+- `Namespace` has a new `Xml` variant, selector errors point at the offending token, and CLI `--url` with files exits with code 2 (#460)
 - The `simd` feature and module, the `memchr` dependency and unused public items (error, hint and node-type variants) are removed (#452)
 - `ParseConfig` is removed in favour of `SoupConfig`, and `ParseError` carries a line instead of `span`, `column` and `span_context` (#452)
 - Streaming errors are `Error::Streaming` and `Error::StreamingMemoryLimit`, and streaming memory is limited to 64 MiB by default (#452)
@@ -24,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- XML parsing: `Soup::parse_xml` behind the `xml` feature, in all bindings, and CLI `--xml` (#460)
+- Streaming encoding label, pass-through at the memory limit, and doctype, comment and document-end handlers (#460)
+- Byte input for fragment and batch parsing in Rust and all bindings (#460)
+- Line editing and history in CLI interactive mode, and `pathlib.Path` in Python `Soup.from_file` (#460)
 - Selectors `:has`, `:is`, `:where`, `of S`, form states, `:lang()` and `:-scrape-contains()` (#452)
 - Byte input with encoding detection and `text` separator/strip options in Rust, all bindings and the CLI (#452)
 - Streaming parser in Python, Node.js and WASM, `--stream` in the CLI, and async parse methods in Node.js (#452)
@@ -34,7 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Parsed documents use less memory, and the CLI writes results as inputs finish (#452)
-- The WASM bundle budget is 1,310,720 bytes (#452)
+- The WASM bundle budget is 1,441,792 bytes (#452, #460)
 - User documentation moved from `docs/` to `book/` and rewritten as a progressive mdBook; the docs workflow validates links and Rust samples and publishes `book/build` (#343)
 - Compiled selectors use the id and class index, `Tag` accessors borrow from the document, and CLI output is buffered (#440)
 - Python parsing releases the GIL; `Soup`, `Tag` and `CompiledSelector` are frozen (#440)
@@ -43,6 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Attribute lookup on HTML elements ignores name case (#460)
+- Text keeps its space after `</body>` when a comment is left out (#460)
+- `--stream` reads UTF-8 input as UTF-8 whatever `meta` declares (#460)
+- CLI errors for oversized `-j`, `--encoding` with `--explain`, and empty `:-scrape-contains`, and one line per match in interactive listings (#460)
+- Node.js `Soup` throws without `new`, and Node.js and WASM `attrs` keep `__proto__` (#460)
 - The published `linux-x64-musl` Node.js addon did not load on Alpine (#452)
 - The release workflow publishes pre-releases to npm under `next` (#452)
 - The serializer no longer drops children of SVG and MathML elements named like void elements (#452)

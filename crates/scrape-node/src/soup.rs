@@ -11,7 +11,7 @@ use scrape_core::Soup as CoreSoup;
 use crate::{
     config::{SoupConfig, options_from_arg},
     encoding::{DecodeOptions, EncodingReport},
-    error::IntoNapiError,
+    error::{IntoNapiError, require_new},
     selector::CompiledSelector,
     tag::Tag,
     text::extract_text,
@@ -46,9 +46,12 @@ impl Soup {
     /// Returns an error if the document fails to parse.
     #[napi(constructor)]
     pub fn new(
+        env: Env,
+        this: This<'_>,
         html: String,
         #[napi(ts_arg_type = "SoupConfig | undefined | null")] config: Option<Unknown<'_>>,
     ) -> Result<Self> {
+        require_new::<Self>(env, &this, "Soup")?;
         parse_document(&html, SoupConfig::core_from_arg(config)?).map(Self::from_core)
     }
 
@@ -101,17 +104,60 @@ impl Soup {
         // Read after the options, whose getters can detach the buffer, and copied, because a
         // worker can write to a shared one while it is being decoded.
         let data = Buffer::from_unknown(data)?.to_vec();
-        let mut decode = scrape_core::DecodeOptions::new();
-        if let Some(label) = &options.encoding {
-            decode = decode.label(label);
-        }
-        if let Some(fallback) = &options.fallback {
-            decode = decode.fallback(fallback);
-        }
 
-        let (soup, report) = CoreSoup::parse_bytes(&data, &decode, core_config)
+        let decoded = CoreSoup::parse_bytes(&data, &options.to_core(), core_config)
             .map_err(IntoNapiError::into_napi_error)?;
-        Ok(Self { inner: Arc::new(soup), encoding: Some(report) })
+        Ok(Self::from_decoded(decoded))
+    }
+
+    /// Parse an HTML fragment from bytes, detecting their encoding.
+    ///
+    /// @param data - Bytes of the fragment
+    /// @param options - Optional decoding hints, as for `fromBytes`
+    /// @param context - Optional context element name (default: "body")
+    /// @param config - Optional parsing configuration
+    /// @returns A new Soup instance whose `encoding` says how the bytes were decoded
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an argument is rejected or the fragment fails to parse.
+    // ASSUMPTION: the plan fixes no place for `context`; core argument order, as in WASM.
+    #[napi(factory, js_name = "parseFragmentBytes")]
+    pub fn parse_fragment_bytes(
+        #[napi(ts_arg_type = "Buffer")] data: Unknown<'_>,
+        #[napi(ts_arg_type = "DecodeOptions | undefined | null")] options: Option<Unknown<'_>>,
+        context: Option<String>,
+        #[napi(ts_arg_type = "SoupConfig | undefined | null")] config: Option<Unknown<'_>>,
+    ) -> Result<Self> {
+        let options: DecodeOptions = options_from_arg(options, "options")?;
+        let core_config = SoupConfig::core_from_arg(config)?;
+        let data = Buffer::from_unknown(data)?.to_vec();
+        let ctx = context.as_deref().unwrap_or("body");
+
+        let decoded = CoreSoup::parse_fragment_bytes(&data, &options.to_core(), ctx, core_config)
+            .map_err(IntoNapiError::into_napi_error)?;
+        Ok(Self::from_decoded(decoded))
+    }
+
+    /// Parse an XML document; names and their case are kept as written.
+    ///
+    /// @param xml - XML string to parse
+    /// @param config - Optional parsing configuration. In strict mode malformed input is an
+    ///   error; otherwise the parser recovers
+    /// @returns A new Soup instance
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if nesting exceeds `maxDepth`, or in strict mode on malformed input.
+    #[napi(factory, js_name = "parseXml")]
+    pub fn parse_xml(
+        xml: String,
+        #[napi(ts_arg_type = "SoupConfig | undefined | null")] config: Option<Unknown<'_>>,
+    ) -> Result<Self> {
+        let core_config = SoupConfig::core_from_arg(config)?;
+        CoreSoup::parse_xml(&xml, core_config)
+            .map(Self::from_core)
+            .map_err(IntoNapiError::into_napi_error)
     }
 
     /// Get how the document was decoded.
@@ -336,6 +382,11 @@ impl Soup {
 impl Soup {
     pub(crate) fn from_core(soup: CoreSoup) -> Self {
         Self { inner: Arc::new(soup), encoding: None }
+    }
+
+    /// Wraps a document that was decoded from bytes.
+    pub(crate) fn from_decoded((soup, report): (CoreSoup, scrape_core::EncodingReport)) -> Self {
+        Self { inner: Arc::new(soup), encoding: Some(report) }
     }
 }
 

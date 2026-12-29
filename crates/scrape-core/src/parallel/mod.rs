@@ -21,5 +21,7 @@
 #[cfg(feature = "parallel")]
 mod batch;
 
+#[cfg(all(feature = "parallel", feature = "encoding"))]
+pub use batch::parse_batch_bytes;
 #[cfg(feature = "parallel")]
 pub use batch::parse_batch_with_config;

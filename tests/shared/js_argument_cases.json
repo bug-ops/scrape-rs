@@ -17,6 +17,7 @@
       ["a", null],
       ["a", "$undefined"]
     ],
+    "notByteDocuments": ["$missing", "$undefined", null, 5, "<p>", ["a"], [5]],
     "notCompiled": ["$missing", "$undefined", null, 5, "p", {}, "$tag"],
     "notTag": ["$missing", "$undefined", null, 5, "p", {}, "$soup", "$compiled"],
     "notBytes": ["$missing", "$undefined", null, 5, "<p>", {}],
@@ -137,6 +138,51 @@
     { "calls": ["parseBatch"], "args": [[]], "error": null },
     { "calls": ["parseBatch"], "args": [["<p>a</p>", "<p>b</p>"]], "error": null },
     {
+      "calls": ["parseBatchBytes"],
+      "args": [{ "each": "notByteDocuments" }],
+      "error": "TypeError"
+    },
+    { "calls": ["parseBatchBytes"], "args": [[]], "error": null },
+    { "calls": ["parseBatchBytes"], "args": [["$bytes", "$bytes"]], "error": null },
+    {
+      "calls": ["parseBatchBytes"],
+      "args": [["$bytes"], { "each": "notOptions" }],
+      "error": "TypeError"
+    },
+    {
+      "calls": ["parseBatchBytes"],
+      "args": [["$bytes"], { "each": "optionalOptions" }],
+      "error": null
+    },
+    { "calls": ["Soup.parseXml"], "args": [{ "each": "notString" }], "error": "TypeError" },
+    { "calls": ["Soup.parseXml"], "args": ["<a/>"], "error": null },
+    {
+      "calls": ["Soup.parseFragmentBytes"],
+      "args": [{ "each": "notBytes" }],
+      "error": "TypeError"
+    },
+    { "calls": ["Soup.parseFragmentBytes"], "args": ["$bytes"], "error": null },
+    {
+      "calls": ["Soup.parseFragmentBytes"],
+      "args": ["$bytes", { "each": "notOptions" }],
+      "error": "TypeError"
+    },
+    {
+      "calls": ["Soup.parseFragmentBytes"],
+      "args": ["$bytes", { "each": "optionalOptions" }],
+      "error": null
+    },
+    {
+      "calls": ["Soup.parseFragmentBytes"],
+      "args": ["$bytes", "$undefined", { "each": "notContext" }],
+      "error": "TypeError"
+    },
+    {
+      "calls": ["Soup.parseFragmentBytes"],
+      "args": ["$bytes", "$undefined", { "each": "optionalContext" }],
+      "error": null
+    },
+    {
       "calls": [
         "soup.findCompiled",
         "soup.selectCompiled",
@@ -202,7 +248,10 @@
     "Soup.parseFragment": ["<p>", "div"],
     "Soup.fromFile": ["$file"],
     "parseBatch": [["<p>"]],
-    "Soup.fromBytes": ["$bytes", "$undefined"]
+    "Soup.fromBytes": ["$bytes", "$undefined"],
+    "parseBatchBytes": [["$bytes"], "$undefined"],
+    "Soup.parseXml": ["<p>"],
+    "Soup.parseFragmentBytes": ["$bytes", "$undefined", "div"]
   },
   "configs": [
     { "value": "$missing", "error": null },

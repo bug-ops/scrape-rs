@@ -114,7 +114,8 @@ impl Filter {
         self
     }
 
-    /// Requires an attribute to exist (any value).
+    /// Requires an attribute to exist (any value). The name is matched as
+    /// [`Tag::get`](crate::Tag::get) matches it.
     ///
     /// # Examples
     ///
@@ -130,7 +131,8 @@ impl Filter {
         self
     }
 
-    /// Requires an attribute with a specific value.
+    /// Requires an attribute with a specific value. The name is matched as
+    /// [`Tag::get`](crate::Tag::get) matches it, the value exactly.
     ///
     /// # Examples
     ///
@@ -209,7 +211,7 @@ impl Filter {
 
         // Check attributes
         for (attr_name, expected_value) in &self.attrs {
-            let actual_value = attributes.and_then(|attrs| attrs.get(attr_name));
+            let actual_value = node.kind.attribute(attr_name);
 
             match (actual_value, expected_value) {
                 (None, _) => return false, // Attribute must exist

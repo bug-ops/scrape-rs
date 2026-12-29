@@ -154,7 +154,7 @@ crates/
 1. **scrape-core must remain pure Rust** - no FFI, no platform-specific code
 2. **API consistency** - identical interface across all bindings
 3. **Performance first** - benchmark before/after changes
-4. **WASM size budget** - keep the bundle under 1280 KiB (1,310,720 bytes)
+4. **WASM size budget** - keep the bundle under 1408 KiB (1,441,792 bytes)
 
 ## Testing
 

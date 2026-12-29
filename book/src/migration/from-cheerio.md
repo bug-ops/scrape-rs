@@ -114,7 +114,7 @@ Every property access returns a new `Tag` wrapper, so `soup.find('li') === soup.
 ## Not supported
 
 - **Mutation**: `.append()`, `.remove()`, `.attr(name, value)`, `.addClass()`, `.text(newText)`. The tree is read-only.
-- **`$.xml()` and XML mode.** HTML only.
+- **`$.xml()` output options.** XML input is read with `Soup.parseXml(xml)` instead of the `{ xml: true }` option of `load`.
 - **Loading from a URL or stream.** Fetch the text with `fetch` or `fs`, then `new Soup(text)` or `Soup.fromFile(path)`.
 - **Plugins and custom `$` methods.**
 

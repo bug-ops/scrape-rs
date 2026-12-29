@@ -22,13 +22,14 @@ function methodNames(object) {
 }
 
 /**
- * @param {object} binding - `Soup`, `CompiledSelector`, `parseBatch` and, for WASM,
- *   `SoupConfig` of the binding under test
+ * @param {object} binding - `Soup`, `CompiledSelector`, `parseBatch`, `parseBatchBytes` and,
+ *   for WASM, `SoupConfig` of the binding under test
  * @param {"node" | "wasm"} binding.runtime - decides the skipped calls and the error assertions
  * @param {string} [binding.file] - a readable file, for `Soup.fromFile`
  */
 function runArgumentCases(binding) {
-	const { runtime, file, Soup, SoupConfig, CompiledSelector, parseBatch } = binding;
+	const { runtime, file, Soup, SoupConfig, CompiledSelector, parseBatch, parseBatchBytes } =
+		binding;
 	const soup = new Soup(suite.html);
 	const tag = soup.find("div");
 	const compiled = CompiledSelector.compile("p");
@@ -65,6 +66,9 @@ function runArgumentCases(binding) {
 	const statics = {
 		"new Soup": (...args) => new Soup(...args),
 		parseBatch,
+		parseBatchBytes,
+		"Soup.parseXml": (...args) => Soup.parseXml(...args),
+		"Soup.parseFragmentBytes": (...args) => Soup.parseFragmentBytes(...args),
 		"Soup.parseFragment": (...args) => Soup.parseFragment(...args),
 		"Soup.fromFile": (...args) => Soup.fromFile(...args),
 		"Soup.parseAsync": (...args) => Soup.parseAsync(...args),

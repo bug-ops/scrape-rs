@@ -84,6 +84,20 @@ export interface EncodingReport {
 export interface StreamingOptions {
 	/** Limit of the memory the parser holds, in bytes, 0 to 4294967295. Default: 67108864 */
 	maxMemory?: number;
+
+	/**
+	 * Label of the encoding of the input, such as the charset of a `Content-Type` header. A byte
+	 * order mark wins over it, and it wins over a `meta` declaration. A label that names no
+	 * encoding is ignored
+	 */
+	encoding?: string;
+
+	/**
+	 * At the memory limit, copy the rest of the input to the output unchanged instead of
+	 * failing. No handler runs on the rest, so do not use it with handlers that remove unsafe
+	 * content. Default: false
+	 */
+	passThroughOnMemoryLimit?: boolean;
 }
 
 /** How new content is read. */
@@ -147,6 +161,51 @@ export declare class StreamingElement {
 	removeAndKeepContent(): void;
 }
 
+/** The doctype declaration a handler of `StreamingSoup.onDoctype` receives. */
+export declare class StreamingDoctype {
+	private constructor();
+
+	/** Get the name, lowercased. */
+	name(): string | undefined;
+
+	/** Get the public identifier. */
+	publicId(): string | undefined;
+
+	/** Get the system identifier. */
+	systemId(): string | undefined;
+}
+
+/**
+ * The comment a handler of `StreamingSoup.onComment` receives.
+ *
+ * Its edits are applied when the handler returns. Every method throws once the handler has
+ * returned.
+ */
+export declare class StreamingComment {
+	private constructor();
+
+	/** Get the text between `<!--` and `-->`, as written in the source. */
+	text(): string;
+
+	/** Remove the comment from the output. */
+	remove(): void;
+
+	/** Replace the whole comment, delimiters included. */
+	replace(content: string, options?: ContentOptions | null): void;
+}
+
+/**
+ * The end of the document, as a handler of `StreamingSoup.onDocumentEnd` receives it.
+ *
+ * Every method throws once the handler has returned.
+ */
+export declare class StreamingDocumentEnd {
+	private constructor();
+
+	/** Append content after everything the input produced. */
+	append(content: string, options?: ContentOptions | null): void;
+}
+
 /**
  * Parses and rewrites HTML chunk by chunk without building a document.
  *
@@ -154,19 +213,27 @@ export declare class StreamingElement {
  * return, put together, are the rewritten document. A handler that throws ends the stream, and
  * `write` or `end` throws what the handler threw.
  *
- * Attribute selectors compare values as written in the source, and text arrives undecoded.
+ * Selectors are matched from the start tag alone, so combinators and pseudo-classes that depend
+ * on other elements, such as `:first-child`, are rejected. Character references in attribute
+ * values are decoded before the comparison. Text arrives undecoded.
  */
 export declare class StreamingSoup {
 	/**
 	 * Create a stream.
-	 * @param options - Optional memory limit
+	 * @param options - Optional memory limit and encoding
 	 */
 	constructor(options?: StreamingOptions | null);
 
 	/**
+	 * Whether the memory limit was reached and input is copied to the output unchanged. Inside a
+	 * handler, the value from before the current call.
+	 */
+	readonly passedThrough: boolean;
+
+	/**
 	 * Call `handler` for every element that matches the selector.
-	 * @param selector - CSS selector; sibling combinators and pseudo-classes that need later
-	 *   input, such as `:last-child`, are rejected
+	 * @param selector - CSS selector, matched from the start tag alone; combinators and
+	 *   pseudo-classes that depend on other elements, such as `:first-child`, are rejected
 	 * @param handler - Called with the element, which can be used only until it returns; it must
 	 *   be synchronous, and a promise it returns makes `write` or `end` throw a `TypeError`
 	 * @throws Error if the selector is rejected or a chunk has been written already
@@ -180,6 +247,28 @@ export declare class StreamingSoup {
 	 * @throws Error if the selector is rejected or a chunk has been written already
 	 */
 	onText(selector: string, handler: (text: string) => void): void;
+
+	/**
+	 * Call `handler` for the doctype declaration.
+	 * @param handler - Synchronous
+	 * @throws Error if a chunk has been written already
+	 */
+	onDoctype(handler: (doctype: StreamingDoctype) => void): void;
+
+	/**
+	 * Call `handler` for every comment of the document.
+	 * @param handler - Synchronous; the comment can be used only until it returns
+	 * @throws Error if a chunk has been written already
+	 */
+	onComment(handler: (comment: StreamingComment) => void): void;
+
+	/**
+	 * Call `handler` once, inside `end`, where content can be appended. It does not run if the
+	 * stream passed the input through.
+	 * @param handler - Synchronous
+	 * @throws Error if a chunk has been written already
+	 */
+	onDocumentEnd(handler: (end: StreamingDocumentEnd) => void): void;
 
 	/**
 	 * Process a chunk of the document.
@@ -406,6 +495,30 @@ export declare class Soup {
 		config?: SoupConfig | null,
 	): Soup;
 
+	/**
+	 * Parses an HTML fragment from bytes, detecting their encoding as `fromBytes` does.
+	 * @param data - Bytes of the fragment
+	 * @param options - Optional decoding hints
+	 * @param context - Element the fragment is parsed inside, `body` by default
+	 * @param config - Optional configuration options
+	 * @throws Error if `maxDepth` is exceeded, or in strict mode on malformed HTML
+	 */
+	static parseFragmentBytes(
+		data: Uint8Array,
+		options?: DecodeOptions | null,
+		context?: string | null,
+		config?: SoupConfig | null,
+	): Soup;
+
+	/**
+	 * Parses an XML document; names and their case are kept as written.
+	 * @param xml - XML string to parse
+	 * @param config - Optional configuration options; in strict mode malformed input is an error,
+	 *   otherwise the parser recovers
+	 * @throws Error if `maxDepth` is exceeded, or in strict mode on malformed input
+	 */
+	static parseXml(xml: string, config?: SoupConfig | null): Soup;
+
 	/** How the document was decoded; null unless it was parsed from bytes. */
 	readonly encoding: EncodingReport | null;
 
@@ -519,6 +632,21 @@ export declare class Soup {
  */
 export declare function parseBatch(
 	documents: string[],
+	config?: SoupConfig | null,
+): Soup[];
+
+/**
+ * Decode and parse multiple HTML documents given as bytes, sequentially as `parseBatch`.
+ * @param documents - Array of documents, each as bytes
+ * @param options - Optional decoding hints, applied to every document as by `Soup.fromBytes`
+ * @param config - Optional configuration options
+ * @returns Array of Soup documents; each `encoding` says how its bytes were decoded
+ * @throws TypeError unless `documents` is an array of `Uint8Array`
+ * @throws Error naming the index of the first document that fails to parse
+ */
+export declare function parseBatchBytes(
+	documents: Uint8Array[],
+	options?: DecodeOptions | null,
 	config?: SoupConfig | null,
 ): Soup[];
 

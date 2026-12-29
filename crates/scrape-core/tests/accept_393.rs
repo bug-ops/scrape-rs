@@ -3,12 +3,12 @@
 #![cfg(feature = "streaming")]
 #![expect(clippy::expect_used, reason = "test helpers fail by panicking")]
 
-use std::error::Error as _;
+use std::{assert_matches, error::Error as _};
 
 use scrape_core::{Error, StreamingConfig, StreamingSoup};
 
 fn assert_streaming_with_cause(error: &Error) {
-    assert!(matches!(error, Error::Streaming(_)), "{error:?}");
+    assert_matches!(error, Error::Streaming(_), "{error:?}");
     let failure = error.source().expect("streaming failure");
     assert!(failure.source().is_some(), "cause of {failure} is lost");
 }
@@ -32,7 +32,7 @@ fn test_rejected_attribute_name_is_not_a_handler_error() {
 
     let error = processor.write(b"<a>x</a>").expect_err("error");
 
-    assert!(matches!(error, Error::Streaming(_)), "{error:?}");
+    assert_matches!(error, Error::Streaming(_), "{error:?}");
     assert!(error.source().is_some());
 }
 

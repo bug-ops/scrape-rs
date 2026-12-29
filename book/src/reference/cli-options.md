@@ -20,14 +20,15 @@ scrape [OPTIONS] [SELECTOR] [FILES]...
 | `--attribute` | `-a` | `ATTR` | Extract an attribute value instead of text. Elements without the attribute have no value |
 | `--separator` | | `S` | Put `S` between the pieces of text of a match. Not with `-a`, `-o html`, `-i`, `--explain` |
 | `--strip` | | | Trim each piece of text and leave out empty ones. Same restrictions as `--separator` |
-| `--encoding` | | `LABEL` or `auto` | Decode files and stdin like a browser instead of requiring UTF-8. Not with `--url` or `-i` |
-| `--stream` | | | Print an attribute of each matching tag while reading, without a document. Needs `-a` and a positional selector without combinators or tree-dependent pseudo-classes. Not with `-s`, `-1`, `-o json\|csv\|html`, `--url`, `--encoding`, `-i`, `--explain` |
+| `--encoding` | | `LABEL` or `auto` | Decode files and stdin like a browser instead of requiring UTF-8. Not with `--url`, `-i`, `--explain` or `--xml` |
+| `--stream` | | | Print an attribute of each matching tag while reading, without a document. Needs `-a` and a positional selector without combinators or tree-dependent pseudo-classes. Not with `-s`, `-1`, `-o json\|csv\|html`, `--url`, `--encoding`, `-i`, `--explain`, `--xml` |
+| `--xml` | | | Read the inputs as XML, which has to be UTF-8. Not with `--encoding`, `--stream` or `--explain` |
 | `--first` | `-1` | | Return only the first match |
 | `--pretty` | `-p` | | Indent JSON output |
 | `--null` | `-0` | | End each text or HTML result with a NUL byte instead of a newline |
 | `--color` | `-c` | `auto`, `always`, `never` | Color text output (file names and selector names). Default `auto` |
 | `--quiet` | `-q` | | Suppress error messages |
-| `--parallel` | `-j` | `N` | Number of threads for several files. Default: all cores |
+| `--parallel` | `-j` | `N` | Number of threads for several files, at most 1024. Default, and `0`: one per core |
 | `--with-filename` | `-H` | | Show the file name, also for a single file |
 | `--no-filename` | | | Never show the file name. Cannot be combined with `-H` |
 | `--url` | `-u` | `URL` | Fetch HTML from a URL instead of reading files. Cannot be combined with `FILES` |
@@ -80,7 +81,7 @@ Several files make one table with one header, written as the files finish, in in
 | `0` | Success, at least one match |
 | `1` | No matches, or no matched element has the `-a` attribute |
 | `2` | Runtime error: invalid selector, a selector `--stream` does not support, unreadable or invalid input file, failed fetch, document nested deeper than 512 elements, conflicting options |
-| `4` | Argument validation error: no selector, a tree-dependent selector with `--stream`, CSV without `--select`, a `--select` value without `=` or with a repeated name, a selector named `file` next to the CSV file column, or `-i` with more than one input |
+| `4` | Argument validation error: no selector, a tree-dependent selector with `--stream`, CSV without `--select`, a `--select` value without `=` or with a repeated name, a selector named `file` next to the CSV file column, or `-i` with more than one file |
 
 With several files, a file that cannot be read or parsed makes the exit code `2` even if the others matched; their results are still printed. A closed output pipe (`scrape ... | head`) does not change the exit code.
 
@@ -90,6 +91,17 @@ With several files, a file that cannot be read or parsed makes the exit code `2`
 - An `https` URL stays on `https`: a redirect to `http` is refused.
 - HTTP and HTTPS proxies from the environment are used. SOCKS proxies are not supported: with a SOCKS or unparsable proxy value the fetch fails unless `NO_PROXY` excludes the host, and then its redirects are refused.
 - `--url` and `:url` decode HTML using a supported `charset` from the HTTP `Content-Type` header. They assume UTF-8 if the charset is missing or unknown. A `<meta charset>` tag alone does not change the decoding.
+
+## XML
+
+With `--xml`, files, standard input, `--url` and `-i` documents are read as XML. Names keep their case and selectors match them ignoring ASCII case. A prefix is part of the name and is escaped in a selector:
+
+```bash
+scrape --xml 'item > media\:title' feed.xml
+scrape --xml -a url 'enclosure' feed.xml
+```
+
+Malformed input is read as far as it can be; `-o html` writes XML, which must not be inserted into an HTML page.
 
 ## Input encoding
 
@@ -108,7 +120,9 @@ Files and standard input must be valid UTF-8 unless `--encoding` is given; see [
 | `:help`, `:h` | Show help |
 | `:quit`, `:q` | Exit |
 
-Any other input is run as a selector against the loaded document.
+Any other input is run as a selector against the loaded document. The first 10 matches are listed, one line each, with runs of whitespace in the text shown as one space.
+
+When standard input and output are a terminal, the line can be edited and Up and Down recall the earlier lines of the session. Ctrl-C drops the line and Ctrl-D exits. Nothing is written to disk.
 
 ## Environment
 

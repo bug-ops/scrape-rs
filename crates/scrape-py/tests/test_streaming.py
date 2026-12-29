@@ -149,11 +149,21 @@ def test_default_memory_limit_is_the_core_one():
 
 
 @pytest.mark.parametrize("written", [False, True])
-def test_stream_in_a_reference_cycle_is_collected(written):
+@pytest.mark.parametrize(
+    "register",
+    [
+        lambda stream, handler: stream.on_element("p", handler),
+        lambda stream, handler: stream.on_doctype(handler),
+        lambda stream, handler: stream.on_comment(handler),
+        lambda stream, handler: stream.on_document_end(handler),
+    ],
+    ids=["on_element", "on_doctype", "on_comment", "on_document_end"],
+)
+def test_stream_in_a_reference_cycle_is_collected(register, written):
     class Owner:
         def __init__(self):
             self.stream = StreamingSoup()
-            self.stream.on_element("p", self.handle)
+            register(self.stream, self.handle)
 
         def handle(self, _element):
             pass
@@ -167,3 +177,85 @@ def test_stream_in_a_reference_cycle_is_collected(written):
     gc.collect()
 
     assert reference() is None
+
+
+DOCUMENT_HANDLERS = [
+    ("on_doctype", b"<!DOCTYPE html><p></p>"),
+    ("on_comment", b"<p><!--c--></p>"),
+    ("on_document_end", b"<p></p>"),
+]
+
+
+@pytest.mark.parametrize(("register", "html"), DOCUMENT_HANDLERS)
+def test_exception_of_a_document_handler_is_raised_unchanged(register, html):
+    soup = StreamingSoup()
+    boom = SystemExit(3)
+
+    def fail(_argument):
+        raise boom
+
+    getattr(soup, register)(fail)
+
+    with pytest.raises(SystemExit) as caught:
+        run(soup, html)
+    assert caught.value is boom
+    with pytest.raises(RuntimeError, match="failed"):
+        soup.end()
+
+
+@pytest.mark.parametrize(("register", "html"), DOCUMENT_HANDLERS)
+def test_awaitable_returned_by_a_document_handler_is_a_type_error(register, html):
+    async def handler(_argument):
+        pass
+
+    soup = StreamingSoup()
+    getattr(soup, register)(handler)
+
+    with pytest.raises(TypeError, match="synchronous"):
+        run(soup, html)
+    with pytest.raises(RuntimeError, match="failed"):
+        soup.end()
+
+
+def test_kept_comment_and_document_end_are_rejected():
+    kept = []
+    soup = StreamingSoup()
+    soup.on_comment(kept.append)
+    soup.on_document_end(kept.append)
+
+    assert run(soup, b"<!--c-->") == b"<!--c-->"
+
+    comment, end = kept
+    for use in (
+        comment.text,
+        comment.remove,
+        lambda: comment.replace("x"),
+        lambda: end.append("x"),
+    ):
+        with pytest.raises(RuntimeError, match="inside its handler"):
+            use()
+
+
+def test_comment_kept_after_its_handler_raised_is_rejected():
+    kept = []
+    soup = StreamingSoup()
+
+    def fail(comment):
+        kept.append(comment)
+        raise ValueError("boom")
+
+    soup.on_comment(fail)
+
+    with pytest.raises(ValueError, match="boom"):
+        run(soup, b"<!--c-->")
+    with pytest.raises(RuntimeError, match="inside its handler"):
+        kept[0].text()
+
+
+def test_kept_doctype_stays_readable():
+    kept = []
+    soup = StreamingSoup()
+    soup.on_doctype(kept.append)
+    run(soup, b"<!DOCTYPE html>")
+
+    assert kept[0].name() == "html"

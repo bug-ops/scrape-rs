@@ -1,24 +1,27 @@
 //! Acceptance tests for #272 (`--url`, `--timeout`, `-o html`, `:tree`) and the #281 fetch log.
 
+#[cfg(feature = "url")]
 use std::{
     ffi::OsStr,
-    fs,
     io::{Read, Write},
     net::TcpListener,
     thread,
-    time::{Duration, Instant},
+    time::Instant,
 };
+use std::{fs, time::Duration};
 
 use assert_cmd::Command;
 use predicates::prelude::*;
 use tempfile::TempDir;
 
+#[cfg(feature = "url")]
 const LIMIT: usize = 10 * 1024 * 1024;
 
 /// The variables a proxy is read from, in the order they are checked.
 const PROXY_VARS: [&str; 6] =
     ["ALL_PROXY", "all_proxy", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"];
 
+#[cfg(feature = "url")]
 /// The name `variable` is reported under. Windows ignores the case of variable names, so the
 /// uppercase spelling, which is checked first, matches there.
 fn reported_name(variable: &str) -> String {
@@ -34,6 +37,7 @@ fn scrape() -> Command {
     cmd
 }
 
+#[cfg(feature = "url")]
 /// Serves one connection: reads the request, waits `delay`, writes `response`.
 fn serve_once(response: Vec<u8>, delay: Duration) -> String {
     let Ok(listener) = TcpListener::bind("127.0.0.1:0") else { panic!("bind failed") };
@@ -49,12 +53,14 @@ fn serve_once(response: Vec<u8>, delay: Duration) -> String {
     format!("http://{addr}")
 }
 
+#[cfg(feature = "url")]
 /// No `Content-Length`: the client has to enforce the limit while reading.
 fn response(status: &str, body: &str) -> Vec<u8> {
     format!("HTTP/1.1 {status}\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n{body}")
         .into_bytes()
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_fetches_and_extracts() {
     let url = serve_once(response("200 OK", "<h1>Remote</h1>"), Duration::ZERO);
@@ -62,6 +68,7 @@ fn test_url_fetches_and_extracts() {
     scrape().args(["--url", &url, "h1"]).assert().success().stdout("Remote\n");
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_decodes_the_charset_in_content_type() {
     // "Привет" encoded as Windows-1251, with no HTML metadata to hint at the encoding.
@@ -96,6 +103,7 @@ fn test_url_conflicts_with_files() {
         .stderr(predicate::str::contains("cannot be used with"));
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_http_error_status_exits_2() {
     let url = serve_once(response("404 Not Found", "<h1>missing</h1>"), Duration::ZERO);
@@ -108,6 +116,7 @@ fn test_url_http_error_status_exits_2() {
         .stderr(predicate::str::contains("404"));
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_body_over_limit_exits_2() {
     let body = format!("<h1>big</h1>{}", "a".repeat(LIMIT));
@@ -121,6 +130,7 @@ fn test_url_body_over_limit_exits_2() {
         .stderr(predicate::str::contains("exceeds 10485760 bytes"));
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_timeout_flag_bounds_a_slow_server() {
     let url = serve_once(response("200 OK", "<h1>late</h1>"), Duration::from_secs(20));
@@ -131,6 +141,7 @@ fn test_url_timeout_flag_bounds_a_slow_server() {
     assert!(started.elapsed() < Duration::from_secs(10), "took {:?}", started.elapsed());
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_debug_log_names_host_but_not_path_or_query() {
     let url = serve_once(response("200 OK", "<h1>x</h1>"), Duration::ZERO);
@@ -221,6 +232,7 @@ fn test_repl_tree_is_capped_at_100_lines() {
         .stdout(predicate::str::contains("... 53 more elements"));
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_malformed_redirect_does_not_leak_location_into_stderr() {
     let redirect = "HTTP/1.1 302 Found\r\nLocation: \
@@ -236,6 +248,7 @@ fn test_url_malformed_redirect_does_not_leak_location_into_stderr() {
         .stderr(predicate::str::contains("cb?code").not());
 }
 
+#[cfg(feature = "url")]
 /// A listener that no client is expected to reach.
 fn untouched_listener() -> (TcpListener, String) {
     let Ok(listener) = TcpListener::bind("127.0.0.1:0") else { panic!("bind failed") };
@@ -244,6 +257,7 @@ fn untouched_listener() -> (TcpListener, String) {
     (listener, format!("http://{addr}"))
 }
 
+#[cfg(feature = "url")]
 fn assert_proxy_is_refused(variable: &str, proxy: impl AsRef<OsStr>, message: &str) {
     let (listener, url) = untouched_listener();
     let proxy = proxy.as_ref();
@@ -260,8 +274,10 @@ fn assert_proxy_is_refused(variable: &str, proxy: impl AsRef<OsStr>, message: &s
     assert!(listener.accept().is_err(), "{variable}={}: the server was contacted", proxy.display());
 }
 
+#[cfg(feature = "url")]
 const NO_SOCKS: &str = "SOCKS proxies are not supported";
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_with_a_socks_proxy_in_any_variable_is_refused() {
     for variable in PROXY_VARS {
@@ -269,6 +285,7 @@ fn test_url_with_a_socks_proxy_in_any_variable_is_refused() {
     }
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_with_any_socks_scheme_is_refused() {
     for scheme in ["socks", "socks4", "socks4a", "socks5", "socks5h", "SOCKS5"] {
@@ -276,6 +293,7 @@ fn test_url_with_any_socks_scheme_is_refused() {
     }
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_uses_the_proxy_variable_checked_first() {
     let proxy = serve_once(response("200 OK", "<h1>Proxied</h1>"), Duration::ZERO);
@@ -297,6 +315,7 @@ fn test_url_uses_the_proxy_variable_checked_first() {
         .stderr(predicate::str::contains("SOCKS proxies are not supported"));
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_of_a_no_proxy_host_is_fetched_despite_a_socks_proxy() {
     for variable in ["NO_PROXY", "no_proxy"] {
@@ -312,6 +331,7 @@ fn test_url_of_a_no_proxy_host_is_fetched_despite_a_socks_proxy() {
     }
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_of_a_no_proxy_host_does_not_redirect_past_a_socks_proxy() {
     let (target, target_url) = untouched_listener();
@@ -334,6 +354,7 @@ fn test_url_of_a_no_proxy_host_does_not_redirect_past_a_socks_proxy() {
     assert!(target.accept().is_err(), "the redirect target was contacted");
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_repl_url_reports_a_socks_proxy() {
     let (listener, url) = untouched_listener();
@@ -349,6 +370,7 @@ fn test_repl_url_reports_a_socks_proxy() {
     assert!(listener.accept().is_err(), "the server was contacted");
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_with_an_unparsable_proxy_variable_is_refused() {
     for variable in PROXY_VARS {
@@ -360,6 +382,7 @@ fn test_url_with_an_unparsable_proxy_variable_is_refused() {
     }
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_with_any_unparsable_proxy_value_is_refused() {
     for value in
@@ -369,6 +392,7 @@ fn test_url_with_any_unparsable_proxy_value_is_refused() {
     }
 }
 
+#[cfg(feature = "url")]
 #[cfg(unix)]
 #[test]
 fn test_url_with_a_proxy_variable_that_is_not_unicode_is_refused() {
@@ -381,6 +405,7 @@ fn test_url_with_a_proxy_variable_that_is_not_unicode_is_refused() {
     );
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_ignores_an_unparsable_variable_checked_after_the_proxy() {
     let proxy = serve_once(response("200 OK", "<h1>Proxied</h1>"), Duration::ZERO);
@@ -402,6 +427,7 @@ fn test_url_ignores_an_unparsable_variable_checked_after_the_proxy() {
         .stderr(predicate::str::contains("the proxy in ALL_PROXY cannot be parsed"));
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_treats_an_empty_proxy_variable_as_unset() {
     let url = serve_once(response("200 OK", "<h1>Direct</h1>"), Duration::ZERO);
@@ -409,6 +435,7 @@ fn test_url_treats_an_empty_proxy_variable_as_unset() {
     scrape().env("ALL_PROXY", "").args(["--url", &url, "h1"]).assert().success().stdout("Direct\n");
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_of_a_no_proxy_host_is_fetched_despite_an_unparsable_variable() {
     for excluded in ["127.0.0.1", "example.com, 127.0.0.1", "127.0.*", "*"] {
@@ -424,6 +451,7 @@ fn test_url_of_a_no_proxy_host_is_fetched_despite_an_unparsable_variable() {
     }
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_of_a_no_proxy_host_does_not_redirect_past_an_unparsable_variable() {
     let (target, target_url) = untouched_listener();
@@ -445,6 +473,7 @@ fn test_url_of_a_no_proxy_host_does_not_redirect_past_an_unparsable_variable() {
     assert!(target.accept().is_err(), "the redirect target was contacted");
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_repl_url_reports_an_unparsable_proxy_variable() {
     let (listener, url) = untouched_listener();

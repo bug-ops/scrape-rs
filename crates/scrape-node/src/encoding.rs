@@ -16,6 +16,20 @@ pub struct DecodeOptions {
     pub fallback: Option<String>,
 }
 
+impl DecodeOptions {
+    /// The core form of the hints.
+    pub fn to_core(&self) -> scrape_core::DecodeOptions<'_> {
+        let mut decode = scrape_core::DecodeOptions::new();
+        if let Some(label) = &self.encoding {
+            decode = decode.label(label);
+        }
+        if let Some(fallback) = &self.fallback {
+            decode = decode.fallback(fallback);
+        }
+        decode
+    }
+}
+
 /// How a document given as bytes was decoded.
 #[napi(object)]
 #[derive(Debug, Clone)]

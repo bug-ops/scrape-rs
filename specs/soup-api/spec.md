@@ -200,10 +200,10 @@ WHEN two `Tag`s are compared, THE SYSTEM SHALL consider them equal only if they 
 **Verified by**: none found for cross-document inequality
 
 ### FR-SOUP-024: Name and attributes
-WHEN `name()`, `get(attr)`, `has_attr(attr)`, `attrs()` are called, THE SYSTEM SHALL return the stored tag name, the attribute value (exact, case-sensitive key), existence, and the full attribute map (`None` for non-elements).
+WHEN `name()`, `get(attr)`, `has_attr(attr)`, `attrs()` are called, THE SYSTEM SHALL return the stored tag name, the attribute value, existence, and the full attribute map (`None` for non-elements). The name passed to `get` and `has_attr` is matched ignoring ASCII case on HTML elements and exactly on SVG, MathML and XML elements.
 **Priority**: must
 **Source**: `tag.rs`
-**Verified by**: `tag.rs::test_tag_name`, `test_tag_get_attribute`, `test_tag_has_attr`, `test_tag_attrs`
+**Verified by**: `tag.rs::test_tag_name`, `test_tag_get_attribute`, `test_tag_has_attr`, `test_tag_attrs`, `crates/scrape-core/tests/accept_447_dom.rs`
 
 ### FR-SOUP-025: Classes
 WHEN `has_class(c)` or `classes()` is called, THE SYSTEM SHALL tokenize `class` on ASCII whitespace only and compare case-sensitively.
@@ -218,10 +218,10 @@ WHEN `text()` is called, THE SYSTEM SHALL return all descendant text concatenate
 **Verified by**: `tag.rs::test_tag_text*`, `test_text_into_*`
 
 ### FR-SOUP-027: HTML serialization
-WHEN `inner_html()` / `outer_html()` is called, THE SYSTEM SHALL serialize children / the element via `serialize_inner_html` / `serialize_node`.
+WHEN `inner_html()` / `outer_html()` is called, THE SYSTEM SHALL serialize children / the element via `serialize_inner_html` / `serialize_node`. A document from `parse_xml` is written as XML without a declaration, with explicit end tags, with tab, LF and CR in attribute values and CR in text written as character references; it need not equal the input byte for byte and MUST NOT be inserted into an HTML page.
 **Priority**: must
 **Source**: `tag.rs`; `serialize.rs`
-**Verified by**: `tag.rs::test_tag_inner_html`, `test_tag_outer_html`, `test_tag_outer_html_with_attrs`
+**Verified by**: `tag.rs::test_tag_inner_html`, `test_tag_outer_html`, `test_tag_outer_html_with_attrs`, `crates/scrape-core/tests/accept_447_xml.rs`
 
 ### FR-SOUP-028: Parent and ancestors
 WHEN `parent()`, `parents()`, `ancestors()` are called, THE SYSTEM SHALL yield only element nodes, nearest first; `ancestors()` SHALL equal `parents()`; the document/fragment root has none.
@@ -330,6 +330,12 @@ WHERE feature `encoding` is enabled (off by default, part of `full`), WHEN `Soup
 **Priority**: must
 **Source**: `crates/scrape-core/src/encoding/`
 **Verified by**: `crates/scrape-core/tests/accept_364.rs`, `tests/shared/io_cases.json`
+
+### FR-SOUP-046: Fragment from bytes
+WHERE feature `encoding` is enabled, WHEN `Soup::parse_fragment_bytes(bytes, options, context, config)` is called THE SYSTEM SHALL return the document `parse_fragment_with_config` builds from the decoded text, with the `EncodingReport`, choosing the encoding as `parse_bytes` does.
+**Priority**: must
+**Source**: `crates/scrape-core/src/soup.rs`
+**Verified by**: `crates/scrape-core/tests/accept_447_bytes.rs`
 
 ## 4. Non-Functional Requirements
 

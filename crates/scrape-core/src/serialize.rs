@@ -116,7 +116,11 @@ fn write_start(doc: &Document, id: NodeId, buf: &mut String) -> Option<(NodeId, 
                 buf.push(' ');
                 buf.push_str(attr_name);
                 buf.push_str("=\"");
-                buf.push_str(&escape_attr(attr_value));
+                if *namespace == Namespace::Xml {
+                    push_referencing_white_space(buf, &escape_attr(attr_value));
+                } else {
+                    buf.push_str(&escape_attr(attr_value));
+                }
                 buf.push('"');
             }
 
@@ -131,6 +135,11 @@ fn write_start(doc: &Document, id: NodeId, buf: &mut String) -> Option<(NodeId, 
         NodeKind::Text { content } => {
             if doc.parent(id).is_some_and(|parent| holds_raw_text(doc, parent)) {
                 buf.push_str(content);
+            } else if content.contains('\r')
+                && doc.parent(id).is_some_and(|parent| is_xml_element(doc, parent))
+            {
+                // XML reads a literal CR as a line end.
+                buf.push_str(&escape_text(content).replace('\r', "&#13;"));
             } else {
                 buf.push_str(&escape_text(content));
             }
@@ -143,6 +152,26 @@ fn write_start(doc: &Document, id: NodeId, buf: &mut String) -> Option<(NodeId, 
             None
         }
     }
+}
+
+/// Appends an escaped XML attribute value. XML reads a literal tab, line feed or CR in a value as
+/// a space, so they are written as references.
+fn push_referencing_white_space(buf: &mut String, escaped: &str) {
+    for c in escaped.chars() {
+        match c {
+            '\t' => buf.push_str("&#9;"),
+            '\n' => buf.push_str("&#10;"),
+            '\r' => buf.push_str("&#13;"),
+            _ => buf.push(c),
+        }
+    }
+}
+
+fn is_xml_element(doc: &Document, id: NodeId) -> bool {
+    matches!(
+        doc.get(id).map(|node| &node.kind),
+        Some(NodeKind::Element { namespace: Namespace::Xml, .. })
+    )
 }
 
 /// Writes the end tag of `id`, if it is an element that has one.

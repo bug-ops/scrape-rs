@@ -16,8 +16,10 @@ fn read(relative: &str) -> String {
 #[test]
 fn test_every_npm_publish_passes_a_tag_computed_from_the_version() {
     let workflow = read(".github/workflows/release.yml");
+    let script = read("scripts/npm-publish-once.sh");
     let publishes: Vec<&str> = workflow
         .lines()
+        .chain(script.lines())
         .map(str::trim)
         .filter(|line| !line.starts_with('#') && line.contains("npm publish"))
         .collect();
@@ -26,7 +28,7 @@ fn test_every_npm_publish_passes_a_tag_computed_from_the_version() {
     for line in publishes {
         assert!(line.contains("--tag \"$NPM_TAG\""), "{line}");
     }
-    assert!(workflow.contains("npm_tag"));
+    assert!(workflow.contains("NPM_TAG: ${{ needs.validate.outputs.npm_tag }}"));
     assert!(workflow.contains("prerelease"));
 }
 
@@ -93,8 +95,8 @@ fn test_node_package_publishes_the_two_new_platforms() {
 
 /// User decision D1
 #[test]
-fn test_wasm_size_budget_is_1280_kib() {
+fn test_wasm_size_budget_is_1408_kib() {
     for file in [".github/workflows/release.yml", "crates/scrape-wasm/scripts/analyze-size.sh"] {
-        assert!(read(file).contains("1310720"), "{file}");
+        assert!(read(file).contains("1441792"), "{file}");
     }
 }

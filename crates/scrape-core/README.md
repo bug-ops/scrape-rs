@@ -107,10 +107,11 @@ scrape-core = { version = "0.3", features = ["encoding", "parallel"] }
 | `encoding` | `Soup::parse_bytes`: parsing of bytes in any encoding of the WHATWG Encoding Standard | No |
 | `parallel` | Parallel batch processing via Rayon | No |
 | `streaming` | Streaming parser via lol_html, processes HTML in chunks without building a DOM | No |
+| `xml` | `Soup::parse_xml`: feeds, sitemaps and other XML, with names kept as written | No |
 | `full` | Enable all features | No |
 
 > [!TIP]
-> Start with default features for fastest compile times. Add `encoding`, `parallel`, or `streaming` when you need them.
+> Start with default features for fastest compile times. Add `encoding`, `parallel`, `streaming`, or `xml` when you need them.
 
 ## Performance
 

@@ -294,7 +294,7 @@ fn test_interactive_rejects_two_inputs() {
         .args(["-i", "a.html", "--url", "http://127.0.0.1:9"])
         .write_stdin("")
         .assert()
-        .code(4);
+        .code(2);
 }
 
 #[test]

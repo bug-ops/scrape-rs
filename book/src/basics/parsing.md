@@ -71,7 +71,7 @@ assert_eq!(soup.title().as_deref(), Some("Saved"));
 **Python**
 
 ```python
-soup = Soup.from_file("page.html")  # a str path; pathlib.Path is not accepted
+soup = Soup.from_file("page.html")  # a str or os.PathLike[str], such as pathlib.Path
 ```
 
 **Node.js**
@@ -124,7 +124,33 @@ const soup = Soup.fromBytes(bytes, { encoding: 'windows-1251' }); // also: fallb
 console.log(soup.encoding); // { name: 'windows-1251', source: 'caller', hadReplacements: false }
 ```
 
-`encoding` is `None` (`null`) for a document parsed from a string. Byte input covers whole documents only: fragments and batches take strings. The CLI has [`--encoding`](../advanced/cli.md#other-encodings).
+`encoding` is `None` (`null`) for a document parsed from a string. Fragments and batches take bytes too: `Soup::parse_fragment_bytes` (`Soup.parse_fragment_bytes`, `Soup.parseFragmentBytes`) and [`parse_batch_bytes`](../advanced/batch.md#documents-as-bytes) (`parseBatchBytes`). The CLI has [`--encoding`](../advanced/cli.md#other-encodings).
+
+## Parse XML
+
+Feeds and sitemaps are not HTML: the HTML parser lowercases names and moves elements. `parse_xml` keeps names, prefixes, `xmlns` attributes and case as written, on the same `Soup` type. In Rust it needs the `xml` feature.
+
+```rust
+use scrape_core::{Soup, SoupConfig};
+
+let feed = r#"<rss><channel><item><media:title><![CDATA[a < b]]></media:title></item></channel></rss>"#;
+let soup = Soup::parse_xml(feed, SoupConfig::default())?;
+
+let titles = soup.select_text("item > media\\:title")?;
+assert_eq!(titles, ["a < b"]);
+# Ok::<(), scrape_core::Error>(())
+```
+
+In Python it is `Soup.parse_xml(xml)`, in Node.js and WebAssembly `Soup.parseXml(xml)`. The input is text that is already decoded.
+
+- Selectors match names ignoring ASCII case. A prefix is part of the name and is written escaped, as in `media\:title`.
+- The XML declaration, the doctype and processing instructions are dropped. DTD entities are never expanded, and an unknown entity such as `&nbsp;` stays as written.
+- `:link`, form state pseudo-classes, `:lang()` and `title()` never match.
+- `to_html()` writes XML without a declaration and with explicit end tags, which need not equal the input byte for byte. Tabs and line breaks in attribute values, and carriage returns in text, are written as character references.
+
+By default malformed input is read as far as it can be: a bare `&` is text, a `<` that starts no tag, comment, CDATA section, doctype or processing instruction (`1 < 2`, `<3`, `<>`) is text, an end tag closes every element down to its ancestor, and elements open at the end are closed. A `<` before a name starts a tag, so the `<y` of `x<y and more` is not text. An unfinished tag, comment, CDATA section, doctype or processing instruction ends the input. With strict mode the first malformation is an error.
+
+**Warning:** do not insert the `to_html()` (`toHtml()`) output of an XML document into an HTML page, even for input that looks harmless as XML. HTML ends the comment `<!--> <img src=x onerror=alert(1)> -->` at `<!-->`, which makes the `img` live, and the default recovery keeps element names that an HTML parser reads as tags with attributes.
 
 ## The parser repairs broken HTML
 

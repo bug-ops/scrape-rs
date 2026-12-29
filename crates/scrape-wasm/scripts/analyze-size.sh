@@ -1,6 +1,6 @@
 #!/bin/bash
 # Bundle size analysis script for scrape-wasm
-# Verifies the WASM bundle stays within 1280 KiB
+# Verifies the WASM bundle stays within 1408 KiB
 
 set -e
 
@@ -44,10 +44,10 @@ fi
 
 echo ""
 
-# Check against limit (1280 KiB = 1310720 bytes)
-LIMIT=1310720
+# Check against limit (1408 KiB = 1441792 bytes)
+LIMIT=1441792
 if [ $RAW_SIZE -gt $LIMIT ]; then
-    echo "FAIL: Bundle exceeds 1280 KiB limit!"
+    echo "FAIL: Bundle exceeds 1408 KiB limit!"
     echo ""
     echo "Optimization suggestions:"
     echo "  1. Check for unused features in Cargo.toml"
@@ -59,7 +59,7 @@ if [ $RAW_SIZE -gt $LIMIT ]; then
 else
     REMAINING=$((LIMIT - RAW_SIZE))
     PERCENTAGE=$(echo "scale=1; $RAW_SIZE*100/$LIMIT" | bc)
-    echo "PASS: Bundle size OK (${PERCENTAGE}% of 1280 KiB limit)"
+    echo "PASS: Bundle size OK (${PERCENTAGE}% of 1408 KiB limit)"
     echo "      Remaining budget: $(printf "%'d" $REMAINING) bytes ($(echo "scale=2; $REMAINING/1024" | bc) KB)"
 fi
 

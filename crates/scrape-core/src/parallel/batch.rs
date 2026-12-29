@@ -5,6 +5,8 @@
 
 use rayon::prelude::*;
 
+#[cfg(feature = "encoding")]
+use crate::{DecodeOptions, EncodingReport};
 use crate::{ParseResult, Soup, SoupConfig};
 
 fn batch_span(documents: usize) -> tracing::span::EnteredSpan {
@@ -45,6 +47,37 @@ fn batch_span(documents: usize) -> tracing::span::EnteredSpan {
 pub fn parse_batch_with_config(documents: &[&str], config: &SoupConfig) -> Vec<ParseResult<Soup>> {
     let _span = batch_span(documents.len());
     documents.par_iter().map(|html| Soup::parse_with_config(html, config.clone())).collect()
+}
+
+/// Decodes and parses multiple documents in parallel.
+///
+/// Like [`parse_batch_with_config`], on bytes: every document gets its own result, in input order,
+/// and its own encoding, chosen as in [`Soup::parse_bytes`] with the same `options`.
+///
+/// # Examples
+///
+/// ```rust
+/// # #[cfg(all(feature = "parallel", feature = "encoding"))]
+/// # fn example() {
+/// use scrape_core::{DecodeOptions, SoupConfig, parallel::parse_batch_bytes};
+///
+/// let documents: [&[u8]; 2] = [b"<meta charset=windows-1251><p>\xcf</p>", b"<p>\xe9</p>"];
+///
+/// let results = parse_batch_bytes(&documents, &DecodeOptions::new(), &SoupConfig::default());
+///
+/// let names: Vec<_> = results.into_iter().flatten().map(|(_, report)| report.name).collect();
+/// assert_eq!(names, ["windows-1251", "windows-1252"]);
+/// # }
+/// ```
+#[cfg(feature = "encoding")]
+#[must_use]
+pub fn parse_batch_bytes(
+    documents: &[&[u8]],
+    options: &DecodeOptions<'_>,
+    config: &SoupConfig,
+) -> Vec<ParseResult<(Soup, EncodingReport)>> {
+    let _span = batch_span(documents.len());
+    documents.par_iter().map(|bytes| Soup::parse_bytes(bytes, options, config.clone())).collect()
 }
 
 #[cfg(test)]

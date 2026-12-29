@@ -89,11 +89,13 @@ impl Soup {
     /// # Examples
     ///
     /// ```rust
+    /// use std::assert_matches;
+    ///
     /// use scrape_core::{ParseError, Soup, SoupConfig};
     ///
     /// let config = SoupConfig::builder().max_depth(2).build();
     /// let result = Soup::parse_with_config("<div><div>deep</div></div>", config);
-    /// assert!(matches!(result, Err(ParseError::MaxDepthExceeded { .. })));
+    /// assert_matches!(result, Err(ParseError::MaxDepthExceeded { .. }));
     /// ```
     #[expect(
         clippy::needless_pass_by_value,
@@ -140,6 +142,72 @@ impl Soup {
     ) -> ParseResult<(Self, EncodingReport)> {
         let (text, report) = encoding::decode(bytes, options);
         Ok((Self::parse_with_config(&text, config)?, report))
+    }
+
+    /// Parses an XML document, such as a sitemap, a feed or an SVG file.
+    ///
+    /// Element and attribute names, prefixes, `xmlns` declarations and case are kept as written,
+    /// in the namespace [`Namespace::Xml`](crate::Namespace::Xml). The XML declaration, the
+    /// doctype and processing instructions are dropped, and entities that a DTD declares are never
+    /// expanded: an unknown entity such as `&nbsp;` stays as written. Text, CDATA sections and
+    /// references form one text node. Blank input yields an empty document.
+    /// [`SoupConfig::preserve_whitespace`] and [`SoupConfig::include_comments`] apply as for HTML.
+    ///
+    /// Selectors compare names ignoring ASCII case, and a prefix is written `media\:title`.
+    /// `:root` is the document element. The link and form state pseudo-classes, `:lang()` and
+    /// [`title`](Self::title) never match. [`to_html`](Self::to_html) writes XML without a
+    /// declaration and with explicit end tags, which need not equal the input byte for byte.
+    ///
+    /// **Do not insert that output into an HTML page**, even for input you consider harmless to
+    /// XML. HTML ends the comment `<!--> <img src=x onerror=alert(1)> -->` at `<!-->`, and the
+    /// recovery keeps element names that an HTML parser reads as tags with attributes.
+    ///
+    /// With [`SoupConfig::strict_mode`] the first malformation is an error. Without it the parser
+    /// recovers:
+    ///
+    /// | Input | Result |
+    /// |---|---|
+    /// | `&` that starts no reference, or a reference to a character XML forbids | kept as text |
+    /// | `<` that starts no tag, comment or the like, as in `1 < 2` or `<3` | kept as text |
+    /// | End tag of an open ancestor | closes every element down to it |
+    /// | End tag without an open element | ignored |
+    /// | Unquoted or valueless attribute | the value as written, or empty |
+    /// | Repeated attribute | the first wins |
+    /// | Elements open at the end | closed |
+    /// | Unfinished tag, comment or CDATA section | ends the input |
+    /// | Text or elements after the root element | ignored |
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ParseError::MaxDepthExceeded`](crate::ParseError::MaxDepthExceeded) if nesting
+    /// exceeds `config.max_depth`, and
+    /// [`ParseError::MalformedXml`](crate::ParseError::MalformedXml) if `config.strict_mode` is
+    /// set and the input is malformed.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use scrape_core::{Soup, SoupConfig};
+    ///
+    /// let feed = r#"<rss><item><title><![CDATA[a < b]]></title></item></rss>"#;
+    /// let soup = Soup::parse_xml(feed, SoupConfig::default())?;
+    ///
+    /// assert_eq!(soup.select_text("item > title")?, ["a < b"]);
+    /// # Ok::<(), scrape_core::Error>(())
+    /// ```
+    #[cfg(feature = "xml")]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "owned configuration is the public signature"
+    )]
+    pub fn parse_xml(xml: &str, config: SoupConfig) -> ParseResult<Self> {
+        let xml = xml.trim_prefix('\u{feff}');
+        if is_html_whitespace(xml) {
+            return Ok(Self::empty());
+        }
+        let document =
+            crate::parser::xml::parse_xml_document(xml, &config, estimate_node_count(xml))?;
+        Ok(Self { document })
     }
 
     fn empty() -> Self {
@@ -248,6 +316,40 @@ impl Soup {
         }
         let document = crate::parser::fragment::parse_fragment_impl(html, context, &config)?;
         Ok(Self { document })
+    }
+
+    /// Decodes `bytes` and parses them as a fragment inside a `context` element.
+    ///
+    /// The encoding is chosen as in [`parse_bytes`](Self::parse_bytes), and the document equals
+    /// the one [`parse_fragment_with_config`](Self::parse_fragment_with_config) builds from the
+    /// decoded text.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Soup::parse_with_config`].
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use scrape_core::{DecodeOptions, Soup, SoupConfig};
+    ///
+    /// let options = DecodeOptions::new().label("windows-1251");
+    /// let (soup, report) =
+    ///     Soup::parse_fragment_bytes(b"<td>\xcf</td>", &options, "tr", SoupConfig::default())?;
+    ///
+    /// assert_eq!(report.name, "windows-1251");
+    /// assert_eq!(soup.text(), "\u{41f}");
+    /// # Ok::<(), scrape_core::Error>(())
+    /// ```
+    #[cfg(feature = "encoding")]
+    pub fn parse_fragment_bytes(
+        bytes: &[u8],
+        options: &DecodeOptions<'_>,
+        context: &str,
+        config: SoupConfig,
+    ) -> ParseResult<(Self, EncodingReport)> {
+        let (text, report) = encoding::decode(bytes, options);
+        Ok((Self::parse_fragment_with_config(&text, context, config)?, report))
     }
 
     // ==================== Query Methods ====================
@@ -379,6 +481,8 @@ impl Soup {
     ///
     /// Returns `Some(value)` if the attribute exists, `None` if it doesn't.
     ///
+    /// The attribute name is matched as [`Tag::get`](crate::Tag::get) matches it.
+    ///
     /// # Errors
     ///
     /// Returns [`QueryError::InvalidSelector`](crate::QueryError::InvalidSelector) if the selector
@@ -490,6 +594,9 @@ impl Soup {
     }
 
     /// Returns the document as an HTML string.
+    ///
+    /// A document from `parse_xml` is written as XML, which must not be inserted into an HTML
+    /// page.
     ///
     /// # Examples
     ///

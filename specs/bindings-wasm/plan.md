@@ -38,7 +38,7 @@ Dependencies: `scrape-core` (defaults only), `wasm-bindgen`, `js-sys`, optional 
 | No threads | `parseBatch` is a sequential loop, no `parallel` feature | WASM single-threaded; use Workers | `src/lib.rs`, `Cargo.toml` |
 | No SIMD | build never enabled SIMD; related API removed in #336 | published builds never had it | `CHANGELOG.md`, `Cargo.toml` |
 | Panic hook default | feature `console_error_panic_hook` on by default | readable panics | `Cargo.toml`, `src/lib.rs` |
-| Size-optimized release | `wasm-opt -Oz` with bulk-memory and nontrapping-float-to-int | bundle < 1,310,720 bytes | `Cargo.toml` metadata |
+| Size-optimized release | `wasm-opt -Oz` with bulk-memory and nontrapping-float-to-int | bundle < 1,441,792 bytes | `Cargo.toml` metadata |
 | Web target only | release builds `--target web`; ESM `exports` | browser and edge ESM loading | `package.json`, `release.yml` |
 | Declaration drift guard | `check-dts.mjs` compares exported names of generated vs hand-written | cheap parity check | `scripts/check-dts.mjs` |
 | crate-type `cdylib` + `rlib` | `rlib` lets tests link the crate natively | integration tests in `tests/*.rs` | `Cargo.toml` |

@@ -208,7 +208,7 @@ flowchart TD
 ### T-PY-019 (gap): Accept `os.PathLike` in `from_file`
 **Spec reference**: [[spec#FR-PY-006]]
 **Acceptance criteria**:
-- [ ] `Soup.from_file(Path(...))` works; stub uses `str | os.PathLike[str]`
+- [x] `Soup.from_file(Path(...))` works; stub uses `str | os.PathLike[str]`
 **Dependencies**: T-PY-003
 **Files**: `crates/scrape-py/src/soup.rs`, `__init__.pyi`
 **Complexity**: low

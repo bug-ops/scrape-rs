@@ -7,17 +7,19 @@
 //! - [`ElementWrapper`] - Adapter implementing [`selectors::Element`] for our DOM
 
 use std::{
+    cell::Cell,
     fmt,
     hash::{Hash, Hasher},
+    ops::Range,
 };
 
-use cssparser::{BasicParseErrorKind, ParseErrorKind, SourceLocation, ToCss};
+use cssparser::{BasicParseErrorKind, ParseErrorKind, ToCss, Token};
 use selectors::{
     Element, OpaqueElement, SelectorList,
     attr::{AttrSelectorOperation, CaseSensitivity, NamespaceConstraint},
     context::{MatchingForInvalidation, NeedsSelectorFlags, QuirksMode, SelectorCaches},
     matching::{ElementSelectorFlags, MatchingContext, MatchingMode},
-    parser::{ParseRelative, Parser, SelectorImpl, SelectorParseErrorKind},
+    parser::{ParseRelative, Parser, Selector, SelectorImpl, SelectorParseErrorKind},
 };
 
 use super::{
@@ -27,7 +29,7 @@ use super::{
 };
 use crate::{
     SourcePosition, SourceSpan,
-    dom::{Document, NodeId},
+    dom::{Document, Namespace, NodeId, NodeKind},
 };
 
 macro_rules! css_newtype {
@@ -128,12 +130,48 @@ impl SelectorImpl for ScrapeSelector {
     type PseudoElement = PseudoElement;
 }
 
-/// Custom selector parser for our implementation.
-struct SelectorParser;
+/// Why the selector parser gave up.
+#[derive(Debug)]
+enum SelectorError {
+    Syntax(SelectorParseErrorKind),
+    EmptyContainsArgument,
+}
 
-impl Parser<'_> for SelectorParser {
+impl From<SelectorParseErrorKind> for SelectorError {
+    fn from(kind: SelectorParseErrorKind) -> Self {
+        Self::Syntax(kind)
+    }
+}
+
+fn unsupported() -> cssparser::ParseError<SelectorError> {
+    cssparser::ParseError::custom(SelectorError::Syntax(
+        SelectorParseErrorKind::UnsupportedPseudoClassOrElement,
+    ))
+}
+
+/// Custom selector parser for our implementation.
+struct SelectorParser<'s> {
+    source: &'s str,
+    /// The bytes of the name or argument that this parser refused itself.
+    refused: Cell<Option<Range<usize>>>,
+}
+
+impl<'s> SelectorParser<'s> {
+    fn new(source: &'s str) -> Self {
+        Self { source, refused: Cell::new(None) }
+    }
+
+    /// Refuses `name` and remembers where it stands. A name written with escapes is not a slice
+    /// of the source, and is then located like any other error.
+    fn refuse(&self, name: &str) -> cssparser::ParseError<SelectorError> {
+        self.refused.set(self.source.substr_range(name).map(Into::into));
+        unsupported()
+    }
+}
+
+impl Parser<'_> for SelectorParser<'_> {
     type Impl = ScrapeSelector;
-    type Error = SelectorParseErrorKind;
+    type Error = SelectorError;
 
     fn parse_nth_child_of(&self) -> bool {
         true
@@ -156,7 +194,7 @@ impl Parser<'_> for SelectorParser {
         &self,
         name: &str,
     ) -> Result<NonTSPseudoClass, cssparser::ParseError<Self::Error>> {
-        NonTSPseudoClass::plain(&name.to_ascii_lowercase()).ok_or_else(unsupported)
+        NonTSPseudoClass::plain(&name.to_ascii_lowercase()).ok_or_else(|| self.refuse(name))
     }
 
     fn parse_non_ts_functional_pseudo_class(
@@ -173,19 +211,33 @@ impl Parser<'_> for SelectorParser {
             })?;
             Ok(NonTSPseudoClass::Lang(ranges.into()))
         } else if name.eq_ignore_ascii_case("-scrape-contains") {
+            parser.skip_whitespace();
+            let start = parser.position().byte_index();
             let needle = parser.expect_string()?;
             if needle.is_empty() {
-                return Err(unsupported());
+                self.refused.set(Some(start..parser.position().byte_index()));
+                return Err(cssparser::ParseError::custom(SelectorError::EmptyContainsArgument));
             }
             Ok(NonTSPseudoClass::Contains(needle.as_ref().into()))
         } else {
-            Err(unsupported())
+            Err(self.refuse(name))
         }
     }
-}
 
-fn unsupported() -> cssparser::ParseError<SelectorParseErrorKind> {
-    cssparser::ParseError::custom(SelectorParseErrorKind::UnsupportedPseudoClassOrElement)
+    fn parse_pseudo_element(
+        &self,
+        name: &str,
+    ) -> Result<PseudoElement, cssparser::ParseError<Self::Error>> {
+        Err(self.refuse(name))
+    }
+
+    fn parse_functional_pseudo_element(
+        &self,
+        name: &str,
+        _arguments: &mut cssparser::Parser<'_>,
+    ) -> Result<PseudoElement, cssparser::ParseError<Self::Error>> {
+        Err(self.refuse(name))
+    }
 }
 
 /// Parses a CSS selector string into a compiled selector list.
@@ -194,29 +246,103 @@ fn unsupported() -> cssparser::ParseError<SelectorParseErrorKind> {
 ///
 /// Returns [`QueryError::InvalidSelector`] if the selector syntax is invalid.
 pub fn parse_selector(selector: &str) -> QueryResult<SelectorList<ScrapeSelector>> {
-    let mut parser = cssparser::Parser::new(selector);
+    let ours = SelectorParser::new(selector);
+    let mut input = cssparser::Parser::new(selector);
 
-    SelectorList::parse(&SelectorParser, &mut parser, ParseRelative::No).map_err(|error| {
-        let offset = parser.position().byte_index();
+    SelectorList::parse(&ours, &mut input, ParseRelative::No).map_err(|error| {
+        let range = ours.refused.take().unwrap_or_else(|| locate(&ours));
         QueryError::InvalidSelector {
             message: reason(&error.kind).to_string(),
-            span: Some(stop_span(selector, offset, parser.current_source_location())),
+            span: Some(SourceSpan::new(
+                position(selector, range.start),
+                position(selector, range.end),
+            )),
         }
     })
 }
 
-/// The span of the character the parser stopped at, empty at the end of the input.
-fn stop_span(selector: &str, offset: usize, location: SourceLocation) -> SourceSpan {
-    // `cssparser` counts lines from 0 and columns, in UTF-16 units, from 1.
-    let start = SourcePosition::new(location.line as usize + 1, location.column as usize, offset);
-    let end = selector.get(offset..).and_then(|rest| rest.chars().next()).map_or(start, |c| {
-        SourcePosition::new(start.line, start.column + c.len_utf16(), offset + c.len_utf8())
-    });
-    SourceSpan::new(start, end)
+/// Finds the token that makes the selector invalid, for the errors the parser did not refuse
+/// itself.
+///
+/// The list is parsed again item by item, which stops right after the offender; parsing the whole
+/// list skips to the next comma. A block counts as one token.
+fn locate(ours: &SelectorParser<'_>) -> Range<usize> {
+    use SelectorParseErrorKind as Kind;
+
+    let mut input = cssparser::Parser::new(ours.source);
+    let failure = loop {
+        match Selector::parse(ours, &mut input) {
+            Ok(_) => {
+                if !matches!(input.next(), Ok(Token::Comma)) {
+                    break None;
+                }
+            }
+            Err(error) => break Some(error.kind),
+        }
+    };
+    let stop = input.position().byte_index();
+
+    let mut scan = cssparser::Parser::new(ours.source);
+    let mut last = (stop..stop, false);
+    while scan.position().byte_index() < stop {
+        last = next_token(&mut scan);
+    }
+    let (last, is_block) = last;
+    if is_block {
+        return last;
+    }
+    match failure {
+        // What is missing was expected at the next token.
+        Some(ParseErrorKind::Custom(SelectorError::Syntax(
+            Kind::EmptySelector | Kind::DanglingCombinator,
+        ))) => {
+            scan.skip_whitespace();
+            next_token(&mut scan).0
+        }
+        Some(ParseErrorKind::Basic(BasicParseErrorKind::EndOfInput)) => stop..stop,
+        _ => last,
+    }
+}
+
+/// Reads one token, or a whole block, and returns its bytes and whether it is a block.
+fn next_token(input: &mut cssparser::Parser<'_>) -> (Range<usize>, bool) {
+    let start = input.position().byte_index();
+    let is_block = matches!(
+        input.next_including_whitespace_and_comments(),
+        Ok(Token::Function(_)
+            | Token::SquareBracketBlock
+            | Token::ParenthesisBlock
+            | Token::CurlyBracketBlock)
+    );
+    if is_block {
+        // The content is of no interest and reading it cannot fail.
+        let _: Result<(), cssparser::ParseError<()>> = input.parse_nested_block(|block| {
+            while block.next().is_ok() {}
+            Ok(())
+        });
+    }
+    (start..input.position().byte_index(), is_block)
+}
+
+/// The position of the byte `offset`, with lines and columns counted as CSS counts them: CR, LF,
+/// CR LF and form feed end a line, and columns are in UTF-16 units from 1.
+fn position(selector: &str, offset: usize) -> SourcePosition {
+    let mut line = 1;
+    let mut column = 1;
+    let mut chars = selector.get(..offset).unwrap_or(selector).chars().peekable();
+    while let Some(c) = chars.next() {
+        if matches!(c, '\n' | '\x0c') || c == '\r' && chars.peek() != Some(&'\n') {
+            line += 1;
+            column = 1;
+        } else {
+            column += c.len_utf16();
+        }
+    }
+    SourcePosition::new(line, column, offset)
 }
 
 /// Words a parser error ourselves, so that no internal parser state reaches public messages.
-fn reason(kind: &ParseErrorKind<SelectorParseErrorKind>) -> &'static str {
+fn reason(kind: &ParseErrorKind<SelectorError>) -> &'static str {
     use SelectorParseErrorKind as Kind;
 
     let custom = match kind {
@@ -230,7 +356,10 @@ fn reason(kind: &ParseErrorKind<SelectorParseErrorKind>) -> &'static str {
                 BasicParseErrorKind::TooManyNestedBlocks => "too many nested blocks",
             };
         }
-        ParseErrorKind::Custom(custom) => custom,
+        ParseErrorKind::Custom(SelectorError::EmptyContainsArgument) => {
+            return "the argument of :-scrape-contains() must not be empty";
+        }
+        ParseErrorKind::Custom(SelectorError::Syntax(custom)) => custom,
     };
 
     match custom {
@@ -465,13 +594,13 @@ impl Element for ElementWrapper<'_> {
         for child_id in self.doc.children(self.id) {
             if let Some(node) = self.doc.get(child_id) {
                 match &node.kind {
-                    crate::dom::NodeKind::Element { .. } => return false,
-                    crate::dom::NodeKind::Text { content } => {
+                    NodeKind::Element { .. } => return false,
+                    NodeKind::Text { content } => {
                         if !crate::parser::is_html_whitespace(content) {
                             return false;
                         }
                     }
-                    crate::dom::NodeKind::Comment { .. } => {}
+                    NodeKind::Comment { .. } => {}
                 }
             }
         }
@@ -479,13 +608,16 @@ impl Element for ElementWrapper<'_> {
     }
 
     fn is_root(&self) -> bool {
-        self.doc.root().is_some_and(|_root_id| {
-            // Walk up to find the html element
-            self.doc
-                .get(self.id)
-                .is_some_and(|node| node.kind.tag_name().is_some_and(|name| name == "html"))
-                && self.parent_element().is_none()
-        })
+        match self.doc.get(self.id).map(|node| &node.kind) {
+            Some(NodeKind::Element { namespace: Namespace::Xml, .. }) => {
+                self.doc.root() == Some(self.id)
+            }
+            // The root of a fragment is not an `html` element and does not count.
+            Some(NodeKind::Element { name, .. }) => {
+                name == "html" && self.parent_element().is_none()
+            }
+            _ => false,
+        }
     }
 
     fn apply_selector_flags(&self, _flags: ElementSelectorFlags) {
@@ -956,13 +1088,29 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_error_span_offsets_are_bytes() {
-        for (selector, stop) in [("li, \u{1d4b3}[", ""), ("\u{e9}:hover, p", ", p")] {
+    fn test_parse_error_span_covers_the_offending_token() {
+        for (selector, token) in [
+            ("li, \u{1d4b3}[", "["),
+            ("\u{e9}:hover, p", "hover"),
+            ("p::\u{e9}(1), q", "\u{e9}"),
+            ("a:h\\6fver", "h\\6fver"),
+            ("li:first-child a:hover", "hover"),
+            ("p:not(.a, ..b) q", "not(.a, ..b)"),
+            ("p:nth-child(2x) a", "nth-child(2x)"),
+            ("a >\r\n", ""),
+        ] {
             let error = parse_selector(selector).unwrap_err();
             let span = error.span().unwrap();
 
-            assert_eq!(&selector[span.start.offset..], stop, "{selector}");
-            assert_eq!(span.len(), stop.chars().next().map_or(0, char::len_utf8), "{selector}");
+            assert_eq!(&selector[span.start.offset..span.end.offset], token, "{selector}");
         }
+    }
+
+    #[test]
+    fn test_parse_error_position_counts_css_lines_and_utf16_columns() {
+        let error = parse_selector("a,\r\n\u{1d4b3}:hover").unwrap_err();
+        let span = error.span().unwrap();
+
+        assert_eq!((span.start.line, span.start.column), (2, 4));
     }
 }

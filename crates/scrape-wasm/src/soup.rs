@@ -3,13 +3,13 @@
 use std::rc::Rc;
 
 use js_sys::{Object, Reflect};
-use scrape_core::{DecodeOptions, EncodingReport, EncodingSource, Soup as CoreSoup};
+use scrape_core::{EncodingReport, EncodingSource, Soup as CoreSoup};
 use wasm_bindgen::prelude::*;
 
 use crate::{
     config::{SoupConfig, SoupConfigLike},
     error::{js_error, string_arg},
-    options::{Options, bytes_arg, extract_text},
+    options::{DecodeHints, bytes_arg, extract_text},
     selector::CompiledSelector,
     tag::Tag,
 };
@@ -86,21 +86,66 @@ impl Soup {
         >,
     ) -> Result<Self, JsValue> {
         let data = bytes_arg(&data, "data")?;
-        let options = Options::from_arg(options, "options")?;
-        let label = options.string("encoding")?;
-        let fallback = options.string("fallback")?;
+        let hints = DecodeHints::from_arg(options)?;
         let core_config = SoupConfig::core_from_arg(config)?;
-        let mut decode = DecodeOptions::new();
-        if let Some(label) = &label {
-            decode = decode.label(label);
-        }
-        if let Some(fallback) = &fallback {
-            decode = decode.fallback(fallback);
-        }
 
-        let (soup, report) =
-            CoreSoup::parse_bytes(&data, &decode, core_config).map_err(js_error)?;
-        Ok(Self { inner: Rc::new(soup), encoding: Some(report) })
+        let decoded =
+            CoreSoup::parse_bytes(&data, &hints.to_core(), core_config).map_err(js_error)?;
+        Ok(Self::from_decoded(decoded))
+    }
+
+    /// Parses an HTML fragment from bytes, detecting their encoding.
+    ///
+    /// @param data - Bytes of the fragment
+    /// @param options - Optional decoding hints, as for `fromBytes`
+    /// @param context - Optional context element name (default: "body")
+    /// @param config - Optional configuration options
+    /// @returns A document whose `encoding` says how the bytes were decoded
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an argument is rejected or the fragment fails to parse.
+    #[wasm_bindgen(js_name = "parseFragmentBytes")]
+    pub fn parse_fragment_bytes(
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array")] data: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "DecodeOptions")] options: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "string")] context: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "SoupConfig")] config: Option<
+            SoupConfigLike,
+        >,
+    ) -> Result<Self, JsValue> {
+        let data = bytes_arg(&data, "data")?;
+        let hints = DecodeHints::from_arg(options)?;
+        let context = context_arg(&context)?;
+        let core_config = SoupConfig::core_from_arg(config)?;
+        let ctx = context.as_deref().unwrap_or("body");
+
+        let decoded = CoreSoup::parse_fragment_bytes(&data, &hints.to_core(), ctx, core_config)
+            .map_err(js_error)?;
+        Ok(Self::from_decoded(decoded))
+    }
+
+    /// Parses an XML document; names and their case are kept as written.
+    ///
+    /// @param xml - XML string to parse
+    /// @param config - Optional configuration options. In strict mode malformed input is an
+    ///   error; otherwise the parser recovers
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if nesting exceeds `maxDepth`, in strict mode on malformed input, or if
+    /// an argument is rejected.
+    #[wasm_bindgen(js_name = "parseXml")]
+    pub fn parse_xml(
+        #[wasm_bindgen(unchecked_param_type = "string")] xml: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "SoupConfig")] config: Option<
+            SoupConfigLike,
+        >,
+    ) -> Result<Self, JsValue> {
+        let xml = string_arg(&xml, "xml")?;
+        let core_config = SoupConfig::core_from_arg(config)?;
+        let soup = CoreSoup::parse_xml(&xml, core_config).map_err(js_error)?;
+        Ok(Self::from_core(soup))
     }
 
     /// Get how the document was decoded.
@@ -281,11 +326,7 @@ impl Soup {
         >,
     ) -> Result<Self, JsValue> {
         let html = string_arg(&html, "html")?;
-        let context = if context.is_undefined() || context.is_null() {
-            None
-        } else {
-            Some(string_arg(&context, "context")?)
-        };
+        let context = context_arg(&context)?;
         let core_config = SoupConfig::core_from_arg(config)?;
         let ctx = context.as_deref().unwrap_or("body");
 
@@ -357,11 +398,24 @@ impl Soup {
         Self { inner: Rc::new(soup), encoding: None }
     }
 
+    /// Wraps a document that was decoded from bytes.
+    pub(crate) fn from_decoded((soup, report): (CoreSoup, EncodingReport)) -> Self {
+        Self { inner: Rc::new(soup), encoding: Some(report) }
+    }
+
     /// Returns a clone of the inner Rc for use by Tag.
     #[must_use]
     pub fn inner_rc(&self) -> Rc<CoreSoup> {
         Rc::clone(&self.inner)
     }
+}
+
+/// Reads the optional context element name of the fragment parsers.
+fn context_arg(context: &JsValue) -> Result<Option<String>, JsValue> {
+    if context.is_undefined() || context.is_null() {
+        return Ok(None);
+    }
+    string_arg(context, "context").map(Some)
 }
 
 fn report_to_js(report: EncodingReport) -> Result<JsValue, JsValue> {

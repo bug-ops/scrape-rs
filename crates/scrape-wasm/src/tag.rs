@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use js_sys::Object;
+use js_sys::{Array, Object};
 use scrape_core::{Document, NodeId, Soup as CoreSoup, Tag as CoreTag};
 use wasm_bindgen::prelude::*;
 
@@ -150,17 +150,21 @@ impl Tag {
     }
 
     /// Get all attributes as an object.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the JavaScript engine cannot create the object.
     #[wasm_bindgen(getter)]
-    pub fn attrs(&self) -> Object {
-        let obj = Object::new();
-        if let Some(node) = self.doc().get(self.id)
-            && let Some(attrs) = node.kind().attributes()
-        {
-            for (k, v) in attrs {
-                let _ = js_sys::Reflect::set(&obj, &k.into(), &v.into());
-            }
-        }
-        obj
+    pub fn attrs(&self) -> Result<Object, JsValue> {
+        let entries: Array = self
+            .as_core()
+            .attrs()
+            .into_iter()
+            .flatten()
+            .map(|(name, value)| Array::of2(&name.into(), &value.into()))
+            .collect();
+        // `fromEntries` defines own properties, so `__proto__` does not set the prototype.
+        Object::from_entries(&entries)
     }
 
     /// Check if the element has a specific class.

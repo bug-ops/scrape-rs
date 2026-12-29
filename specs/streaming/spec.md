@@ -24,7 +24,8 @@ Implementation: `crates/scrape-core/src/streaming/` (`mod.rs`, `parser.rs`, `ele
 - Building or querying a DOM from a stream (use [[../dom/spec]] / `Soup`).
 - Binding and CLI surfaces (specified in [[../bindings-python/spec]], [[../bindings-node/spec]], [[../bindings-wasm/spec]], [[../cli/spec]]).
 - Constant (O(1)) memory. Memory is NOT constant; see [[#9. Open Questions]] and NFR-PERF-STRM-001.
-- Comment, doctype, document-end and `<template>`-specific handlers, `Finished::output`, `HtmlRewriter`, `RewriterConfig` (removed in #321, CHANGELOG `[0.3.0]`).
+- `<template>`-specific handlers, `Finished::output`, `HtmlRewriter`, `RewriterConfig` (removed in #321, CHANGELOG `[0.3.0]`).
+- `on_end_tag` in the language bindings.
 - Async I/O: the API is synchronous and push-based.
 
 ## 2. User Stories
@@ -63,7 +64,7 @@ Implementation: `crates/scrape-core/src/streaming/` (`mod.rs`, `parser.rs`, `ele
 
 - **GIVEN** a finished stream
 - **WHEN** `stats()` is read
-- **THEN** it returns `StreamingStats { bytes_processed, elements_count, text_nodes_count }`.
+- **THEN** it returns `StreamingStats { bytes_processed, elements_count, text_nodes_count, passed_through }`.
 
 ## 3. Functional Requirements
 
@@ -80,7 +81,7 @@ WHEN `StreamingSoup::with_config(config)` is called, THE SYSTEM SHALL store the 
 **Verified by**: `parser.rs::tests::test_streaming_soup_with_config`
 
 ### FR-STRM-003: Config builder
-WHEN `StreamingConfig::buffer_size(n)` or `strict_mode(b)` is called, THE SYSTEM SHALL return the config with that field set; the struct SHALL be `#[non_exhaustive]` so external callers must use the builder.
+WHEN `StreamingConfig::buffer_size(n)`, `max_memory(n)`, `strict_mode(b)`, `encoding(label)` or `on_memory_limit(action)` is called, THE SYSTEM SHALL return the config with that field set; the struct SHALL be `#[non_exhaustive]` so external callers must use the builder.
 **Priority**: must
 **Source**: `streaming/config.rs`
 **Verified by**: `config.rs::tests::test_streaming_config_builder`
@@ -104,10 +105,10 @@ WHEN `on_element(selector, handler)` is called in `Idle`, THE SYSTEM SHALL parse
 **Verified by**: `tests/streaming.rs::test_streaming_element_handler`, `parser.rs::tests::test_register_multiple_handlers`
 
 ### FR-STRM-007: Invalid selector rejection
-WHEN a selector that `lol_html` does not accept is passed to `on_element`, `on_text` or `on_end_tag`, THE SYSTEM SHALL return `Error::Streaming` whose source is the `lol_html` cause.
+WHEN a selector the streaming parser does not accept is passed to `on_element`, `on_text` or `on_end_tag`, THE SYSTEM SHALL return `Error::Streaming` and register nothing. The selector is compiled by the query engine first: a selector it rejects is reported as `invalid streaming selector` with the query engine error as the cause; a selector only `lol_html` rejects carries the `lol_html` cause.
 **Priority**: must
 **Source**: `crates/scrape-core/src/streaming/failure.rs`
-**Verified by**: `tests/acceptance_270.rs::test_on_handlers_reject_invalid_selectors_without_panicking`, `tests/streaming.rs::test_streaming_empty_selector`
+**Verified by**: `tests/acceptance_270.rs::test_on_handlers_reject_invalid_selectors_without_panicking`, `tests/streaming.rs::test_streaming_empty_selector`, `crates/scrape-core/tests/accept_447_selectors.rs`
 
 ### FR-STRM-008: Text handler
 WHEN text inside an element matching the selector is parsed, THE SYSTEM SHALL invoke the text handler once per non-empty `lol_html` text chunk with the chunk as it appears in the source (character references such as `&amp;` are NOT decoded); one text node may be delivered in several calls.
@@ -116,7 +117,7 @@ WHEN text inside an element matching the selector is parsed, THE SYSTEM SHALL in
 **Verified by**: `tests/acceptance_270.rs::test_on_text_receives_matching_text_across_chunks`
 
 ### FR-STRM-009: End-tag handler
-WHEN the end tag of an element matching the selector is reached, THE SYSTEM SHALL invoke the end-tag handler with the tag name; void elements and elements closed implicitly, including by the end tag of an ancestor, SHALL never reach it. One handler instance is shared by all matched elements behind `Arc<Mutex<_>>`; a poisoned mutex is recovered.
+WHEN the end tag of an element matching the selector is reached, THE SYSTEM SHALL invoke the end-tag handler with the tag name; void elements and elements closed implicitly, including by the end tag of an ancestor, SHALL never reach it. For a selector that needs verification (FR-STRM-034) the handler is attached only to verified elements. One handler instance is shared by all matched elements behind `Arc<Mutex<_>>`; a poisoned mutex is recovered.
 **Priority**: must
 **Source**: `streaming/parser.rs:end_tag_handler`
 **Verified by**: `tests/acceptance_270.rs::test_on_end_tag_fires_for_matching_elements_only`
@@ -128,7 +129,7 @@ WHEN a tag, attribute, text node or end tag is split across `write` calls at any
 **Verified by**: `tests/acceptance_270.rs::test_on_element_tag_split_across_chunks_fires_once`, `tests/streaming.rs::test_streaming_multi_chunk`, doc-tests in `parser.rs`/`mod.rs`
 
 ### FR-STRM-011: Output sink
-WHEN `start_with_output(sink)` is used, THE SYSTEM SHALL call `sink` with rewritten bytes as `lol_html` produces them; WHEN `start()` is used the output SHALL be discarded (`|_| {}`).
+WHEN `start_with_output(sink)` is used, THE SYSTEM SHALL call `sink` with rewritten bytes as `lol_html` produces them, and with the unchanged input after pass-through (FR-STRM-031); WHEN `start()` is used the output SHALL be discarded (`|_| {}`).
 **Priority**: must
 **Source**: `streaming/parser.rs:start`, `start_with_output`
 **Verified by**: `tests/acceptance_270.rs::test_start_with_output_streams_rewritten_bytes`, `tests/streaming.rs::test_streaming_element_modification`
@@ -170,7 +171,7 @@ THE SYSTEM SHALL report `elements_count` as the number of element-handler invoca
 **Verified by**: `tests/streaming.rs::test_streaming_selector_specificity`; multi-handler double count: none found
 
 ### FR-STRM-018: Text-node statistics
-THE SYSTEM SHALL report `text_nodes_count` as the number of times a text handler observed `chunk.last_in_text_node()`, i.e. one per complete text node per registered text handler.
+THE SYSTEM SHALL report `text_nodes_count` as the number of times a text handler observed `chunk.last_in_text_node()` for text it was allowed to receive, i.e. one per complete text node per registered text handler.
 **Priority**: should
 **Source**: `streaming/parser.rs:text_handler`
 **Verified by**: `tests/acceptance_270.rs::test_on_text_receives_matching_text_across_chunks`
@@ -212,19 +213,19 @@ THE SYSTEM SHALL keep `StreamingSoup<Processing>` `Send`: handlers require `Send
 **Verified by**: `tests/acceptance_270.rs::test_streaming_soup_processing_is_send`
 
 ### FR-STRM-025: Charset adjustment
-THE SYSTEM SHALL enable `with_adjust_charset_on_meta_tag(true)` so a `<meta charset>` can switch decoding for text handlers.
+WHEN neither a byte order mark nor a known encoding label is given THE SYSTEM SHALL let a `<meta charset>` switch decoding for handlers (`adjust_charset_on_meta_tag`).
 **Priority**: could
 **Source**: `streaming/parser.rs:start_with_output`
-**Verified by**: none found
+**Verified by**: `crates/scrape-core/tests/accept_447_stream_api.rs`
 
 ### FR-STRM-026: Feature gating and error variants
-WHERE the `streaming` feature is disabled, THE SYSTEM SHALL not compile the module nor the `InvalidStreamingState`, `HandlerError`, `Streaming` and `StreamingMemoryLimit` variants of `Error`.
+WHERE the `streaming` feature is disabled, THE SYSTEM SHALL not compile the module nor the `InvalidStreamingState`, `HandlerError`, `Streaming` and `StreamingMemoryLimit` variants of `Error`. The feature enables `lol_html` and `encoding_rs`.
 **Priority**: must
 **Source**: `crates/scrape-core/src/error.rs`
 **Verified by**: CI feature matrix (default vs all-features); no dedicated test
 
 ### FR-STRM-027: Memory limit
-WHEN the memory accounted by `lol_html` exceeds `StreamingConfig::max_memory` THE SYSTEM SHALL return `Error::StreamingMemoryLimit` and every later call SHALL return `InvalidStreamingState`. Accounted are an unfinished tag or comment that a handler has to see whole, and every element without its own end tag so far (up to 128 bytes each, selected or not); document length alone does not count.
+WHEN the memory accounted by `lol_html` exceeds `StreamingConfig::max_memory` and the action is `Fail` THE SYSTEM SHALL return `Error::StreamingMemoryLimit` and every later call SHALL return `InvalidStreamingState`. Accounted are an unfinished tag or comment that a handler has to see whole (with `on_comment` or `on_doctype`, any comment or doctype), and every element without its own end tag so far (up to 128 bytes each, selected or not); document length alone does not count.
 **Priority**: must
 **Source**: `crates/scrape-core/src/streaming/config.rs`
 **Verified by**: `crates/scrape-core/tests/accept_359.rs`
@@ -235,6 +236,42 @@ WHEN `StreamingElement::detach` is called THE SYSTEM SHALL return an owned `Deta
 **Source**: `crates/scrape-core/src/streaming/detached.rs`
 **Verified by**: `crates/scrape-core/tests/accept_372.rs`
 
+### FR-STRM-029: Stream slot
+THE SYSTEM SHALL provide `streaming::StreamSlot`, the runtime form of the lifecycle for owners that hold a stream behind a shared reference, with the states idle, running, busy, ended and failed. `register` SHALL run only when idle. `take(start)` SHALL hand out the processor from idle or running and leave the slot busy. `restore`, `finish` and `fail` SHALL set the state and return the replaced one, so that the owner can drop it after releasing its lock. A refused call SHALL return `SlotRefusal::{Started, Busy, Ended, Failed}` with the messages `handlers must be registered before the first write`, `the stream cannot be used while it processes a chunk`, `the stream has ended` and `the stream failed on an earlier call`. A panic in `start` SHALL leave the slot failed. All three bindings SHALL use this type.
+**Priority**: must
+**Source**: `crates/scrape-core/src/streaming/slot.rs`
+**Verified by**: `crates/scrape-core/tests/accept_447_slot.rs`
+
+### FR-STRM-030: Input encoding
+WHEN `StreamingConfig::encoding(label)` is set THE SYSTEM SHALL choose the encoding in the order byte order mark, label, `meta` declaration, UTF-8; a byte order mark or a known label SHALL turn the `meta` adjustment off, and an unknown label SHALL be ignored. The rewriter SHALL be built by the first `write` or `end` that decides the byte order mark, holding the bytes of a mark split over chunks, which are part of the output. WHEN the declared encoding is not ASCII-compatible (UTF-16, ISO-2022-JP, replacement) THE SYSTEM SHALL return `Error::Streaming` from that call and fail the stream.
+**Priority**: must
+**Source**: `crates/scrape-core/src/streaming/{config,parser}.rs`
+**Verified by**: `crates/scrape-core/tests/accept_447_stream_api.rs`
+
+### FR-STRM-031: Pass-through at the memory limit
+WHERE `StreamingConfig::on_memory_limit(MemoryLimitAction::PassThrough)` is set, WHEN the memory limit is reached THE SYSTEM SHALL write everything accepted and not yet emitted to the sink unchanged, copy later chunks to the sink, return `Ok` from `write` and `end`, run no handler again (`on_document_end` included) and report `passed_through` on `StreamingSoup<Processing>::passed_through()` and `StreamingStats::passed_through`. Without edits the output SHALL equal the input, except for text read by a text handler, which is decoded and encoded again. What is emitted of an element that a handler was removing or replacing at that moment is undefined. The default `MemoryLimitAction::Fail` behaves as FR-STRM-027. The documentation SHALL warn against using pass-through with handlers that remove unsafe content.
+**Priority**: must
+**Source**: `crates/scrape-core/src/streaming/{config,parser}.rs`
+**Verified by**: `crates/scrape-core/tests/accept_447_stream_api.rs`
+
+### FR-STRM-032: Document handlers
+WHEN `on_doctype`, `on_comment` or `on_document_end` is registered in `Idle` THE SYSTEM SHALL call the handler with an owned view (`StreamingDoctype`: `name`, `public_id`, `system_id`, read only; `StreamingComment`: `text`, `remove`, `replace`, the last edit wins; `StreamingDocumentEnd`: `append`) and apply the edits after it returns. `on_comment` sees every comment of the document; `on_document_end` runs once, inside `end`. Handler errors behave as FR-STRM-012/013, and `elements_count` does not count these handlers.
+**Priority**: must
+**Source**: `crates/scrape-core/src/streaming/document.rs`
+**Verified by**: `crates/scrape-core/tests/accept_447_stream_api.rs`
+
+### FR-STRM-033: Selectors that depend on the tree
+WHEN a selector passed to `on_element`, `on_text` or `on_end_tag` depends on other elements (a combinator or a positional pseudo-class, in any member of the list) THE SYSTEM SHALL return `Error::Streaming` and register nothing.
+**Priority**: must
+**Source**: `crates/scrape-core/src/streaming/selector.rs`
+**Verified by**: `crates/scrape-core/tests/accept_447_selectors.rs`
+
+### FR-STRM-034: Decoded attribute values in selectors
+WHEN a selector compares an attribute, class or id value THE SYSTEM SHALL compare the decoded value: it SHALL widen the `lol_html` selector with candidates, typed as the list member is, for values that hold `&` or a carriage return in the source, and verify each reached element with the query engine before any user handler edits it. Text handlers SHALL receive text while a verified matching element is open. Two limits are documented: a non-ASCII operand matches reliably only when the page is UTF-8 or the encoding comes from the label or a byte order mark; and a value selector without a type (`.row`, `[title=x]`) makes the attributes of every tag count against `max_memory`.
+**Priority**: must
+**Source**: `crates/scrape-core/src/streaming/{selector,attribute_value}.rs`
+**Verified by**: `crates/scrape-core/tests/accept_447_selectors.rs`
+
 ## 4. Non-Functional Requirements
 
 ### NFR-PERF-STRM-001: Memory is bounded by nesting depth and unterminated tokens, not constant
@@ -242,6 +279,9 @@ Memory SHALL grow with the number of unclosed elements and with the length of an
 
 ### NFR-PERF-STRM-002: Throughput benchmarks
 `benches/streaming.rs` (init, registration, transitions, writes, memory overhead of the typestate) and `benches/streaming_memory.rs` (streaming vs single-shot parse at multiple sizes, chunked, text extraction) SHALL exist; both are no-ops (`dummy_bench`) when the feature is off.
+
+### NFR-PERF-STRM-003: Cost of decoded-value verification
+Against the implementation without verification, `p.item`, `p#main`, `div.c7`, `a[href^="/"]` and `.row` SHALL be at most 25% slower, and selectors that compare no value at most 5% slower. For match-heavy input (every record matches) the accepted ceiling is 1.3x for `on_element` and 1.55x for `on_text`. Bench group: `streaming_value_selectors` in `benches/streaming.rs`.
 
 ### NFR-SEC-STRM-001: Untrusted input needs a caller-side cap
 No input size, nesting or token-length limit is enforced by the wrapper; callers SHALL cap input for untrusted HTML (module docs).
@@ -267,18 +307,21 @@ Streaming is available from Rust, the Python, Node.js and WASM bindings, and the
 |------|------|-------|
 | `StreamingSoup<S: StreamingState>` | struct, data = `S::Data` | `Idle`->`IdleData{config, handlers}`, `Processing`->`ProcessingData{rewriter, bytes_processed, elements, text_nodes}`, `Finished`->`StreamingStats` |
 | `state::{Idle, Processing, Finished}` | unit structs | sealed via `private::Sealed` |
-| `StreamingConfig` | `#[non_exhaustive]` struct | `buffer_size: usize = 8192`, `strict_mode: bool = false` |
-| `StreamingStats` | struct (`Default`, `Clone`, `Debug`) | `bytes_processed`, `elements_count`, `text_nodes_count` (all `usize`) |
+| `StreamingConfig` | `#[non_exhaustive]` struct | `buffer_size = 8192`, `strict_mode = false`, `max_memory = 64 MiB`, `encoding: Option<String>`, `on_memory_limit: MemoryLimitAction` |
+| `StreamSlot`, `SlotRefusal` | struct over a private enum; error enum | FR-STRM-029 |
+| `StreamingDoctype`, `StreamingComment`, `StreamingDocumentEnd` | owned views | FR-STRM-032 |
+| `StreamingStats` | struct (`Default`, `Clone`, `Debug`) | `bytes_processed`, `elements_count`, `text_nodes_count` (all `usize`), `passed_through: bool` |
 | `StreamingElement<'r,'s,'e>` | wrapper | holds `&'e mut lol_html::send::Element` |
 | `ContentType` | enum `{Text, Html}` | `Copy`, converts to `lol_html::html_content::ContentType` |
 | `Handler` (`pub`, in `pub(crate)` module) | enum `{Element, Text, EndTag}` | boxed `FnMut + Send` closures; `Registration = (Selector, Handler)` |
-| `RewriterSlot` | private enum `{Active(Box<Rewriter>), Failed}` | poison marker |
+| `Stage` | private enum `{Unbuilt, Rewriting, PassingThrough}` | `None` after a failed call |
 
 ## 6. Edge Cases and Error Handling
 
 | Case | Behavior | Evidence |
 |------|----------|----------|
-| Empty/invalid selector | `Error::Streaming`, no panic | `acceptance_270.rs` |
+| Empty, invalid or tree-dependent selector | `Error::Streaming`, no panic | `acceptance_270.rs`, `accept_447_selectors.rs` |
+| UTF-16 byte order mark or label | `Error::Streaming`, stream failed | `accept_447_stream_api.rs` |
 | Handler returns own `Error` | Returned unchanged from `write`/`end` | `acceptance_270.rs` |
 | Any write/end after failure | `InvalidStreamingState("the stream failed on an earlier chunk")` | `acceptance_270.rs` |
 | `buffer_size = usize::MAX` | Clamped to 1 MiB preallocation | `parser.rs` test |

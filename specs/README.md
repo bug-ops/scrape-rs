@@ -23,16 +23,16 @@ Reverse-engineered SDD package for scrape-rs 0.3.0 (release/v0.3.0). Every requi
 | Capability | Scope | spec | plan | tasks | FRs |
 |---|---|---|---|---|---|
 | dom | Arena DOM and typestate lifecycle | [[dom/spec]] | [[dom/plan]] | [[dom/tasks]] | 32 |
-| parser | html5ever TreeSink parser, fragments, strict mode, max_depth | [[parser/spec]] | [[parser/plan]] | [[parser/tasks]] | 37 |
-| query | CSS selectors, find/filter, explain, extraction | [[query/spec]] | [[query/plan]] | [[query/tasks]] | 44 |
-| soup-api | Soup, SoupConfig, Tag, serialization, errors | [[soup-api/spec]] | [[soup-api/plan]] | [[soup-api/tasks]] | 45 |
-| streaming | lol_html streaming parser | [[streaming/spec]] | [[streaming/plan]] | [[streaming/tasks]] | 28 |
-| parallel | rayon batch parsing | [[parallel/spec]] | [[parallel/plan]] | [[parallel/tasks]] | 10 |
-| cli | scrape binary, REPL, output formats | [[cli/spec]] | [[cli/plan]] | [[cli/tasks]] | 57 |
-| bindings-python | PyO3 package plus cross-binding parity matrix | [[bindings-python/spec]] | [[bindings-python/plan]] | [[bindings-python/tasks]] | 33 |
-| bindings-node | napi-rs package | [[bindings-node/spec]] | [[bindings-node/plan]] | [[bindings-node/tasks]] | 28 |
-| bindings-wasm | wasm-bindgen package | [[bindings-wasm/spec]] | [[bindings-wasm/plan]] | [[bindings-wasm/tasks]] | 26 |
-| build-ci | mise tasks, CI, fuzz, benches | [[build-ci/spec]] | [[build-ci/plan]] | [[build-ci/tasks]] | 37 |
+| parser | html5ever TreeSink parser, fragments, strict mode, max_depth | [[parser/spec]] | [[parser/plan]] | [[parser/tasks]] | 40 |
+| query | CSS selectors, find/filter, explain, extraction | [[query/spec]] | [[query/plan]] | [[query/tasks]] | 45 |
+| soup-api | Soup, SoupConfig, Tag, serialization, errors | [[soup-api/spec]] | [[soup-api/plan]] | [[soup-api/tasks]] | 46 |
+| streaming | lol_html streaming parser | [[streaming/spec]] | [[streaming/plan]] | [[streaming/tasks]] | 34 |
+| parallel | rayon batch parsing | [[parallel/spec]] | [[parallel/plan]] | [[parallel/tasks]] | 11 |
+| cli | scrape binary, REPL, output formats | [[cli/spec]] | [[cli/plan]] | [[cli/tasks]] | 59 |
+| bindings-python | PyO3 package plus cross-binding parity matrix | [[bindings-python/spec]] | [[bindings-python/plan]] | [[bindings-python/tasks]] | 35 |
+| bindings-node | napi-rs package | [[bindings-node/spec]] | [[bindings-node/plan]] | [[bindings-node/tasks]] | 30 |
+| bindings-wasm | wasm-bindgen package | [[bindings-wasm/spec]] | [[bindings-wasm/plan]] | [[bindings-wasm/tasks]] | 27 |
+| build-ci | mise tasks, CI, fuzz, benches | [[build-ci/spec]] | [[build-ci/plan]] | [[build-ci/tasks]] | 38 |
 | release | Tag-driven multi-registry release | [[release/spec]] | [[release/plan]] | [[release/tasks]] | 27 |
 
 The `simd` capability is retired ([[simd/spec]]).

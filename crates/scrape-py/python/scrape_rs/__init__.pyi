@@ -1,5 +1,6 @@
 """Type stubs for scrape_rs."""
 
+import os
 from collections.abc import Callable, Iterator
 from typing import Literal, TypeVar, overload
 
@@ -282,13 +283,13 @@ class Soup:
 
     @staticmethod
     def from_file(
-        path: str,
+        path: str | os.PathLike[str],
         config: SoupConfig | None = None,
     ) -> Soup:
         """Parse HTML from a file.
 
         Args:
-            path: Path to the HTML file.
+            path: Path to the HTML file, as `str` or `os.PathLike[str]`.
             config: Optional parsing configuration.
 
         Returns:
@@ -388,6 +389,50 @@ class Soup:
 
     def select(self, selector: str) -> list[Tag]:
         """Find all elements matching a CSS selector (alias for find_all)."""
+        ...
+
+    @staticmethod
+    def parse_fragment_bytes(
+        data: bytes,
+        encoding: str | None = None,
+        *,
+        context: str | None = None,
+        fallback: str | None = None,
+        config: SoupConfig | None = None,
+    ) -> Soup:
+        """Parse an HTML fragment from bytes, detecting their encoding.
+
+        Args:
+            data: Bytes of the fragment.
+            encoding: As for `from_bytes`.
+            context: Optional context element name (default: "body").
+            fallback: As for `from_bytes`.
+            config: Optional parsing configuration.
+
+        Returns:
+            A new Soup instance whose `encoding` says how the bytes were decoded.
+
+        Raises:
+            ValueError: If the fragment fails to parse.
+        """
+        ...
+
+    @staticmethod
+    def parse_xml(xml: str, config: SoupConfig | None = None) -> Soup:
+        """Parse an XML document; names and their case are kept as written.
+
+        Args:
+            xml: XML string to parse.
+            config: Optional parsing configuration. In strict mode malformed
+                input is an error; otherwise the parser recovers.
+
+        Returns:
+            A new Soup instance.
+
+        Raises:
+            ValueError: If nesting exceeds `max_depth`, or in strict mode on
+                malformed input.
+        """
         ...
 
     @staticmethod
@@ -498,6 +543,50 @@ class StreamingElement:
         """Remove the element but keep its content."""
         ...
 
+class StreamingDoctype:
+    """The doctype declaration a handler of `StreamingSoup.on_doctype` receives."""
+
+    def name(self) -> str | None:
+        """Get the name, lowercased."""
+        ...
+
+    def public_id(self) -> str | None:
+        """Get the public identifier."""
+        ...
+
+    def system_id(self) -> str | None:
+        """Get the system identifier."""
+        ...
+
+class StreamingComment:
+    """The comment a handler of `StreamingSoup.on_comment` receives.
+
+    Its edits are applied when the handler returns. Every method raises
+    RuntimeError once the handler has returned.
+    """
+
+    def text(self) -> str:
+        """Get the text between `<!--` and `-->`, as written in the source."""
+        ...
+
+    def remove(self) -> None:
+        """Remove the comment from the output."""
+        ...
+
+    def replace(self, content: str, *, html: bool = False) -> None:
+        """Replace the whole comment, escaping the content unless `html` is true."""
+        ...
+
+class StreamingDocumentEnd:
+    """The end of the document, as a handler of `on_document_end` receives it.
+
+    Every method raises RuntimeError once the handler has returned.
+    """
+
+    def append(self, content: str, *, html: bool = False) -> None:
+        """Append after everything the input produced, escaped unless `html` is true."""
+        ...
+
 class StreamingSoup:
     """Parses and rewrites HTML chunk by chunk without building a document.
 
@@ -505,12 +594,40 @@ class StreamingSoup:
     `write` and `end` return, put together, are the rewritten document. An
     exception of a handler ends the stream, and `write` or `end` raises it.
 
-    Attribute selectors compare values as written in the source, and text arrives
-    undecoded.
+    Selectors are matched from the start tag alone, so combinators and
+    pseudo-classes that depend on other elements, such as `:first-child`, are
+    rejected. Character references in attribute values are decoded before the
+    comparison. Text arrives undecoded.
     """
 
-    def __init__(self, *, max_memory: int = 67108864) -> None:
-        """Create a stream that holds at most `max_memory` bytes."""
+    def __init__(
+        self,
+        *,
+        max_memory: int = 67108864,
+        encoding: str | None = None,
+        pass_through_on_memory_limit: bool = False,
+    ) -> None:
+        """Create a stream.
+
+        Args:
+            max_memory: Limit of the memory the parser holds, in bytes.
+            encoding: Label of the encoding of the input, such as the charset of
+                a Content-Type header. A byte order mark wins over it, and it
+                wins over a `meta` declaration. A label that names no encoding
+                is ignored.
+            pass_through_on_memory_limit: At the memory limit, copy the rest of
+                the input to the output unchanged instead of failing. No handler
+                runs on the rest, so do not use it with handlers that remove
+                unsafe content.
+        """
+        ...
+
+    @property
+    def passed_through(self) -> bool:
+        """Whether input is copied unchanged because the memory limit was reached.
+
+        Inside a handler, the value from before the current call.
+        """
         ...
 
     def on_element(self, selector: str, handler: Callable[[StreamingElement], object]) -> None:
@@ -533,6 +650,35 @@ class StreamingSoup:
 
         Raises:
             ValueError: If the selector is rejected.
+            TypeError: If the handler is not callable.
+            RuntimeError: If a chunk has been written already.
+        """
+        ...
+
+    def on_doctype(self, handler: Callable[[StreamingDoctype], object]) -> None:
+        """Call `handler` for the doctype declaration.
+
+        Raises:
+            TypeError: If the handler is not callable.
+            RuntimeError: If a chunk has been written already.
+        """
+        ...
+
+    def on_comment(self, handler: Callable[[StreamingComment], object]) -> None:
+        """Call `handler` for every comment of the document.
+
+        Raises:
+            TypeError: If the handler is not callable.
+            RuntimeError: If a chunk has been written already.
+        """
+        ...
+
+    def on_document_end(self, handler: Callable[[StreamingDocumentEnd], object]) -> None:
+        """Call `handler` once, inside `end`, where content can be appended.
+
+        It does not run if the stream passed the input through.
+
+        Raises:
             TypeError: If the handler is not callable.
             RuntimeError: If a chunk has been written already.
         """
@@ -566,6 +712,33 @@ def parse_batch(
 
     Args:
         documents: List of HTML strings to parse.
+        n_threads: Optional number of threads (defaults to CPU count).
+        config: Optional parsing configuration, applied to every document.
+
+    Returns:
+        List of Soup instances in the same order as input.
+
+    Raises:
+        ValueError: If a document fails to parse; names the first failing index.
+        RuntimeError: If the thread pool cannot be created.
+    """
+    ...
+
+def parse_batch_bytes(
+    documents: list[bytes],
+    encoding: str | None = None,
+    *,
+    fallback: str | None = None,
+    n_threads: int | None = None,
+    config: SoupConfig | None = None,
+) -> list[Soup]:
+    """Decode and parse multiple HTML documents given as bytes, in parallel.
+
+    Args:
+        documents: List of documents, each as bytes.
+        encoding: Label from the transport, applied to every document, as for
+            `Soup.from_bytes`.
+        fallback: Encoding used when nothing declares one.
         n_threads: Optional number of threads (defaults to CPU count).
         config: Optional parsing configuration, applied to every document.
 

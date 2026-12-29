@@ -76,10 +76,10 @@ WHEN a caller invokes `CompiledSelector::compile(s)` or `compile_selector(s)` wi
 **Verified by**: `compiled.rs` tests `test_compile_valid_selector`, `test_compile_selector_function`, `test_selector_list_accessor`
 
 ### FR-QRY-002: Report invalid selectors as a typed error
-WHEN the selector string cannot be parsed, THE SYSTEM SHALL return `QueryError::InvalidSelector` with a span: line and column are 1-based, columns in UTF-16 units; `offset` is the byte offset in the selector. The position is where parsing stopped: the end of the list item that failed (its comma, or the end of the selector), not the offending token, because `cssparser` reports nothing better. The span covers that comma and is empty at the end of the input. `Display` is `invalid selector at line L, column C: <reason>`; the reason is this crate's own wording for the parser error kind, meant for people and not stable.
+WHEN the selector string cannot be parsed, THE SYSTEM SHALL return `QueryError::InvalidSelector` with a span: line and column are 1-based, columns in UTF-16 units, offsets in bytes from 0. The span SHALL cover the offending token and be empty at the end of the input; an error inside `[...]` or a functional pseudo-class covers that whole construct, except that an unsupported name inside it is covered alone. `Display` is `invalid selector at line L, column C: <reason>`; the reason is this crate's own wording, meant for people and not stable.
 **Priority**: must
 **Source**: `crates/scrape-core/src/query/selector.rs` (`parse_selector`); `query/error.rs`
-**Verified by**: `compiled.rs::test_compile_invalid_selector_returns_error`; `tests/phase19_edge_cases.rs` (`test_empty_selector_error`, `test_malformed_bracket_selector`, `test_invalid_pseudo_class`, `test_invalid_combinator_sequence`); `tests/acceptance_274.rs::test_find_invalid_identifier_is_an_error`
+**Verified by**: `compiled.rs::test_compile_invalid_selector_returns_error`; `tests/phase19_edge_cases.rs` (`test_empty_selector_error`, `test_malformed_bracket_selector`, `test_invalid_pseudo_class`, `test_invalid_combinator_sequence`); `tests/acceptance_274.rs::test_find_invalid_identifier_is_an_error`, `crates/scrape-core/tests/accept_447_selectors.rs`
 
 ### FR-QRY-003: Expose the original selector text and be cloneable
 WHEN a caller reads `CompiledSelector::source()`, THE SYSTEM SHALL return the exact string passed to `compile`; `CompiledSelector` SHALL be `Clone` and `Debug` and usable against any number of documents.
@@ -94,7 +94,7 @@ WHEN a selector uses type, universal, class, id or attribute selectors (with the
 **Verified by**: `crates/scrape-core/tests/accept_363.rs`, `accept_370.rs`, `accept_371.rs`, `tests/shared/test_cases.json`
 
 ### FR-QRY-005: `:link` and `:any-link`
-WHEN a selector contains `:link` or `:any-link`, THE SYSTEM SHALL match only `a`, `area` or `link` elements that carry an `href` attribute.
+WHEN a selector contains `:link` or `:any-link`, THE SYSTEM SHALL match only `a`, `area` or `link` elements of HTML, SVG or MathML that carry an `href` attribute; XML elements never match.
 **Priority**: should
 **Source**: `query/selector.rs` (`NonTSPseudoClass`, `match_non_ts_pseudo_class`, `is_link`)
 **Verified by**: none found
@@ -202,10 +202,10 @@ WHEN `select_text(doc, selector)` or `select_text_within(doc, scope, selector)` 
 **Verified by**: `extraction.rs` tests `test_select_text_*`, `test_select_text_within`
 
 ### FR-QRY-023: Extract attributes by selector
-WHEN `select_attr(doc, selector, attr)` or `select_attr_within` is called, THE SYSTEM SHALL return one `Option<String>` per match, `Some(value)` if the element has the attribute (exact, case-sensitive key lookup) and `None` otherwise.
+WHEN `select_attr(doc, selector, attr)` or `select_attr_within` is called, THE SYSTEM SHALL return one `Option<String>` per match, `Some(value)` if the element has the attribute and `None` otherwise. The name is looked up ignoring ASCII case on HTML elements and exactly on SVG, MathML and XML elements.
 **Priority**: must
 **Source**: `query/extraction.rs` (`select_attr`, `select_attr_within`, `extract_attr`)
-**Verified by**: `extraction.rs` tests `test_select_attr_*`, `test_select_attr_within`
+**Verified by**: `extraction.rs` tests `test_select_attr_*`, `test_select_attr_within`, `crates/scrape-core/tests/accept_447_dom.rs`
 
 ### FR-QRY-024: Extraction propagates selector errors
 WHEN the selector passed to an extraction function is invalid, THE SYSTEM SHALL return `Err(QueryError::InvalidSelector)`; when nothing matches it SHALL return `Ok(vec![])`.
@@ -220,10 +220,10 @@ WHEN a caller chains `Filter::new().tag(..).class(..).id(..).has_attr(..).attr(.
 **Verified by**: `filter.rs` tests `test_filter_new`, `test_filter_tag`, `test_filter_class`, `test_filter_id`, `test_filter_has_attr`, `test_filter_attr`, `test_filter_equality`, `test_filter_clone`
 
 ### FR-QRY-026: `Filter::matches` semantics
-WHEN `Filter::matches(doc, id)` is called, THE SYSTEM SHALL return `true` only for element nodes where: the tag equals (ASCII case-insensitive) the tag criterion; the `id` attribute equals the id criterion exactly; every required class is an ASCII-whitespace-delimited token (case-sensitive); every attribute criterion exists and, if a value is given, equals it exactly (case-sensitive name and value).
+WHEN `Filter::matches(doc, id)` is called, THE SYSTEM SHALL return `true` only for element nodes where: the tag equals (ASCII case-insensitive) the tag criterion; the `id` attribute equals the id criterion exactly; every required class is an ASCII-whitespace-delimited token (case-sensitive); every attribute criterion exists and, if a value is given, equals it exactly. Criterion names are looked up as `Tag::get` looks them up (FR-SOUP-024).
 **Priority**: must
 **Source**: `query/filter.rs` (`Filter::matches`)
-**Verified by**: `filter.rs` tests `test_filter_matches_*`, `test_filter_not_matches_*`, `test_empty_filter_matches_all_elements`
+**Verified by**: `filter.rs` tests `test_filter_matches_*`, `test_filter_not_matches_*`, `test_empty_filter_matches_all_elements`, `crates/scrape-core/tests/accept_447_dom.rs`
 
 ### FR-QRY-027: `Filter::is_empty`
 WHEN a filter has no tag, classes, id or attributes, THE SYSTEM SHALL report `is_empty() == true`, and such a filter SHALL match every element (and no text or comment node).
@@ -316,22 +316,28 @@ WHEN `:checked`, `:selected` (extension: `option[selected]`), `:disabled`, `:ena
 **Verified by**: `crates/scrape-core/tests/accept_371.rs`, `query/pseudo.rs` tests
 
 ### FR-QRY-042: Language pseudo-class
-WHEN `:lang(list)` is matched THE SYSTEM SHALL compare, by RFC 4647 extended filtering, the language of the nearest `lang` or `xml:lang` (HTML elements read `lang` first, SVG and MathML elements `xml:lang` first) for HTML elements, ignoring a `content-language` `meta`.
+WHEN `:lang(list)` is matched THE SYSTEM SHALL compare, by RFC 4647 extended filtering, the language of the nearest `lang` or `xml:lang` (HTML elements read `lang` first, SVG and MathML elements `xml:lang` first) for HTML elements, ignoring a `content-language` `meta`. Elements of an XML document never match.
 **Priority**: must
 **Source**: `crates/scrape-core/src/query/pseudo.rs`
 **Verified by**: `query/pseudo.rs` tests, `crates/scrape-core/tests/accept_371.rs`
 
 ### FR-QRY-043: Text-containment pseudo-class
-WHEN `:-scrape-contains("text")` is matched THE SYSTEM SHALL require exactly one quoted, non-empty string and match elements whose subtree text contains it case-sensitively.
+WHEN `:-scrape-contains("text")` is matched THE SYSTEM SHALL require exactly one quoted, non-empty string and match elements whose subtree text contains it case-sensitively. An empty string SHALL be refused with a reason saying that the argument must not be empty, and the span SHALL cover the argument.
 **Priority**: must
 **Source**: `crates/scrape-core/src/query/pseudo.rs`
-**Verified by**: `crates/scrape-core/tests/accept_370.rs`
+**Verified by**: `crates/scrape-core/tests/accept_370.rs`, `crates/scrape-core/tests/accept_447_selectors.rs`
 
 ### FR-QRY-044: Tree dependence of a compiled selector
 WHEN `CompiledSelector::depends_on_tree()` is called THE SYSTEM SHALL return `true` iff the selector has a combinator or a tree-structural pseudo-class (positional, `:root`, `:empty`, `:scope`, `:has`) at any nesting level.
 **Priority**: must
 **Source**: `crates/scrape-core/src/query/compiled.rs`
 **Verified by**: `scrape-cli` `--stream` rejection tests
+
+### FR-QRY-045: Selectors on XML documents
+WHEN a selector runs on a document from `parse_xml` THE SYSTEM SHALL compare type names ignoring ASCII case (a prefix is written `media\:title`), match `:root` on the document element, and never match the link and form-state pseudo-classes or `:lang()`.
+**Priority**: must
+**Source**: `crates/scrape-core/src/query/{pseudo,find}.rs`
+**Verified by**: `crates/scrape-core/tests/accept_447_xml.rs`
 
 ## 4. Non-Functional Requirements
 

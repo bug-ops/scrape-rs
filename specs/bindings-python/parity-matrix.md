@@ -25,6 +25,7 @@ Reverse-engineered from `crates/scrape-core/src/{soup,tag}.rs`, `crates/scrape-p
 | Member | Rust core | Python | Node.js | WASM | Behavioral difference |
 |---|---|---|---|---|---|
 | Parse batch | `parallel::parse_batch_with_config` | `parse_batch(documents, n_threads=None, config=None)` | `parseBatch(documents, config?)` | `parseBatch(documents, config?)` | WASM is sequential; Python optional private rayon pool; all raise `document <index>: <cause>` for the first failing index (Python `ValueError`, Node `Error` code `InvalidArg`, WASM `Error`) |
+| Parse batch of bytes | `parallel::parse_batch_bytes` | `parse_batch_bytes` | `parseBatchBytes` | `parseBatchBytes` | WASM is sequential |
 | Compile selector | `CompiledSelector::compile` | `compile_selector(selector)` (function) | `CompiledSelector.compile(selector)` (static factory) | `CompiledSelector.compile(selector)` (static) | Python has no static `compile`; Node and WASM have no free function `compile_selector` |
 | Version | none (`CARGO_PKG_VERSION` internal) | `__version__` (attribute) | `version()` (function) | `version()` (function) | shape differs |
 | Initialization | n/a | n/a | n/a (loader `index.js`) | `init()` named export + default `initWasm()`; start function installs panic hook | WASM requires `await init()` before use |
@@ -46,8 +47,10 @@ Reverse-engineered from `crates/scrape-core/src/{soup,tag}.rs`, `crates/scrape-p
 | Member | Rust core | Python | Node.js | WASM | Notes |
 |---|---|---|---|---|---|
 | Parse string | `Soup::parse` (infallible), `parse_with_config` -> `Result` | `Soup(html, config=None)` | `new Soup(html, config?)` | `new Soup(html, config?)` | bindings always call `parse_with_config`, so default config also raises on max depth overflow |
-| Parse file | `Soup::from_file(&Path)` | `Soup.from_file(path: str, config=None)` static; `ValueError` | `Soup.fromFile(path, config?)` factory; `Error` code `GenericFailure` | **-** (no filesystem) | Python rejects `os.PathLike` (`&str` extraction); error class differs |
+| Parse file | `Soup::from_file(&Path)` | `Soup.from_file(path, config=None)` static, `str` or `os.PathLike[str]`; `ValueError` | `Soup.fromFile(path, config?)` factory; `Error` code `GenericFailure` | **-** (no filesystem) | error class differs |
 | Parse fragment | `parse_fragment`, `parse_fragment_with_context`, `parse_fragment_with_config` | `Soup.parse_fragment(html, context=None, config=None)` | `Soup.parseFragment(html, context?, config?)` | `Soup.parseFragment(html, context?, config?)` | context defaults to `"body"` in all three |
+| Parse fragment bytes | `parse_fragment_bytes` | `Soup.parse_fragment_bytes` | `Soup.parseFragmentBytes` | `Soup.parseFragmentBytes` | Python takes `context` by keyword |
+| Parse XML | `parse_xml` (feature `xml`) | `Soup.parse_xml` | `Soup.parseXml` | `Soup.parseXml` | |
 | find | `find(sel) -> QueryResult<Option<Tag>>` | `find` -> `Tag \| None`, `ValueError` | `find` -> `Tag \| null`, throws | `find` -> `Tag \| undefined`, throws | |
 | find all | `find_all` | `find_all` | `findAll` | `findAll` | |
 | select | `select` (alias) | `select` | `select` | `select` | alias of find_all in all |
@@ -108,13 +111,15 @@ Reverse-engineered from `crates/scrape-core/src/{soup,tag}.rs`, `crates/scrape-p
 - Strict mode rejects a stray end tag; `max_depth` overflow raises; `children_by_name` ignores ASCII case; `text_nodes` returns descendant text in document order (acceptance tests: `crates/scrape-py/tests/test_acceptance_bindings.py`, `crates/scrape-node/tests/acceptance.test.js`, `crates/scrape-wasm/tests/acceptance.rs`).
 - Shared fixture `tests/shared/test_cases.json` (version "1.0", 5 suites, 36 cases) is executed by `crates/scrape-py/tests/test_shared.py`, `crates/scrape-node/tests/shared.test.js`, `crates/scrape-wasm/tests/shared.rs` and `tests/integration/mod.rs` (Rust). Assertion methods: `find`, `find_all`, `find_then` (chains parent/children/next_sibling/prev_sibling/descendants), `text`, `title`, `scoped_find`, `scoped_find_all`. Not covered by the shared fixture: compiled selectors, `select_text`/`select_attr`, fragments, config, batch, `closest`, `*_siblings`, `parents`, `text_nodes`, error cases.
 
+Streaming: all bindings expose `on_element`, `on_text`, `on_doctype`, `on_comment`, `on_document_end` (camelCase in JS), the encoding and pass-through options and the `passed_through` flag; `on_end_tag` is Rust only.
+
 ## 8. Gaps summary
 
 | ID | Gap | Affected |
 |---|---|---|
 | G-02 | `Tag.attr()` alias missing in Python | PY |
 | G-03 | `text_nodes` method vs getter shape | PY vs NODE/WASM |
-| G-04 | `fromFile` absent in WASM (expected); Python `from_file` rejects `pathlib.Path` | PY, WASM |
+| G-04 | `fromFile` absent in WASM (expected) | PY, WASM |
 | G-06 | `null` vs `undefined` vs `None` | all (by design) |
 | G-07 | No iteration / string forms in JS bindings | NODE, WASM |
 | G-10 | Docs claim "Identical API for Rust, Python, Node.js, and WASM" (`docs/src/README.md`) | docs |

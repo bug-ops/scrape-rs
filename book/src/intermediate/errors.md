@@ -67,7 +67,7 @@ match soup.find("div[") {
 try:
     soup.find("div[")
 except ValueError as error:
-    print(error)  # invalid selector at line 1, column 5: unexpected end of input
+    print(error)  # invalid selector at line 1, column 4: unexpected end of input
 ```
 
 **Node.js**
@@ -76,11 +76,11 @@ except ValueError as error:
 try {
   soup.find('div[');
 } catch (error) {
-  console.log(error.code, error.message); // InvalidArg invalid selector at line 1, column 5: unexpected end of input
+  console.log(error.code, error.message); // InvalidArg invalid selector at line 1, column 4: unexpected end of input
 }
 ```
 
-All languages report the same text. Treat it as a hint for people, not as data. In Rust, `line()`, `column()` (counted in UTF-16 units), and `span()` on `QueryError` give the position where parsing stopped: the end of the selector, or of the list item that failed, not the character at fault.
+All languages report the same text. Treat it as a hint for people, not as data. In Rust, `line()`, `column()` (counted in UTF-16 units), and `span()` on `QueryError` give the position of the token at fault, such as the name of an unsupported pseudo-class, and an empty span at the end of a selector that stops too early. An error inside `[...]` or a functional pseudo-class covers that whole construct, unless it is an unsupported name inside it.
 
 When the selector comes from a user or a config file, validate it once at the boundary by compiling it. See [Compiled Selectors](compiled-selectors.md):
 
@@ -126,7 +126,7 @@ let result = Soup::from_file(std::path::Path::new("/definitely/not/here.html"));
 assert!(matches!(result, Err(Error::Io(_))));
 ```
 
-In Python the same failure is a `ValueError` with the text `Failed to read file: ...` (not `OSError`), and `from_file` accepts only `str` paths.
+In Python the same failure is a `ValueError` with the text `Failed to read file: ...` (not `OSError`).
 
 ## Batches
 

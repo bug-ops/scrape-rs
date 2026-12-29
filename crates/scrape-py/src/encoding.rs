@@ -1,7 +1,22 @@
 //! The report of the encoding that decoded byte input.
 
 use pyo3::prelude::*;
-use scrape_core::{EncodingReport, EncodingSource};
+use scrape_core::{DecodeOptions, EncodingReport, EncodingSource};
+
+/// The decoding hints of the byte input functions.
+pub fn decode_options<'a>(
+    encoding: Option<&'a str>,
+    fallback: Option<&'a str>,
+) -> DecodeOptions<'a> {
+    let mut options = DecodeOptions::new();
+    if let Some(label) = encoding {
+        options = options.label(label);
+    }
+    if let Some(fallback) = fallback {
+        options = options.fallback(fallback);
+    }
+    options
+}
 
 /// How a document given as bytes was decoded.
 ///
