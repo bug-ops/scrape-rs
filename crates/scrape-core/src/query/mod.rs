@@ -75,7 +75,7 @@
 //! | :-scrape-contains() | `td:-scrape-contains("Price")` | Extension: case-sensitive substring of the text |
 //!
 //! An invalid argument makes the whole selector invalid, and `:has()` cannot be nested. A selector
-//! with more than 256 combinators, those in nested lists included, is invalid too. The time
+//! string with more than 256 combinators in total, nested lists included, is invalid too. The time
 //! `:has()` takes can grow faster than quadratically, and so can that of combinators inside
 //! `of S`, see [`CompiledSelector`].
 //!

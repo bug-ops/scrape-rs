@@ -1,9 +1,8 @@
-//! Drives the html5ever tokenizer and tree builder one short piece at a time.
+//! Feeds the tokenizer and tree builder one short piece at a time.
 //!
-//! Handing html5ever the whole input runs it to the end before any limit can act. This module
-//! feeds short pieces, and ends one after each `<` that may open a long construct, so that a parse
-//! stops soon after a limit is passed and a tag with too many attributes is refused while it is
-//! still being read.
+//! A parse stops soon after a limit is passed, and a tag with too many attributes is refused while
+//! it is still being read. To that end a piece also ends after each `<` that may open a long
+//! construct.
 
 use std::{
     cell::{Cell, RefCell},
@@ -34,9 +33,9 @@ const SHORT_TAG: usize = 32;
 
 /// Parses `html` into `sink`, as a whole document or as the content of `context`.
 ///
-/// Returns as soon as a limit is passed, without telling html5ever that the input ended.
+/// Returns as soon as a limit is passed, without ending the input.
 pub(super) fn feed(sink: DocBuilderSink, html: &str, context: Option<QualName>) -> DocBuilderSink {
-    // Only the first U+FEFF is a byte order mark; html5ever would drop one from every piece.
+    // Only a leading U+FEFF is a byte order mark; any later one is text.
     let html = html.strip_prefix('\u{feff}').unwrap_or(html);
     let max_attributes = sink.max_attributes();
     let (tree, initial_state) = match context {
@@ -161,7 +160,7 @@ impl Feeder<'_> {
     /// Remembers the first `<` that no token has followed, after `html[at..end]` was fed.
     fn track_construct(&mut self, at: usize, end: usize) {
         let closed = self.tokenizer.sink.emitted.get()
-            // `</>` is dropped without a token.
+            // `</>` ends itself, though no token follows it.
             || self.construct.as_ref().is_some_and(|open| {
                 end >= open.start + 3 && self.html[open.start..].starts_with("</>")
             });
@@ -174,7 +173,7 @@ impl Feeder<'_> {
 
 /// Passes tokens to the tree builder and notes that one came.
 ///
-/// A piece that brings no token lies inside a tag, comment or the like.
+/// The feeder takes a piece without a token to lie inside a tag, comment or the like.
 struct Watched {
     tree: TreeBuilder<SinkHandle, DocBuilderSink>,
     emitted: Cell<bool>,
@@ -306,7 +305,7 @@ impl Construct {
     }
 }
 
-/// The source line of `offset`, counted from 1 as html5ever counts: CR, LF and CRLF end a line.
+/// The source line of `offset`, counted from 1; CR, LF and CRLF each end a line.
 fn line_at(html: &str, offset: usize) -> usize {
     let bytes = html.as_bytes();
     let breaks = bytes[..offset]

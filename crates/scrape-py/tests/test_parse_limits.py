@@ -1,4 +1,4 @@
-"""Limits on attributes per tag and on nodes the parser creates on its own."""
+"""Limits on attributes per tag and on extra nodes."""
 
 import pytest
 

@@ -339,14 +339,14 @@ WHEN a selector runs on a document from `parse_xml` THE SYSTEM SHALL compare typ
 **Source**: `crates/scrape-core/src/query/{pseudo,find}.rs`
 **Verified by**: `crates/scrape-core/tests/accept_447_xml.rs`
 
-### FR-QRY-046: Matching time of combinators
-WHEN a selector with combinators, also inside `:is()`, `:where()` or `:not()`, is matched against many elements THE SYSTEM SHALL evaluate each compound selector at most once per element, keeping at most 64 bytes per node. Exempt are combinators inside `:has()` and `:nth-child(.. of S)`, and lists in the same compound selector as one of them.
+### FR-QRY-046: Matching time of combinators and counting pseudo-classes
+WHEN a selector with combinators, also inside `:is()`, `:where()` or `:not()`, is matched against many elements THE SYSTEM SHALL evaluate each compound selector at most once per element, keeping at most 64 bytes per node for these answers. For a compound selector with a counting pseudo-class (`:nth-*`, `*-of-type`), also left of a combinator, THE SYSTEM SHALL count each group of siblings once, so that the time stays linear in the number of elements. Exempt are what is inside `:has()`, combinators inside `:nth-child(.. of S)`, and lists with combinators in the same compound selector as one of these two.
 **Priority**: must
 **Source**: `crates/scrape-core/src/query/matcher.rs`
-**Verified by**: `query/matcher.rs` tests (step counts and a differential test against the `selectors` crate)
+**Verified by**: `query/matcher.rs` tests (step counts that include sibling steps, and a differential test against matching one element at a time)
 
 ### FR-QRY-047: Combinator limit
-WHEN a selector string has more than 256 combinators, those in nested lists and in `:has()` included, THE SYSTEM SHALL fail with `QueryError::InvalidSelector`.
+WHEN a selector string has more than 256 combinators in total, counted over all selectors of the list and those nested in them (`:has()` included), THE SYSTEM SHALL fail with `QueryError::InvalidSelector`.
 **Priority**: must
 **Source**: `crates/scrape-core/src/query/selector.rs` (`parse_selector`)
 **Verified by**: `query/matcher.rs` tests (on a 1 MiB stack)
@@ -414,7 +414,7 @@ The module SHALL compile warning-free under workspace pedantic and nursery clipp
 | Content of `<template>` | not matched, not in text | `acceptance_274`, `issue_327_331` |
 | `a[href` (unclosed attr) | parser-dependent, result unasserted | `phase19_edge_cases::test_unclosed_attribute_selector` |
 | Nested `:has()`, `::before`, invalid argument of `:is()`/`:has()` | `InvalidSelector` | `accept_363.rs` |
-| 257 or more combinators, nested lists included | `InvalidSelector` spanning the whole selector | `query/matcher.rs` tests |
+| 257 or more combinators in total over the selector string | `InvalidSelector` spanning the whole selector | `query/matcher.rs` tests |
 | Scope = text node or invalid id | descendants iterator yields nothing -> `None`/empty | derived |
 | Uppercase `DIV` selector vs `<div>` | matches | derived (FR-QRY-007) |
 | `Filter` class `"Item"` vs `class="item"` | no match (case-sensitive) | `filter.rs` logic |

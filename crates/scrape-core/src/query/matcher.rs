@@ -1,9 +1,10 @@
-//! Matches selectors with combinators in time proportional to the size of the document.
+//! Matches selectors against many elements in time proportional to the size of the document.
 //!
-//! The `selectors` crate matches one element at a time and walks the ancestors or siblings again
-//! for each of them, so a query with a combinator costs the square of the number of elements. A
-//! [`Matcher`] remembers per compound selector and element what it has found out, and walks in
-//! loops. Single compound selectors are still matched by the crate.
+//! A [`Matcher`] remembers per compound selector and element what it has found out about
+//! combinators, counts the positions among siblings once per group of siblings, and walks in
+//! loops. Single compound selectors are matched by the `selectors` crate.
+
+use std::{borrow::Cow, collections::HashMap, iter::successors};
 
 use cssparser::ToCss;
 use selectors::{
@@ -17,9 +18,10 @@ use selectors::{
         SelectorCaches,
     },
     matching::{
-        SubjectOrPseudoElement, matches_compound_selector, to_unconditional_case_sensitivity,
+        SubjectOrPseudoElement, matches_compound_selector, matches_selector,
+        to_unconditional_case_sensitivity,
     },
-    parser::{Combinator, Component, Selector, SelectorList},
+    parser::{Combinator, Component, NthSelectorData, Selector, SelectorList},
 };
 
 use super::{
@@ -34,10 +36,12 @@ type Context<'c> = MatchingContext<'c, ScrapeSelector>;
 ///
 /// The remembered answers hold for one document and one scope only, so both are fixed here.
 /// However many elements are matched, each compound selector is tried at most once per element,
-/// and the answers take at most two bits per node for each combinator.
+/// and the answers take at most two bits per node for each combinator. A compound selector that
+/// asks for positions among siblings, as `:nth-of-type()` does, walks each group of siblings
+/// once and keeps the position of every element it counted.
 ///
-/// Combinators inside `:has()` and `:nth-child(.. of S)`, and lists in the same compound selector
-/// as one of these, are left to the `selectors` crate, which these bounds do not cover.
+/// These bounds do not cover what is inside `:has()`, combinators inside `:nth-child(.. of S)`,
+/// or lists with combinators in the same compound selector as one of these two.
 pub struct Matcher<'a> {
     doc: &'a Document,
     scope: Option<OpaqueElement>,
@@ -88,6 +92,10 @@ struct Compound<'s> {
     combinator: Option<Combinator>,
     /// The components one by one, when a list among them has combinators of its own.
     parts: Option<Vec<Part<'s>>>,
+    /// The type selector: elements of another name need no counting.
+    name: Option<&'s CssLocalName>,
+    /// The ways of counting siblings that the components ask for, and which nodes are counted.
+    counts: Vec<(Count<'s>, Answers)>,
     /// About the compounds on the left, by the node the combinator leads to: whether they match
     /// it, or for a descendant or `~` combinator, it or a node further along.
     found: Answers,
@@ -121,7 +129,140 @@ impl<'s> Compound<'s> {
             .any(holds_combinators)
             .then(|| components.iter().map(Part::new).collect())
             .flatten();
-        Self { selector, offset, combinator, parts, found: Answers::default() }
+        let name = components.iter().find_map(|component| match component {
+            Component::LocalName(name) => Some(&name.lower_name),
+            _ => None,
+        });
+        let mut counts = Vec::new();
+        collect_counts(components, &mut counts);
+        Self { selector, offset, combinator, parts, name, counts, found: Answers::default() }
+    }
+
+    /// Counts the siblings of `element` in the ways that have not reached it yet.
+    fn count(&mut self, element: ElementWrapper<'_>, context: &mut Context<'_>) {
+        if self.name.is_some_and(|name| !element.has_local_name(name)) {
+            return;
+        }
+        for (count, counted) in &mut self.counts {
+            if counted.get(element.id()).is_none() {
+                count.siblings(element, counted, context);
+            }
+        }
+    }
+}
+
+/// A way of numbering siblings; matching keeps the positions for each apart.
+#[derive(Clone, Copy)]
+struct Count<'s> {
+    of_type: bool,
+    from_end: bool,
+    /// The selectors after `of`, empty without them.
+    filter: &'s [Selector<ScrapeSelector>],
+}
+
+impl<'s> Count<'s> {
+    /// Adds the ways that `data` needs; `:first-child` and `:last-child` need none.
+    fn add(
+        data: &NthSelectorData,
+        filter: &'s [Selector<ScrapeSelector>],
+        counts: &mut Vec<(Self, Answers)>,
+    ) {
+        let of_type = data.ty.is_of_type();
+        if filter.is_empty() && (data.is_simple_edge() || data.ty.is_only() && !of_type) {
+            return;
+        }
+        let ends: &[bool] =
+            if data.ty.is_only() { &[false, true] } else { &[data.ty.is_from_end()] };
+        for &from_end in ends {
+            let count = Self { of_type, from_end, filter };
+            if !counts.iter().any(|(other, _)| count.is(*other)) {
+                counts.push((count, Answers::default()));
+            }
+        }
+    }
+
+    fn is(self, other: Self) -> bool {
+        self.of_type == other.of_type
+            && self.from_end == other.from_end
+            && std::ptr::eq(self.filter, other.filter)
+    }
+
+    /// Walks the siblings of `element` once and stores the position of each in the matching
+    /// context, so that no position has to be counted on its own.
+    fn siblings(
+        self,
+        element: ElementWrapper<'_>,
+        counted: &mut Answers,
+        context: &mut Context<'_>,
+    ) {
+        let (back, on): (Step<'_>, Step<'_>) = if self.from_end {
+            (Element::next_sibling_element, Element::prev_sibling_element)
+        } else {
+            (Element::prev_sibling_element, Element::next_sibling_element)
+        };
+        let edge = successors(Some(element), back).last();
+
+        let mut all = 0;
+        let mut by_name = HashMap::new();
+        for sibling in successors(edge, on) {
+            counted.set(sibling.id(), true);
+            if !self.filter.is_empty()
+                && !self
+                    .filter
+                    .iter()
+                    .any(|selector| matches_selector(selector, 0, None, sibling, context))
+            {
+                continue;
+            }
+            let position = if self.of_type {
+                by_name.entry(sibling.lowercase_name()).or_insert(0)
+            } else {
+                &mut all
+            };
+            *position += 1;
+            context
+                .nth_index_cache(self.of_type, self.from_end, self.filter)
+                .insert(sibling.opaque(), *position);
+        }
+    }
+}
+
+type Step<'d> = fn(&ElementWrapper<'d>) -> Option<ElementWrapper<'d>>;
+
+impl<'d> ElementWrapper<'d> {
+    /// The tag name as `:nth-of-type()` compares it, ignoring ASCII case.
+    fn lowercase_name(self) -> Cow<'d, str> {
+        let name = self.tag_name().unwrap_or_default();
+        if name.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            Cow::Owned(name.to_ascii_lowercase())
+        } else {
+            Cow::Borrowed(name)
+        }
+    }
+}
+
+/// The counting that matching `components` on one element can ask for, inner counting first so
+/// that the selectors after `of` find their positions ready.
+fn collect_counts<'s>(
+    components: &'s [Component<ScrapeSelector>],
+    counts: &mut Vec<(Count<'s>, Answers)>,
+) {
+    for component in components {
+        match component {
+            Component::Nth(data) => Count::add(data, &[], counts),
+            Component::NthOf(data) => {
+                for selector in data.selectors() {
+                    collect_counts(selector.iter_raw_match_order().as_slice(), counts);
+                }
+                Count::add(data.nth_data(), data.selectors(), counts);
+            }
+            Component::Is(list) | Component::Where(list) | Component::Negation(list) => {
+                for selector in list.slice() {
+                    collect_counts(selector.iter_raw_match_order().as_slice(), counts);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -152,6 +293,7 @@ fn matches_from(
     #[cfg(test)]
     tests::count_step();
 
+    compound.count(element, context);
     let here = match &mut compound.parts {
         None => matches_compound_selector(
             &mut compound.selector.iter_from(compound.offset),
@@ -196,7 +338,7 @@ fn search<'d>(
     found: &mut Answers,
     compounds: &mut [Compound<'_>],
     first: ElementWrapper<'d>,
-    next: fn(&ElementWrapper<'d>) -> Option<ElementWrapper<'d>>,
+    next: Step<'d>,
     context: &mut Context<'_>,
 ) -> bool {
     let mut at = Some(first);
@@ -233,13 +375,13 @@ enum Part<'s> {
         negated: bool,
         members: Vec<Complex<'s>>,
     },
-    /// A counting pseudo-class in a selector of its own, for the crate to match.
+    /// A counting pseudo-class, as a selector of its own so that it can be matched alone.
     Counting(Selector<ScrapeSelector>),
     Simple(Simple<'s>),
 }
 
 impl<'s> Part<'s> {
-    /// `None` for a component that only the `selectors` crate can match.
+    /// `None` for a component that is matched only as part of its whole compound.
     fn new(component: &'s Component<ScrapeSelector>) -> Option<Self> {
         Some(match component {
             Component::Is(list) | Component::Where(list) => {
@@ -273,8 +415,7 @@ impl<'s> Part<'s> {
     }
 }
 
-/// A component that the crate matches through the methods of [`Element`], which it offers for
-/// whole compound selectors only.
+/// A component that is matched alone, through the methods of [`Element`].
 #[derive(Clone, Copy)]
 enum Simple<'s> {
     Any,
@@ -399,7 +540,7 @@ mod tests {
     use super::*;
     use crate::{
         Soup, SoupConfig,
-        query::selector::{MAX_COMBINATORS, matches_selector_with_caches},
+        query::selector::{MAX_COMBINATORS, SIBLING_STEPS, matches_selector_with_caches},
     };
 
     thread_local!(static STEPS: Cell<usize> = const { Cell::new(0) });
@@ -447,7 +588,7 @@ mod tests {
     }
 
     fn compound(rng: &mut Rng, depth: usize) -> String {
-        const SIMPLE: [&str; 14] = [
+        const SIMPLE: [&str; 20] = [
             ".a",
             ".b",
             "#x",
@@ -460,6 +601,12 @@ mod tests {
             ":nth-child(2n+1)",
             ":nth-last-of-type(2)",
             ":only-of-type",
+            ":first-of-type",
+            ":last-of-type",
+            ":only-child",
+            ":nth-child(2)",
+            ":nth-of-type(2n)",
+            ":nth-last-child(-n+2)",
             ":scope",
             ":lang(en)",
         ];
@@ -472,7 +619,8 @@ mod tests {
                 Some(2) => write!(out, ":is({})", list(rng, depth - 1)).unwrap(),
                 Some(3) => write!(out, ":where({})", list(rng, depth - 1)).unwrap(),
                 Some(_) if rng.below(2) == 0 => {
-                    write!(out, ":nth-child(odd of {})", list(rng, depth - 1)).unwrap();
+                    let pseudo = rng.pick(&["nth-child", "nth-last-child"]);
+                    write!(out, ":{pseudo}(odd of {})", list(rng, depth - 1)).unwrap();
                 }
                 Some(_) => write!(out, ":has(> {})", complex_text(rng, 0)).unwrap(),
             }
@@ -503,7 +651,7 @@ mod tests {
     }
 
     #[test]
-    fn test_matcher_agrees_with_the_selectors_crate() {
+    fn test_matcher_agrees_with_matching_one_element_at_a_time() {
         let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
         let (mut queries, mut hits, mut split) = (0, 0, 0);
         for _ in 0..600 {
@@ -537,7 +685,24 @@ mod tests {
         assert!(queries > 5000 && hits > 5000 && split > 500, "{queries} {hits} {split}");
     }
 
-    /// The steps that matching every element of `html` takes, and the number of elements.
+    #[test]
+    fn test_positions_by_type_ignore_case_in_xml() {
+        let soup = Soup::parse_xml("<r><a/><b/><A/><a/></r>", SoupConfig::default()).unwrap();
+        let doc = soup.document();
+
+        for query in ["a:nth-of-type(2)", "a:nth-last-of-type(2)", ":only-of-type"] {
+            let selectors = parse_selector(query).unwrap();
+            let mut matcher = Matcher::new(doc, &selectors, None);
+            let mut caches = SelectorCaches::default();
+            for id in element_ids(doc) {
+                let expected = matches_selector_with_caches(doc, id, &selectors, None, &mut caches);
+                assert_eq!(matcher.matches(id), expected, "{query} {id:?}");
+            }
+        }
+    }
+
+    /// The steps that matching every element of `html` takes, sibling steps included, and the
+    /// number of elements.
     fn steps(html: &str, selector: &str) -> (usize, usize) {
         let soup = Soup::parse(html);
         let doc = soup.document();
@@ -546,10 +711,11 @@ mod tests {
         let mut matcher = Matcher::new(doc, &selectors, None);
 
         STEPS.set(0);
+        SIBLING_STEPS.set(0);
         for &id in &ids {
             matcher.matches(id);
         }
-        (STEPS.get(), ids.len())
+        (STEPS.get() + SIBLING_STEPS.get(), ids.len())
     }
 
     #[test]
@@ -572,7 +738,38 @@ mod tests {
             (&nested, "p:not(.zz p):nth-child(odd)", 3),
         ] {
             let (steps, elements) = steps(html, selector);
-            assert!(steps <= 3 * compounds * elements, "{selector}: {steps} for {elements}");
+            assert!(steps <= 6 * compounds * elements, "{selector}: {steps} for {elements}");
+        }
+    }
+
+    #[test]
+    fn test_counting_positions_takes_linear_steps() {
+        let headings = format!("{}<p></p>", "<h2 class='a'></h2>".repeat(2000));
+        let items = format!("{}<h2></h2>", "<li><a></a></li>".repeat(2000));
+        let names = (0..2000).fold(String::new(), |mut html, n| {
+            write!(html, "<x{n}></x{n}>").unwrap();
+            html
+        });
+
+        for (html, selector, compounds) in [
+            (&headings, "h2:first-of-type ~ p", 2),
+            (&headings, "h2:nth-of-type(2) ~ p", 2),
+            (&headings, "h2:nth-last-of-type(5000) ~ p", 2),
+            (&headings, "h2:nth-last-child(5000) ~ p", 2),
+            (&headings, "h2:only-of-type ~ p", 2),
+            (&headings, "h2:nth-child(2 of .a) ~ p", 2),
+            (&headings, "h2:nth-last-child(5000 of .a) ~ p", 2),
+            (&headings, "h2:nth-child(2 of :first-of-type) ~ p", 2),
+            (&headings, ":is(h2:first-of-type) ~ p", 2),
+            (&headings, ":not(:nth-child(n+2)) ~ p", 2),
+            (&headings, "p:is(h2:nth-child(2) ~ p)", 3),
+            (&items, "li:nth-child(2) ~ h2", 2),
+            (&items, "li:nth-child(2):has(a) ~ h2", 2),
+            (&names, "*:first-of-type", 1),
+            (&names, "*:nth-last-of-type(2)", 1),
+        ] {
+            let (steps, elements) = steps(html, selector);
+            assert!(steps <= 6 * compounds * elements, "{selector}: {steps} for {elements}");
         }
     }
 

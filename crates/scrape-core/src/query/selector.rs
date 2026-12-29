@@ -250,7 +250,8 @@ pub(super) const MAX_COMBINATORS: usize = 256;
 /// # Errors
 ///
 /// Returns [`QueryError::InvalidSelector`] if the selector syntax is invalid, or if the string has
-/// more than 256 combinators, those in nested lists included.
+/// more than 256 combinators in total, counted over all selectors of the list and those nested in
+/// them.
 pub fn parse_selector(selector: &str) -> QueryResult<SelectorList<ScrapeSelector>> {
     let ours = SelectorParser::new(selector);
     let mut input = cssparser::Parser::new(selector);
@@ -417,8 +418,8 @@ fn reason(kind: &ParseErrorKind<SelectorError>) -> &'static str {
 
 #[cfg(test)]
 thread_local! {
-    /// Calls of `prev_sibling_element` on this thread: the work the nth-index cache bounds.
-    static PREV_SIBLING_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Steps to a sibling element on this thread: the work that counting positions costs.
+    pub(super) static SIBLING_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// Adapter wrapping a DOM node for selector matching.
@@ -441,6 +442,11 @@ impl<'a> ElementWrapper<'a> {
     /// The node this wraps.
     pub(super) const fn id(&self) -> NodeId {
         self.id
+    }
+
+    /// The tag name as written in the document.
+    pub(super) fn tag_name(self) -> Option<&'a str> {
+        self.doc.get(self.id)?.kind.tag_name()
     }
 }
 
@@ -485,7 +491,7 @@ impl Element for ElementWrapper<'_> {
 
     fn prev_sibling_element(&self) -> Option<Self> {
         #[cfg(test)]
-        PREV_SIBLING_STEPS.set(PREV_SIBLING_STEPS.get() + 1);
+        SIBLING_STEPS.set(SIBLING_STEPS.get() + 1);
 
         let mut current = self.doc.prev_sibling(self.id);
         while let Some(sibling_id) = current {
@@ -500,6 +506,9 @@ impl Element for ElementWrapper<'_> {
     }
 
     fn next_sibling_element(&self) -> Option<Self> {
+        #[cfg(test)]
+        SIBLING_STEPS.set(SIBLING_STEPS.get() + 1);
+
         let mut current = self.doc.next_sibling(self.id);
         while let Some(sibling_id) = current {
             if let Some(node) = self.doc.get(sibling_id)
@@ -692,7 +701,8 @@ pub fn matches_selector(
     }
 }
 
-/// Matches with the `selectors` crate alone, which walks the tree anew for every element.
+/// Matches one element on its own: nothing that it finds out about combinators is kept for the
+/// next one.
 ///
 /// `scope` is the element `:scope` stands for; without one it stands for the root element.
 pub(super) fn matches_selector_with_caches(
@@ -731,18 +741,18 @@ mod tests {
         doc.nodes().find(|(_, n)| n.kind.tag_name() == Some(tag)).map(|(id, _)| id)
     }
 
-    /// #342, #467: the nth-index cache stays, so each element of a list asks for its previous
-    /// sibling once. Without the cache it walks all of them, about 500 steps per element here.
+    /// #342, #467: positions are counted once, so a list takes about one sibling step per
+    /// element. Counting each element's position on its own takes about 500 here.
     #[test]
     fn test_nth_child_takes_linear_sibling_steps() {
         const SIBLINGS: usize = 1_000;
         let doc = parse_doc(&format!("<ul>{}</ul>", "<li>x</li>".repeat(SIBLINGS)));
 
-        PREV_SIBLING_STEPS.set(0);
+        SIBLING_STEPS.set(0);
         let found = crate::query::find_all(&doc, "li:nth-child(odd)").unwrap();
 
         assert_eq!(found.len(), SIBLINGS / 2);
-        let steps = PREV_SIBLING_STEPS.get();
+        let steps = SIBLING_STEPS.get();
         // The lower bound shows that the counter is still wired to the matching.
         assert!((SIBLINGS..=2 * SIBLINGS).contains(&steps), "{steps}");
     }

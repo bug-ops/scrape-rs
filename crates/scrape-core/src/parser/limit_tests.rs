@@ -142,8 +142,8 @@ fn test_tags_over_the_attribute_limit_are_rejected() {
 }
 
 #[test]
-fn test_attribute_limit_holds_after_a_dropped_line_feed() {
-    // The LF of a CR LF that straddles two pieces brings no token.
+fn test_attribute_limit_holds_after_a_split_line_break() {
+    // A CR LF split over two pieces must not hide the tag that follows.
     let max = 8;
     for padding in 0..40 {
         let html = format!("<p>{}\r\n<p{}>", "x".repeat(padding), attributes(max + 1));
@@ -329,7 +329,7 @@ impl Random {
     }
 }
 
-/// Parses `html` in one go, as html5ever does on its own.
+/// Parses `html` in one go, the reference that piecewise parsing must match.
 fn parsed_whole(html: &str, config: &SoupConfig) -> Result<String, String> {
     let sink = DocBuilderSink::new(config.clone(), 64, html.len());
     let sink = parse_document(sink, ParseOpts::default())
@@ -361,7 +361,7 @@ fn test_parsing_in_pieces_builds_the_same_document() {
             .build();
         let pieces = feed(DocBuilderSink::new(config.clone(), 64, html.len()), &html, None);
         let pieces = rendered(pieces);
-        // html5ever on its own has no attribute limit.
+        // Only piecewise parsing counts the repeated names of a long tag, so results may differ.
         if pieces.as_ref().is_err_and(|error| error.contains("attributes on a tag")) {
             continue;
         }
@@ -419,7 +419,7 @@ fn test_no_tag_over_the_attribute_limit_gets_through() {
         for index in 0..random.below(6 * max) {
             let bit = bits[random.below(bits.len())];
             html.push_str(bit);
-            // Repeated names are dropped, so most names have to differ.
+            // Most names differ, so that tags hold many distinct attributes.
             if bit.ends_with(|end: char| end.is_ascii_alphabetic()) && random.below(8) > 0 {
                 let _ = write!(html, "{index}");
             }

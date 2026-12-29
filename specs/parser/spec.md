@@ -112,9 +112,9 @@ WHEN `Soup::parse_with_config` or `Soup::parse_fragment_with_config` receives bl
 **Verified by**: `tests/acceptance_271.rs` `test_parse_with_config_blank_input_is_an_empty_document`, `tests/navigation.rs` `navigation_empty_document`
 
 ### FR-PARSE-008: Direct tree construction
-THE SYSTEM SHALL parse via `html5ever::parse_document(...).from_utf8().read_from(...)` into `DocBuilderSink`, a `TreeSink` that writes nodes into `DocumentImpl<Building>` and finishes with `build()` (index built at that point); no `Rc`/`RefCell` DOM is produced.
+THE SYSTEM SHALL feed the `html5ever` tokenizer and tree builder the input in short pieces, building into `DocBuilderSink`, a `TreeSink` that writes nodes into `DocumentImpl<Building>` and finishes with `build()` (index built at that point); no `Rc`/`RefCell` DOM is produced.
 **Priority**: must
-**Source**: `parser/sink.rs` (`DocBuilderSink`, `parse_html_document`, `finish_document`)
+**Source**: `parser/feed.rs`, `parser/sink.rs` (`DocBuilderSink`, `parse_html_document`, `finish_document`)
 **Verified by**: `parser/tests.rs` `test_parse_simple_html`, `test_parse_sibling_relationships`; `tests/parse_regressions.rs`
 
 ### FR-PARSE-009: Element names and attributes
@@ -154,7 +154,7 @@ WHEN html5ever splits one logical text run into chunks at line breaks or charact
 **Verified by**: `tests/issue_322.rs` `test_whitespace_around_character_references_is_kept`, `test_crlf_between_words_is_kept`, `test_foster_parented_text_keeps_its_whitespace`, `test_fragment_text_keeps_its_whitespace`, `test_foster_parented_text_keeps_the_space_before_its_table`
 
 ### FR-PARSE-015: Maximum nesting depth
-WHEN an element or text node would sit deeper than `config.max_depth` THE SYSTEM SHALL record the overflow, not attach that node, and at the end return `Err(ParseError::MaxDepthExceeded { max_depth, line })` regardless of `strict_mode`, where `line` is the source line at which the depth was first exceeded.
+WHEN an element or text node would sit deeper than `config.max_depth` THE SYSTEM SHALL not attach that node, stop parsing (FR-PARSE-043) and return `Err(ParseError::MaxDepthExceeded { max_depth, line })` regardless of `strict_mode`, where `line` is the source line at which the depth was first exceeded.
 **Priority**: must
 **Source**: `parser/sink.rs` (`SinkInner::attach`, `set_depth`, `check`)
 **Verified by**: `crates/scrape-core/tests/accept_362.rs`
@@ -345,7 +345,7 @@ WHEN the input starts with U+FEFF THE SYSTEM SHALL drop that one character; ever
 Nesting SHALL be capped by `max_depth` (default 512) for documents and fragments; moves cannot bypass it. See FR-PARSE-015..017.
 
 ### NFR-PERF-PARSE-001: Linear parse time
-Whitespace and text merging SHALL be linear (FR-PARSE-036). Memory for error reporting is O(1): only the first html5ever error is kept (`first_error`).
+Whitespace and text merging SHALL be linear (FR-PARSE-036). Memory for error reporting is O(1): only the first passed limit (`passed_limit`) and, in strict mode, the first html5ever error (`strict_error`) are kept.
 
 ### NFR-PERF-PARSE-002: Pre-sized arena
 Parsing SHALL accept a capacity hint to avoid arena growth (FR-PARSE-004).

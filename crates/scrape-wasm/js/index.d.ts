@@ -594,7 +594,8 @@ export declare class Soup {
 	 * Parses an HTML string into a Soup document.
 	 * @param html - The HTML string to parse
 	 * @param config - Optional configuration options
-	 * @throws Error if `maxDepth` is exceeded, or in strict mode on malformed HTML
+	 * @throws Error if `maxDepth`, `maxAttributes` or `maxExtraNodes` is exceeded, or in strict mode on
+	 *   malformed HTML
 	 */
 	constructor(html: string, config?: SoupConfig | null);
 
@@ -604,7 +605,8 @@ export declare class Soup {
 	 * @param data - Bytes of the document
 	 * @param options - Optional decoding hints
 	 * @param config - Optional configuration options
-	 * @throws Error if `maxDepth` is exceeded, or in strict mode on malformed HTML
+	 * @throws Error if `maxDepth`, `maxAttributes` or `maxExtraNodes` is exceeded, or in strict mode on
+	 *   malformed HTML
 	 */
 	static fromBytes(
 		data: Uint8Array,
@@ -618,7 +620,8 @@ export declare class Soup {
 	 * @param options - Optional decoding hints
 	 * @param context - Element the fragment is parsed inside, `body` by default
 	 * @param config - Optional configuration options
-	 * @throws Error if `maxDepth` is exceeded, or in strict mode on malformed HTML
+	 * @throws Error if `maxDepth`, `maxAttributes` or `maxExtraNodes` is exceeded, or in strict mode on
+	 *   malformed HTML
 	 */
 	static parseFragmentBytes(
 		data: Uint8Array,
@@ -650,7 +653,8 @@ export declare class Soup {
 	 * @param html - The fragment
 	 * @param context - Element the fragment is parsed inside, `body` by default
 	 * @param config - Optional configuration options
-	 * @throws Error if `maxDepth` is exceeded, or in strict mode on malformed HTML
+	 * @throws Error if `maxDepth`, `maxAttributes` or `maxExtraNodes` is exceeded, or in strict mode on
+	 *   malformed HTML
 	 */
 	static parseFragment(
 		html: string,
