@@ -70,13 +70,13 @@ While you work, run only the tasks for the part you changed:
 
 | Area | Tasks |
 |------|-------|
-| Rust | `fmt:check`, `lint:clippy`, `lint:clippy-all`, `test:rust`, `test:rust-all`, `build:cli`, `bench:build`, `msrv`, `deny` |
+| Rust | `fmt:check`, `lint:clippy`, `lint:clippy-all`, `test:rust`, `test:rust-all`, `test:cli-minimal`, `build:cli`, `bench:build`, `msrv`, `deny` |
 | Python bindings | `py:lint`, `py:test` |
 | Node.js bindings | `node:lint`, `node:test` |
 | WASM bindings | `wasm:lint`, `wasm:build`, `wasm:check-dts`, `wasm:test`, `wasm:test-args` |
 | Parser and selector engine | `fuzz` |
 | Workflows and Dependabot settings | `zizmor` |
-| Documentation | `docs` (mdBook), `docs:api` (rustdoc), `test:doc` |
+| Documentation | `docs` (mdBook), `docs:links`, `docs:samples` (the book's Rust samples), `docs:api` (rustdoc), `test:doc` |
 
 `mise run semver` compares `scrape-core` with its latest crates.io release. CI runs it on every pull request as a signal that a breaking release is due; it does not block merging.
 
@@ -116,6 +116,10 @@ Dependabot does not update the tools that mise manages. A weekly workflow lists 
 3. If you changed wasm-pack or git-cliff, set the same version in `.github/workflows/release.yml`.
 
 To update mise itself, change the version and all five checksums in `.github/actions/setup-mise/action.yml`.
+
+### Documentation and Breaking Changes
+
+The user guide is the mdBook in `book/`; update it with the change it describes. Add an entry under `[Unreleased]` in `CHANGELOG.md` that ends with the pull request number. List a breaking change under `Breaking Changes` and, if users have to change something, add it to the upgrade page for the next release in `book/src/migration/`.
 
 ## Code Style
 

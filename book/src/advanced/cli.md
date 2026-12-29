@@ -41,6 +41,8 @@ curl -s https://example.com | scrape title
 
 By default the output is the **text** of each match, one per line.
 
+A page can contain control characters that would drive your terminal. When standard output or standard error is a terminal, `scrape` shows them escaped (`\x1b`, or `\u001b` inside JSON), carriage returns included; tabs and newlines are kept. Pipes and files receive the bytes unchanged.
+
 ## Step 2: attributes and the first match
 
 ```bash

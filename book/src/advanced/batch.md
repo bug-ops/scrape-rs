@@ -5,7 +5,7 @@ Parsing one page is fast; parsing ten thousand cached pages is where a single th
 ## Prerequisites
 
 - [Parsing HTML](../basics/parsing.md) and [Error Handling](../intermediate/errors.md).
-- Rust: the `parallel` feature (`scrape-core = { version = "0.3", features = ["parallel"] }`).
+- Rust: the `parallel` feature (`scrape-core = { version = "0.4", features = ["parallel"] }`).
 
 ## Parse a list of documents
 

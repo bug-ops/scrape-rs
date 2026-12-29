@@ -14,7 +14,7 @@ Optional capabilities are Cargo features, all off by default:
 
 ```toml
 [dependencies]
-scrape-core = { version = "0.3", features = ["encoding", "parallel", "streaming"] }
+scrape-core = { version = "0.4", features = ["encoding", "parallel", "streaming"] }
 ```
 
 | Feature | Adds |

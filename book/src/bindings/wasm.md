@@ -149,7 +149,7 @@ The `.wasm` file is about 1.35 MB, about 570 KB with gzip; it includes the strea
 
 ## Browser support
 
-The module is optimized with `wasm-opt` flags that enable bulk-memory and non-trapping float-to-int operations. In practice that means browsers that ship those WebAssembly features: Chrome 75 or later, Edge 79 or later, Firefox 79 or later, and Safari 15 or later. The package README quotes older minimums (Chrome 80, Firefox 75, Safari 13); if you support those versions, test them yourself.
+The module is optimized with `wasm-opt` flags that enable bulk-memory and non-trapping float-to-int operations. In practice that means browsers that ship those WebAssembly features: Chrome 75 or later, Edge 79 or later, Firefox 79 or later, and Safari 15 or later.
 
 ## What's Next
 

@@ -93,7 +93,7 @@ Downloaded pages are not always UTF-8. Give the parser the bytes and it picks th
 
 A label that names no encoding is ignored. Labels and decoders are those of the WHATWG Encoding Standard. Malformed input becomes U+FFFD and is reported, not rejected.
 
-**Rust** needs the `encoding` feature (`scrape-core = { version = "0.3", features = ["encoding"] }`):
+**Rust** needs the `encoding` feature (`scrape-core = { version = "0.4", features = ["encoding"] }`):
 
 ```rust
 use scrape_core::{DecodeOptions, EncodingSource, Soup, SoupConfig};

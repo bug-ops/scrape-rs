@@ -31,6 +31,8 @@ curl -L https://github.com/bug-ops/scrape-rs/releases/latest/download/scrape-lin
 curl -L https://github.com/bug-ops/scrape-rs/releases/latest/download/scrape-linux-aarch64.tar.gz | tar xz
 ```
 
+For Windows (x86_64), download `scrape-windows-x86_64.zip` from the release page.
+
 </details>
 
 > [!IMPORTANT]
@@ -327,7 +329,15 @@ Performance improvements:
 With several files, one that cannot be read or passes a parse limit makes the exit code 2, even if other files
 matched. The matches from those other files are still printed.
 
+On a terminal, control characters from page content, file names and errors are shown escaped; pipes and files receive
+them unchanged.
+
 A closed stdout, as in `scrape 'a' page.html | head`, is not an error: it does not change the exit code.
+
+## Documentation
+
+- [Command-line guide](https://bug-ops.github.io/scrape-rs/advanced/cli.html)
+- [Upgrading from 0.3 to 0.4](https://bug-ops.github.io/scrape-rs/migration/upgrading-to-0.4.html)
 
 ## Built on Servo and Cloudflare
 

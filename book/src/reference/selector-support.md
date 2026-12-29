@@ -60,7 +60,7 @@ Legend: **Yes** works as in CSS. **Rejected** raises an invalid-selector error.
 
 ## Streaming parser selectors
 
-`StreamingSoup` handlers use a different, smaller matcher: it rejects `+` and `~`, pseudo-classes such as `:empty` and `:last-child`, and `:has()`, `:is()`, form states, and `:-scrape-contains()`. It matches tags as written and compares attribute values undecoded. See [Streaming Parser](../advanced/streaming.md#selectors-in-streaming-mode).
+`StreamingSoup` handlers use a different, smaller matcher: it rejects every combinator, pseudo-classes such as `:empty` and `:last-child`, and `:has()`, `:is()`, form states, and `:-scrape-contains()`. It matches tags as written and compares decoded attribute values. See [Streaming Parser](../advanced/streaming.md#selectors-in-streaming-mode).
 
 ## `explain` specificity
 

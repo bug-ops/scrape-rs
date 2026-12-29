@@ -218,10 +218,10 @@ The `.wasm` file, including the streaming parser, the XML parser and the decoder
 
 | Browser | Version |
 |---------|---------|
-| Chrome | 80+ |
-| Firefox | 75+ |
-| Safari | 13+ |
-| Edge | 80+ |
+| Chrome | 75+ |
+| Firefox | 79+ |
+| Safari | 15+ |
+| Edge | 79+ |
 
 ## Built on Servo and Cloudflare
 
@@ -231,6 +231,11 @@ The `.wasm` file, including the streaming parser, the XML parser and the decoder
 
 **Streaming Parser (Cloudflare):**
 - [lol_html](https://github.com/cloudflare/lol_html) — High-performance streaming HTML parser with an event-driven API
+
+## Documentation
+
+- [User guide](https://bug-ops.github.io/scrape-rs/)
+- [Upgrading from 0.3 to 0.4](https://bug-ops.github.io/scrape-rs/migration/upgrading-to-0.4.html)
 
 ## Related packages
 

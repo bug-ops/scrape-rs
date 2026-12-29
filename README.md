@@ -187,6 +187,8 @@ Same API, consistent performance across all platforms.
 - **Streaming parser** — Reads and rewrites HTML in chunks without building a DOM, in every binding; `scrape --stream` prints attribute values
 - **Selectors** — `:has()`, `:is()`, `:where()`, `:nth-child(n of S)`, form states, `:lang()`, and `:-scrape-contains("text")`
 - **Any encoding** — Parse bytes and let the parser detect the encoding, as a browser does
+- **XML** — Read feeds and sitemaps with names kept as written
+- **Limits for untrusted input** — Nesting depth, attributes per tag and parser-created nodes are bounded
 - **Cross-platform** — Rust, Python, Node.js, and browsers
 - **Consistent API** — Same interface everywhere with compile-time type safety
 - **Memory-safe** — Pure Rust core, zero unsafe code
@@ -198,7 +200,7 @@ Same API, consistent performance across all platforms.
 
 ```toml
 [dependencies]
-scrape-core = { version = "0.3", features = ["encoding", "parallel"] }
+scrape-core = { version = "0.4", features = ["encoding", "parallel"] }
 ```
 
 | Feature | Description | Default |
@@ -251,6 +253,12 @@ crates/
 ```
 
 </details>
+
+## Documentation
+
+- [User guide](https://bug-ops.github.io/scrape-rs/) — installation, tutorials, per-language guides and reference
+- [Upgrading from 0.3 to 0.4](https://bug-ops.github.io/scrape-rs/migration/upgrading-to-0.4.html) — breaking changes and what to change
+- [Changelog](CHANGELOG.md)
 
 ## Contributing
 

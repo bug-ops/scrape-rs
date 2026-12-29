@@ -2,6 +2,8 @@
 
 You already scrape with BeautifulSoup, Cheerio, or `scraper`, and you wonder what moving to scrape-rs involves. This chapter answers three questions: what carries over, what does not, and how to migrate without breaking production. The library-specific guides that follow have side-by-side code.
 
+Upgrading an earlier release of scrape-rs instead? See [Upgrading from 0.3 to 0.4](upgrading-to-0.4.md).
+
 ## What carries over
 
 - **CSS selectors.** If your code already uses `select` or `$()`, the selectors usually work unchanged.

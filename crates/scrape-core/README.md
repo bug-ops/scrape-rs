@@ -11,7 +11,7 @@ High-performance HTML parsing library core. Pure Rust implementation with no FFI
 
 ```toml
 [dependencies]
-scrape-core = "0.3"
+scrape-core = "0.4"
 ```
 
 Or with cargo:
@@ -100,7 +100,7 @@ Enable optional features in `Cargo.toml`:
 
 ```toml
 [dependencies]
-scrape-core = { version = "0.3", features = ["encoding", "parallel"] }
+scrape-core = { version = "0.4", features = ["encoding", "parallel"] }
 ```
 
 | Feature | Description | Default |
@@ -167,6 +167,11 @@ scrape-core/
 
 **Streaming Parser (Cloudflare):**
 - [lol_html](https://github.com/cloudflare/lol_html) — High-performance streaming HTML parser with an event-driven API
+
+## Documentation
+
+- [User guide](https://bug-ops.github.io/scrape-rs/)
+- [Upgrading from 0.3 to 0.4](https://bug-ops.github.io/scrape-rs/migration/upgrading-to-0.4.html)
 
 ## MSRV policy
 
