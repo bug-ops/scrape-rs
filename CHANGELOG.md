@@ -9,25 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Limit attributes per tag and extra nodes in HTML parsing, in all bindings, and stop parsing as soon as a limit is passed
-- Parse time no longer grows with the number of distinct tag names
-- Query time no longer grows with the square of the element count for selectors with combinators, outside `:has()` and `of S`
-- CLI escapes control characters from page content, names and errors on a terminal
-- CLI formats one match at a time, so memory no longer grows with the total size of nested matches
+- Limit attributes per tag and extra nodes in HTML parsing, in all bindings, and stop parsing as soon as a limit is passed (#474)
+- Parse time no longer grows with the number of distinct tag names (#474)
+- Query time no longer grows with the square of the element count for selectors with combinators, outside `:has()` and `of S` (#474)
+- CLI escapes control characters from page content, names and errors on a terminal (#474)
+- CLI formats one match at a time, so memory no longer grows with the total size of nested matches (#474)
 
 ### Added
 
-- `SoupConfig::max_attributes` and `max_extra_nodes`, with `ParseError::TooManyAttributes` and `TooManyNodes`
+- `SoupConfig::max_attributes` and `max_extra_nodes`, with `ParseError::TooManyAttributes` and `TooManyNodes` (#474)
 
 ### Fixed
 
-- U+FEFF inside a document is kept
+- U+FEFF inside a document is kept (#474)
 
 ### Breaking Changes
 
-- HTML with more than 1024 attributes on a tag or 100000 extra nodes is rejected by default; `Soup::parse` and `parse_fragment` then return an empty document
-- Selector strings with more than 256 combinators in total, across the whole list, are invalid
-- CLI shows control characters, CR included, in escaped form when writing to a terminal
+- HTML with more than 1024 attributes on a tag or 100000 extra nodes is rejected by default; `Soup::parse` and `parse_fragment` then return an empty document (#474)
+- Selector strings with more than 256 combinators in total, across the whole list, are invalid (#474)
+- CLI shows control characters, CR included, in escaped form when writing to a terminal (#474)
 - CLI `--strip`/`--separator` with `-o html`, and `--stream` with another `-o`, exit with code 2 instead of 4 (#469)
 - Rust `StreamingSoup::on_end_tag` handlers receive `&mut StreamingEndTag` instead of `&str` (#469)
 - CLI `--url --xml` exits with code 2 on bytes malformed in the page's encoding, which `text/*` responses used to replace (#469)
