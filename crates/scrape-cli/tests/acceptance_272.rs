@@ -88,6 +88,7 @@ fn test_url_decodes_the_charset_in_content_type() {
         .stdout(predicate::str::contains("Привет"));
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_url_conflicts_with_files() {
     let dir = TempDir::new().unwrap();

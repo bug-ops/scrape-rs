@@ -18,7 +18,7 @@ pub struct FetchConfig {
     pub timeout: Duration,
     /// User-Agent header.
     pub user_agent: String,
-    /// Largest accepted response body in bytes, after decompression.
+    /// Largest accepted response body in bytes, after decompression and charset conversion.
     pub max_size: u64,
 }
 

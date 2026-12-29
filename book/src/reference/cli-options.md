@@ -22,7 +22,7 @@ scrape [OPTIONS] [SELECTOR] [FILES]...
 | `--strip` | | | Trim each piece of text and leave out empty ones. Same restrictions as `--separator` |
 | `--encoding` | | `LABEL` or `auto` | Decode files and stdin like a browser instead of requiring UTF-8. Not with `--url`, `-i`, `--explain` or `--xml` |
 | `--stream` | | | Print an attribute of each matching tag while reading, without a document. Needs `-a` and a positional selector without combinators or tree-dependent pseudo-classes. Not with `-s`, `-1`, `-o json\|csv\|html`, `--url`, `--encoding`, `-i`, `--explain`, `--xml` |
-| `--xml` | | | Read the inputs as XML, which has to be UTF-8. Not with `--encoding`, `--stream` or `--explain` |
+| `--xml` | | | Read the inputs as XML. Files and standard input have to be UTF-8. Not with `--encoding`, `--stream` or `--explain` |
 | `--first` | `-1` | | Return only the first match |
 | `--pretty` | `-p` | | Indent JSON output |
 | `--null` | `-0` | | End each text or HTML result with a NUL byte instead of a newline |
@@ -90,7 +90,9 @@ With several files, a file that cannot be read or parsed makes the exit code `2`
 - The fetch fails with exit code `2` on an HTTP status of 400 or above, on timeout, or when the response body exceeds 10 MiB.
 - An `https` URL stays on `https`: a redirect to `http` is refused.
 - HTTP and HTTPS proxies from the environment are used. SOCKS proxies are not supported: with a SOCKS or unparsable proxy value the fetch fails unless `NO_PROXY` excludes the host, and then its redirects are refused.
-- `--url` and `:url` decode HTML using a supported `charset` from the HTTP `Content-Type` header. They assume UTF-8 if the charset is missing or unknown. A `<meta charset>` tag alone does not change the decoding.
+- `--url` and `:url` decode a `text/*` response, including `text/xml`, using a supported `charset` from the HTTP `Content-Type` header. If the charset is missing or unknown, they read the body as UTF-8 and replace invalid bytes.
+- Other content types, such as `application/xhtml+xml` and `application/xml`, ignore that `charset`: the fetch fails with exit code `2` if the body is not UTF-8.
+- A `<meta charset>` tag or an XML declaration alone does not change the decoding. The 10 MiB limit applies to the body after conversion to UTF-8.
 
 ## XML
 
