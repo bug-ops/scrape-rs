@@ -13,8 +13,10 @@
 //! - **Callback-based**: Register handlers for elements, text, and end tags
 //! - **HTML rewriting**: Modify HTML content on-the-fly during streaming
 //! - **Document handlers**: See the doctype, every comment and the end of the document
+//! - **End tags**: Insert content before or after the end tag of a matched element
 //! - **Byte input**: A byte order mark, a label or a `meta` declaration chooses the encoding
-//! - **Memory limit**: Fail at the limit, or copy the rest of the input to the output unchanged
+//! - **Memory limit**: Fail at the limit, or copy the rest of the input to the output unchanged,
+//!   with a handler at the switch
 //! - **Typestate safety**: Compile-time enforcement of valid state transitions
 //!
 //! # Example

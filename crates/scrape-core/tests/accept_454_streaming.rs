@@ -75,3 +75,14 @@ fn test_value_operators_with_replacement_character_agree_with_soup() {
         }
     }
 }
+
+/// A mixed-case attribute name is another selector component than a lowercase one.
+#[test]
+fn test_mixed_case_attribute_name_compares_the_decoded_value() {
+    for (selector, html) in [
+        (r#"p[Title="x\FFFD y"]"#, NUL_DOCUMENT),
+        (r#"p[Title="a&b"]"#, "<p title=\"a&amp;b\">t</p>"),
+    ] {
+        assert_eq!(stream(StreamingConfig::new(), selector, html).0, 1, "{selector}");
+    }
+}

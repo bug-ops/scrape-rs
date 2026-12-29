@@ -1,5 +1,8 @@
 """Acceptance tests for #456, #458 and #459 in Python."""
 
+import gc
+import weakref
+
 import pytest
 
 from scrape_rs import StreamingSoup
@@ -72,3 +75,29 @@ def test_new_handlers_cannot_be_registered_after_a_write():
     for call in (lambda: soup.on_end_tag("p", print), lambda: soup.on_pass_through(print)):
         with pytest.raises(RuntimeError, match="before the first write"):
             call()
+
+
+@pytest.mark.parametrize("written", [False, True])
+@pytest.mark.parametrize(
+    "register",
+    [
+        lambda stream, handler: stream.on_end_tag("p", handler),
+        lambda stream, handler: stream.on_pass_through(handler),
+    ],
+    ids=["on_end_tag", "on_pass_through"],
+)
+def test_stream_its_new_handler_refers_to_is_collected(register, written):
+    class Owner:
+        def __init__(self):
+            self.stream = StreamingSoup()
+
+    owner = Owner()
+    register(owner.stream, lambda _argument, owner=owner: owner)
+    if written:
+        owner.stream.write(b"<p>a</p>")
+    reference = weakref.ref(owner)
+
+    del owner
+    gc.collect()
+
+    assert reference() is None

@@ -239,10 +239,10 @@ WHEN `Soup.from_bytes(data, encoding=None, *, fallback=None, config=None)` is ca
 **Verified by**: `crates/scrape-py/tests/test_accept_364.py`, `tests/shared/io_cases.json`
 
 ### FR-PY-033: Streaming rewriter
-WHEN a `StreamingSoup` is used THE SYSTEM SHALL register `on_element` and `on_text` handlers before the first `write`, return rewritten bytes from `write` and `end`, and escape inserted content unless `html=True`. A handler exception SHALL propagate unchanged and end the stream; an awaitable returned by a handler raises `TypeError`; late registration, a re-entrant call, and use after `end` or a failure raise with the `StreamSlot` messages (FR-STRM-029), and a `StreamingElement` used after its callback raises; a selector the stream rejects (FR-STRM-007, FR-STRM-033) raises `ValueError`.
+WHEN a `StreamingSoup` is used THE SYSTEM SHALL register `on_element`, `on_text` and `on_end_tag` handlers before the first `write`, return rewritten bytes from `write` and `end`, and escape inserted content unless `html=True`. A handler exception SHALL propagate unchanged and end the stream; an awaitable returned by a handler raises `TypeError`; late registration, a re-entrant call, and use after `end` or a failure raise with the `StreamSlot` messages (FR-STRM-029), and a `StreamingElement` used after its callback raises; `on_end_tag` passes a `StreamingEndTag` (`tag_name()`, `before(content, html=False)`, `after(content, html=False)`) that raises `RuntimeError` after its handler returned; a selector the stream rejects (FR-STRM-007, FR-STRM-033) raises `ValueError`.
 **Priority**: must
 **Source**: `crates/scrape-py/src/streaming.rs`
-**Verified by**: `crates/scrape-py/tests/test_streaming.py`, `crates/scrape-py/tests/test_accept_447.py`
+**Verified by**: `crates/scrape-py/tests/test_streaming.py`, `test_accept_447.py`, `test_accept_458.py`, `test_accept_458_holdout.py`
 
 ### FR-PY-034: XML and byte input
 THE SYSTEM SHALL provide `Soup.parse_xml(xml, config=None)`, `Soup.parse_fragment_bytes(data, encoding=None, *, context=None, fallback=None, config=None)` and `parse_batch_bytes(documents, encoding=None, *, fallback=None, n_threads=None, config=None)` with the core behaviour, raising `ValueError` on parse failure.
@@ -251,10 +251,10 @@ THE SYSTEM SHALL provide `Soup.parse_xml(xml, config=None)`, `Soup.parse_fragmen
 **Verified by**: `crates/scrape-py/tests/test_accept_447.py`
 
 ### FR-PY-035: Streaming options and document handlers
-THE SYSTEM SHALL accept `StreamingSoup(max_memory=67108864, encoding=None, pass_through_on_memory_limit=False)`, expose the property `passed_through` (updated after every write; inside a handler, the value from before the current call) and `on_doctype`, `on_comment`, `on_document_end` with `StreamingDoctype` (`name()`, `public_id()`, `system_id()`), `StreamingComment` (`text()`, `remove()`, `replace(content, html=False)`) and `StreamingDocumentEnd` (`append(content, html=False)`). A comment or document-end object used after its handler returned raises; a doctype object stays readable.
+THE SYSTEM SHALL accept `StreamingSoup(max_memory=67108864, encoding=None, pass_through_on_memory_limit=False)`, expose the property `passed_through` (updated after every write; inside a handler, the value from before the current call) and `on_doctype`, `on_comment`, `on_document_end` with `StreamingDoctype` (`name()`, `public_id()`, `system_id()`), `StreamingComment` (`text()`, `remove()`, `replace(content, html=False)`) and `StreamingDocumentEnd` (`append(content, html=False)`), and `on_pass_through` with `StreamingPassThrough` (`append(content, html=False)`), with the limits of FR-STRM-035 in the stubs. A comment, document-end or pass-through object used after its handler returned raises; a doctype object stays readable.
 **Priority**: must
 **Source**: `crates/scrape-py/src/`
-**Verified by**: `crates/scrape-py/tests/test_accept_447.py`
+**Verified by**: `crates/scrape-py/tests/test_accept_447.py`, `test_accept_458.py`
 
 ## 4. Non-Functional Requirements
 

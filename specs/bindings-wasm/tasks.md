@@ -188,3 +188,12 @@ flowchart TD
 **Dependencies**: none
 **Files**: `crates/scrape-wasm/tests/web.rs`
 **Complexity**: low
+
+## Change url-encoding-streaming-handlers (2026-12-29)
+
+### T-WASM-019: Streaming end tag and pass-through handlers (#458, #459)
+**Spec reference**: [[spec#FR-WASM-026]]
+**Acceptance criteria**:
+- [x] Both handlers work and their objects fail after the handler returns
+- [x] Declarations carry the pass-through limits
+**Files**: `crates/scrape-wasm/src/`, `js/index.d.ts`

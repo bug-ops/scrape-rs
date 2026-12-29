@@ -15,12 +15,13 @@ path = "src/main.rs"
 
 [features]
 default = ["url"]
-url = ["dep:ureq", "ureq/rustls", "ureq/charset"]
+url = ["dep:encoding_rs", "dep:ureq", "ureq/rustls"]
 
 [dependencies]
 anyhow.workspace = true
 clap = { workspace = true, features = ["derive", "env", "wrap_help"] }
 csv.workspace = true
+encoding_rs = { workspace = true, optional = true }
 rayon.workspace = true
 rustyline.workspace = true
 scrape-core = { workspace = true, features = ["full"] }

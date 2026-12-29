@@ -2,8 +2,14 @@
 
 const { describe, it } = require("node:test");
 const assert = require("node:assert");
+const { setTimeout: sleep } = require("node:timers/promises");
+const v8 = require("node:v8");
+const vm = require("node:vm");
 
 const { StreamingSoup } = require("..");
+
+v8.setFlagsFromString("--expose-gc");
+const gc = vm.runInNewContext("gc");
 
 const bytes = (text) => Buffer.from(text, "latin1");
 const oversized = `<a title='${"y".repeat(8192)}'>x</a>`;
@@ -81,4 +87,43 @@ describe("StreamingSoup end tags and pass-through", () => {
 			message: /synchronous/,
 		});
 	});
+});
+
+const STREAMS = 50;
+
+async function collected(make) {
+	let count = 0;
+	const registry = new FinalizationRegistry(() => {
+		count += 1;
+	});
+	for (let i = 0; i < STREAMS; i += 1) {
+		registry.register(make(), i);
+	}
+	for (let round = 0; round < 20 && count < STREAMS; round += 1) {
+		await sleep(5);
+		gc();
+	}
+	return count;
+}
+
+describe("StreamingSoup with a new handler that is never ended", () => {
+	const registrations = {
+		onEndTag: (stream, handler) => stream.onEndTag("p", handler),
+		onPassThrough: (stream, handler) => stream.onPassThrough(handler),
+	};
+	for (const [name, register] of Object.entries(registrations)) {
+		for (const written of [false, true]) {
+			const state = written ? "after a write" : "before a write";
+			it(`is collected when an ${name} handler refers to it, ${state}`, async () => {
+				const count = await collected(() => {
+					const owner = { stream: new StreamingSoup() };
+					register(owner.stream, () => owner);
+					if (written) owner.stream.write(bytes("<p>a</p>"));
+					return owner;
+				});
+
+				assert.strictEqual(count, STREAMS);
+			});
+		}
+	}
 });

@@ -688,3 +688,9 @@ fn test_stream_names_the_file_that_is_not_utf8_and_reads_the_others() {
         .stdout("caf\u{e9}\n")
         .stderr(format!("{}: stream did not contain valid UTF-8\n", bad.display()));
 }
+
+#[cfg(not(feature = "url"))]
+#[test]
+fn test_help_does_not_mention_url_without_the_feature() {
+    scrape().arg("--help").assert().success().stdout(predicate::str::contains("--url").not());
+}

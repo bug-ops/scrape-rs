@@ -39,7 +39,7 @@ pub use selector::CompiledSelector;
 pub use soup::Soup;
 pub use streaming::{
     ContentOptions, StreamingComment, StreamingDoctype, StreamingDocumentEnd, StreamingElement,
-    StreamingOptions, StreamingSoup,
+    StreamingEndTag, StreamingOptions, StreamingPassThrough, StreamingSoup,
 };
 pub use tag::Tag;
 pub use text::TextOptions;

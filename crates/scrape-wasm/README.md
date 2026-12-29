@@ -88,7 +88,8 @@ In a long synchronous loop that creates many streams, yield between documents (f
 
 A handler's element is valid only inside the handler. The stream holds at most 64 MiB (`maxMemory`); at the limit it fails, or copies the rest through with
 `passThroughOnMemoryLimit`. It matches start tags as written, not a parsed document, so combinators are rejected.
-`onDoctype`, `onComment` and `onDocumentEnd` handle the document itself. See the
+`onEndTag`, `onDoctype`, `onComment`, `onDocumentEnd` and `onPassThrough` handle end tags, the document and the switch
+to pass-through. See the
 [streaming guide](https://github.com/bug-ops/scrape-rs/blob/main/book/src/advanced/streaming.md).
 
 </details>

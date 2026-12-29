@@ -17,8 +17,8 @@ use pyo3::{
 };
 use scrape_core::{
     ContentType, DetachedElement, MemoryLimitAction, SlotRefusal, StreamSlot, StreamingComment,
-    StreamingConfig, StreamingDoctype, StreamingDocumentEnd, StreamingSoup,
-    streaming::state::Processing,
+    StreamingConfig, StreamingDoctype, StreamingDocumentEnd, StreamingEndTag, StreamingPassThrough,
+    StreamingSoup, streaming::state::Processing,
 };
 
 use crate::error::IntoPyErr;
@@ -134,13 +134,15 @@ impl PyStreamingSoup {
     /// Create a stream.
     ///
     /// Args:
-    ///     max_memory: Limit of the memory the parser holds, in bytes.
+    ///     max_memory: Limit of the memory the parser holds, in bytes. A limit below
+    ///         about 4 KiB can be too small even for a short document.
     ///     encoding: Label of the encoding of the input, such as the charset of a
     ///         Content-Type header. A byte order mark wins over it, and it wins over
     ///         a `meta` declaration. A label that names no encoding is ignored.
     ///     pass_through_on_memory_limit: At the memory limit, copy the rest of the
     ///         input to the output unchanged instead of failing. No handler runs on
-    ///         the rest, so do not use it with handlers that remove unsafe content.
+    ///         the rest except `on_pass_through`, so do not use it with handlers that
+    ///         remove unsafe content.
     #[new]
     #[pyo3(
         signature = (
@@ -224,6 +226,68 @@ impl PyStreamingSoup {
         let raised = Arc::clone(&self.raised);
         self.register(handler, |soup| {
             soup.on_text(selector, move |text| call_handler(&shared, text, &raised)).map(drop)
+        })
+    }
+
+    /// Call `handler` at the end tag of every element that matches the selector.
+    ///
+    /// Void and implicitly closed elements have no end tag. The handler must be
+    /// synchronous, as for `on_element`.
+    ///
+    /// Args:
+    ///     selector: CSS selector, as for `on_element`.
+    ///     handler: Called with a StreamingEndTag, which can be used only until
+    ///         the handler returns.
+    ///
+    /// Raises:
+    ///     ValueError: If the selector is rejected.
+    ///     TypeError: If the handler is not callable.
+    ///     RuntimeError: If a chunk has been written already.
+    fn on_end_tag(&self, selector: &str, handler: Bound<'_, PyAny>) -> PyResult<()> {
+        let handler = callable(handler)?;
+        let shared = Arc::clone(&handler);
+        let raised = Arc::clone(&self.raised);
+        self.register(handler, |soup| {
+            soup.on_end_tag(selector, move |end_tag| {
+                let wrap = |view| PyStreamingEndTag { view };
+                if let Some(edited) = lend(end_tag.clone(), wrap, &shared, &raised)? {
+                    *end_tag = edited;
+                }
+                Ok(())
+            })
+            .map(drop)
+        })
+    }
+
+    /// Call `handler` once, when the memory limit makes the stream pass through.
+    ///
+    /// It runs inside the `write` or `end` that reaches the limit, only with
+    /// `pass_through_on_memory_limit`. The switch can fall inside a comment, a tag
+    /// or raw text such as a script, so appended content is not guaranteed to be
+    /// read as markup, and a marker such as `<!-- cut -->` can end a comment early
+    /// and expose its content. To be certain, use the handler only as a signal and
+    /// append nothing.
+    ///
+    /// Args:
+    ///     handler: Called with a StreamingPassThrough, which can be used only
+    ///         until the handler returns; it must be synchronous.
+    ///
+    /// Raises:
+    ///     TypeError: If the handler is not callable.
+    ///     RuntimeError: If a chunk has been written already.
+    fn on_pass_through(&self, handler: Bound<'_, PyAny>) -> PyResult<()> {
+        let handler = callable(handler)?;
+        let shared = Arc::clone(&handler);
+        let raised = Arc::clone(&self.raised);
+        self.register(handler, |soup| {
+            soup.on_pass_through(move |switch| {
+                let wrap = |view| PyStreamingPassThrough { view };
+                if let Some(edited) = lend(switch.clone(), wrap, &shared, &raised)? {
+                    *switch = edited;
+                }
+                Ok(())
+            });
+            Ok(())
         })
     }
 
@@ -569,5 +633,67 @@ impl PyStreamingDocumentEnd {
     #[pyo3(signature = (content, *, html=false))]
     fn append(&self, content: &str, html: bool) -> PyResult<()> {
         with_lent(&self.view, "document end", |end| end.append(content, content_type(html)))
+    }
+}
+
+/// The end tag a handler of `StreamingSoup.on_end_tag` receives.
+///
+/// Its edits are applied when the handler returns. Every method raises RuntimeError once the
+/// handler has returned.
+#[pyclass(name = "StreamingEndTag", frozen)]
+pub struct PyStreamingEndTag {
+    view: Lent<StreamingEndTag>,
+}
+
+impl PyStreamingEndTag {
+    fn with<T>(&self, operate: impl FnOnce(&mut StreamingEndTag) -> T) -> PyResult<T> {
+        with_lent(&self.view, "end tag", operate)
+    }
+}
+
+#[pymethods]
+impl PyStreamingEndTag {
+    /// Get the tag name, lowercased.
+    fn tag_name(&self) -> PyResult<String> {
+        self.with(|end_tag| end_tag.tag_name().to_owned())
+    }
+
+    /// Insert content before the end tag, escaped unless `html` is true.
+    #[pyo3(signature = (content, *, html=false))]
+    fn before(&self, content: &str, html: bool) -> PyResult<()> {
+        self.with(|end_tag| end_tag.before(content, content_type(html)))
+    }
+
+    /// Insert content after the end tag, escaped unless `html` is true.
+    #[pyo3(signature = (content, *, html=false))]
+    fn after(&self, content: &str, html: bool) -> PyResult<()> {
+        self.with(|end_tag| end_tag.after(content, content_type(html)))
+    }
+}
+
+/// The switch to pass-through, as a handler of `StreamingSoup.on_pass_through` receives it.
+///
+/// Every method raises RuntimeError once the handler has returned.
+#[pyclass(name = "StreamingPassThrough", frozen)]
+pub struct PyStreamingPassThrough {
+    view: Lent<StreamingPassThrough>,
+}
+
+#[pymethods]
+impl PyStreamingPassThrough {
+    /// Write content before the first unchanged byte, escaped unless `html` is true.
+    ///
+    /// The switch can fall inside a comment, a tag or raw text such as a script, so
+    /// appended content is not guaranteed to be read as markup, and a marker such as
+    /// `<!-- cut -->` can end a comment early and expose its content. To be certain,
+    /// use the handler only as a signal and append nothing.
+    ///
+    /// Never append untrusted data: escaping does not make it safe there, and inside a
+    /// script even escaped text runs as code.
+    #[pyo3(signature = (content, *, html=false))]
+    fn append(&self, content: &str, html: bool) -> PyResult<()> {
+        with_lent(&self.view, "pass-through", |switch| {
+            switch.append(content, content_type(html));
+        })
     }
 }

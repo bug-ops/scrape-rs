@@ -9,7 +9,7 @@ related: ["[[SRS]]", "[[../README]]"]
 
 Generated from the `spec.md` of each capability. Columns: requirement, priority, code source, verification evidence, coverage (`covered` = a test is cited, `partial` = cited with noted gaps, `none` = no test found).
 
-Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-functional requirements.
+Totals: 394 functional requirements; covered 319, partial 2, none 73; 116 non-functional requirements.
 
 | Capability | FRs | covered | partial | none |
 |---|---|---|---|---|
@@ -24,7 +24,7 @@ Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-fu
 | [[../query/spec]] | 38 | 33 | 0 | 5 |
 | [[../release/spec]] | 25 | 5 | 0 | 20 |
 | [[../soup-api/spec]] | 43 | 41 | 0 | 2 |
-| [[../streaming/spec]] | 26 | 23 | 0 | 3 |
+| [[../streaming/spec]] | 28 | 25 | 0 | 3 |
 
 ## bindings-node
 
@@ -166,7 +166,7 @@ Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-fu
 | [[../cli/spec#FR-CLI-004\|FR-CLI-004]] | Selector required | must | `args.rs` `parse_and_validate`; `main.rs` `main` | `cli_test.rs` `test_missing_selector` | covered |
 | [[../cli/spec#FR-CLI-005\|FR-CLI-005]] | CSV requires named selectors | must | `args.rs` `parse_and_validate` | `cli_test.rs` `test_csv_requires_named_selectors` | covered |
 | [[../cli/spec#FR-CLI-006\|FR-CLI-006]] | Interactive and explain modes skip selector validation | must | `args.rs` `parse_and_validate` | `cli_test.rs` `test_explain_simple_selector`, `test_repl_tree_prints_indented_preorder` (indirect) | covered |
-| [[../cli/spec#FR-CLI-007\|FR-CLI-007]] | `--url` excludes files | must | `args.rs` (`url` `conflicts_with = "files"`; `parse_and_validate`) | `crates/scrape-cli/tests/acceptance_272.rs` `test_url_conflicts_with_files` | covered |
+| [[../cli/spec#FR-CLI-007\|FR-CLI-007]] | `--url` excludes files | must | `args.rs` (`url` `conflicts_with = "files"`; `parse_and_validate`) | `crates/scrape-cli/tests/acceptance_272.rs` `test_url_conflicts_with_files`, `crates/scrape-cli/tests/accept_447_cli.rs` | covered |
 | [[../cli/spec#FR-CLI-008\|FR-CLI-008]] | Timeout bounds | must | `args.rs` `MAX_TIMEOUT_SECS`, `Args::timeout` | `cli_test.rs` `test_oversized_timeout_is_rejected` | covered |
 | [[../cli/spec#FR-CLI-009\|FR-CLI-009]] | Filename prefix rule | must | `args.rs` `Args::show_filename` | `args.rs` `test_show_filename_explicit`, `test_show_filename_auto`; `cli_test.rs` `test_no_filename_flag`, `test_with_filename_flag` | covered |
 | [[../cli/spec#FR-CLI-010\|FR-CLI-010]] | Clap-generated surface | should | `args.rs` (`#[command(after_help = ...)]`), `Args::parse_and_validate` (`Self::parse()`) | `cli_test.rs` `test_oversized_timeout_is_rejected` (usage error exit 2); help text none found | covered |
@@ -191,7 +191,7 @@ Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-fu
 | [[../cli/spec#FR-CLI-029\|FR-CLI-029]] | CSV output (single) | could | `output/csv.rs` `CsvOutput::format_single` | `output/csv.rs` `test_format_single`, `test_format_single_with_filename`. Not reachable from the CLI because FR-CLI-005 forbids CSV without `--select`. | covered |
 | [[../cli/spec#FR-CLI-030\|FR-CLI-030]] | CSV output (named) | must | `output/csv.rs` `CsvOutput::format_named` | `output/csv.rs` `test_format_named`, `test_format_named_uneven_columns`; `cli_test.rs` `test_csv_named_selectors` | covered |
 | [[../cli/spec#FR-CLI-031\|FR-CLI-031]] | Closed stdout is a normal end | must | `output/pipe.rs` `PipeWriter`; `main.rs` `run`, `run_repl` | `output/pipe.rs` `test_nothing_reaches_a_closed_pipe_again`, `test_a_pipe_closed_at_flush_is_not_an_error`, `test_other_errors_are_passed_on`; `cli_test.rs` `test_closed_stdout_is_a_quiet_normal_end` | covered |
-| [[../cli/spec#FR-CLI-032\|FR-CLI-032]] | Exit codes | must | `main.rs` `Status`, `main`; `args.rs` | `cli_test.rs` `test_no_matches` (1), `test_nonexistent_file` (2), `test_missing_selector` (4), `test_csv_requires_named_selectors` (4) | covered |
+| [[../cli/spec#FR-CLI-032\|FR-CLI-032]] | Exit codes | must | `main.rs` `Status`, `main`; `args.rs` | `cli_test.rs` `test_no_matches` (1), `test_nonexistent_file` (2), `test_missing_selector` (4), `test_csv_requires_named_selectors` (4), `crates/scrape-cli/tests/accept_447_cli.rs`, `crates/scrape-cli/tests/accept_461_cli.rs` `test_output_format_conflicts_exit_2` | covered |
 | [[../cli/spec#FR-CLI-033\|FR-CLI-033]] | Quiet mode | must | `main.rs` `main`, `run_files` | `cli_test.rs` `test_quiet_mode`, `test_quiet_invalid_selector_with_files_exits_2`, `test_multi_file_errors_name_the_file_unless_quiet` | covered |
 | [[../cli/spec#FR-CLI-034\|FR-CLI-034]] | Explain mode | must | `main.rs` `run_explain` | `cli_test.rs` `test_explain_simple_selector`, `test_explain_complex_selector`, `test_explain_invalid_selector`, `test_explain_requires_selector`, `test_explain_with_attribute_selector`, `test_explain_with_pseudo_class`, `test_explain_universal_selector`, `test_explain_descendant_combinator`, `test_explain_child_combinator`, `test_explain_adjacent_sibling`, `test_explain_multiple_classes` | covered |
 | [[../cli/spec#FR-CLI-035\|FR-CLI-035]] | Diagnostics through RUST_LOG | should | `main.rs` `init_tracing`; `batch.rs` (`process_files` span) | `acceptance_272.rs` `test_url_debug_log_names_host_but_not_path_or_query` | covered |
@@ -199,14 +199,14 @@ Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-fu
 | [[../cli/spec#FR-CLI-037\|FR-CLI-037]] | Plain GET with user agent | must | `fetch.rs` `FetchConfig::default`, `fetch_url` | `fetch.rs` `test_fetch_config_default`; `acceptance_272.rs` `test_url_fetches_and_extracts` | covered |
 | [[../cli/spec#FR-CLI-038\|FR-CLI-038]] | HTTP status | must | `fetch.rs` `FetchError::Status`, `From<ureq::Error>` | `acceptance_272.rs` `test_url_http_error_status_exits_2`; `fetch.rs` `test_fetch_error_display` | covered |
 | [[../cli/spec#FR-CLI-039\|FR-CLI-039]] | Global deadline | must | `fetch.rs` `agent_config` (`timeout_global`); `main.rs` `fetch_config`, `run_repl` | `acceptance_272.rs` `test_url_timeout_flag_bounds_a_slow_server`; `cli_test.rs` `test_repl_url_honors_the_timeout_flag` | covered |
-| [[../cli/spec#FR-CLI-040\|FR-CLI-040]] | Response size cap | must | `fetch.rs` `FetchConfig::max_size`, `fetch_url` (`limit`, `lossy_utf8`) | `acceptance_272.rs` `test_url_body_over_limit_exits_2` | covered |
+| [[../cli/spec#FR-CLI-040\|FR-CLI-040]] | Response size cap and page decoding | must | `fetch.rs` `Page`, `FetchConfig::max_size`, `fetch_url`; `input.rs` `Markup::parse_page`, `HeaderCharset`, `PageError` | `acceptance_272.rs` `test_url_body_over_limit_exits_2`; `crates/scrape-cli/tests/accept_461_cli.rs`, `crates/scrape-cli/tests/accept_461_cli_holdout.rs` | covered |
 | [[../cli/spec#FR-CLI-041\|FR-CLI-041]] | HTTPS stays on HTTPS | must | `fetch.rs` `agent_config` (`https_only`), `FetchError::InsecureRedirect` | `fetch.rs` `test_https_fetch_refuses_a_plaintext_hop`, `test_https_urls_are_requested` | covered |
 | [[../cli/spec#FR-CLI-042\|FR-CLI-042]] | No URL material in messages or logs | must | `fetch.rs` `FetchError`, `describe`; `fetch_url` (`debug_span!("fetch_url", host)`) | `fetch.rs` `test_unlisted_errors_hide_their_message`, `test_listed_transport_errors_are_spelled_out`, `test_tls_errors_are_spelled_out`; `acceptance_272.rs` `test_url_debug_log_names_host_but_not_path_or_query`, `test_url_malformed_redirect_does_not_leak_location_into_stderr` | covered |
 | [[../cli/spec#FR-CLI-043\|FR-CLI-043]] | Session loop | must | `repl.rs` `Repl::run` (lines 70-101); `main.rs` `run`, `run_repl` | `repl.rs` `test_run_reads_until_quit`, `test_run_stops_at_end_of_input`, `test_history_numbers_the_entered_lines` | covered |
 | [[../cli/spec#FR-CLI-044\|FR-CLI-044]] | REPL exit status | must | `main.rs` `run_repl` | `cli_test.rs` `test_repl_input_that_is_not_utf8_exits_2`, `test_closed_stdout_is_a_quiet_normal_end` | covered |
 | [[../cli/spec#FR-CLI-045\|FR-CLI-045]] | `:load` | must | `repl.rs` `cmd_load`, `Repl::load` | `repl.rs` `test_commands_without_argument_print_usage`, `test_count_explain_and_their_errors`, `test_reload_replaces_the_document` | covered |
 | [[../cli/spec#FR-CLI-046\|FR-CLI-046]] | Failed parse keeps the document | must | `repl.rs` `Repl::load` | `repl.rs` `test_load_over_max_depth_keeps_the_previous_document`; `cli_test.rs` `test_repl_load_reports_exceeded_max_depth` | covered |
-| [[../cli/spec#FR-CLI-047\|FR-CLI-047]] | `:url` | must | `repl.rs` `cmd_url` (both cfg variants), `Repl::with_fetch_config` | `repl.rs` `test_url_reports_a_failed_fetch`, `test_url_says_that_support_is_not_built_in` (cfg `not(url)`); `cli_test.rs` `test_repl_url_honors_the_timeout_flag` | covered |
+| [[../cli/spec#FR-CLI-047\|FR-CLI-047]] | `:url` | must | `repl.rs` `cmd_url` (both cfg variants), `Repl::with_fetch_config`, `Repl::set_document` | `repl.rs` `test_url_reports_a_failed_fetch`, `test_url_says_that_support_is_not_built_in` (cfg `not(url)`); `cli_test.rs` `test_repl_url_honors_the_timeout_flag` | covered |
 | [[../cli/spec#FR-CLI-048\|FR-CLI-048]] | Selector query in the REPL | must | `repl.rs` `execute_selector`, `loaded`, `truncate` | `repl.rs` `test_selector_lists_at_most_ten_matches`, `test_truncate`, `test_truncate_edge_cases`, `test_truncate_with_unicode`, `test_run_reads_until_quit` | covered |
 | [[../cli/spec#FR-CLI-049\|FR-CLI-049]] | `:count`, `:explain`, `:history` | should | `repl.rs` `cmd_count`, `cmd_explain`, `print_history` | `repl.rs` `test_count_explain_and_their_errors`, `test_commands_without_argument_print_usage`, `test_history_numbers_the_entered_lines` | covered |
 | [[../cli/spec#FR-CLI-050\|FR-CLI-050]] | `:tree` | should | `repl.rs` `cmd_tree`, `label`, `TREE_LINES` | `repl.rs` `test_tree_counts_only_the_elements_past_the_cap`; `acceptance_272.rs` `test_repl_tree_prints_indented_preorder`, `test_repl_tree_is_capped_at_100_lines` | covered |
@@ -437,12 +437,12 @@ Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-fu
 | [[../streaming/spec#FR-STRM-001\|FR-STRM-001]] | Default construction | must | `crates/scrape-core/src/streaming/config.rs` (`Default for StreamingConfig`), `parser.rs` (`StreamingSoup::new`) | `config.rs::tests::test_streaming_config_default`, `parser.rs::tests::test_streaming_soup_new` | covered |
 | [[../streaming/spec#FR-STRM-002\|FR-STRM-002]] | Configured construction | must | `streaming/parser.rs` (`with_config`, `IdleData`) | `parser.rs::tests::test_streaming_soup_with_config` | covered |
 | [[../streaming/spec#FR-STRM-003\|FR-STRM-003]] | Config builder | must | `streaming/config.rs` | `config.rs::tests::test_streaming_config_builder` | covered |
-| [[../streaming/spec#FR-STRM-004\|FR-STRM-004]] | Preallocation clamp | must | `streaming/parser.rs:start_with_output` (`config.buffer_size.min(MAX_PREALLOCATED_BUFFER)`) | `parser.rs::tests::test_oversized_buffer_is_clamped` (checks no abort with `usize::MAX`; does not assert the allocation size) | covered |
+| [[../streaming/spec#FR-STRM-004\|FR-STRM-004]] | Preallocation clamp | must | `crates/scrape-core/src/streaming/parser.rs` | `parser.rs::tests::test_oversized_buffer_is_clamped` (checks no abort with `usize::MAX`), `crates/scrape-core/tests/accept_454_streaming.rs`, `accept_454_streaming_holdout.rs` | covered |
 | [[../streaming/spec#FR-STRM-005\|FR-STRM-005]] | Strict mode passthrough | should | `streaming/parser.rs:start_with_output`, `rewriting_error` | none found (only the config flag is tested) | none |
 | [[../streaming/spec#FR-STRM-006\|FR-STRM-006]] | Element handler registration | must | `streaming/parser.rs` (`register`, `on_element`) | `tests/streaming.rs::test_streaming_element_handler`, `parser.rs::tests::test_register_multiple_handlers` | covered |
 | [[../streaming/spec#FR-STRM-007\|FR-STRM-007]] | Invalid selector rejection | must | `streaming/parser.rs:register` | `tests/acceptance_270.rs::test_on_handlers_reject_invalid_selectors_without_panicking`, `tests/streaming.rs::test_streaming_empty_selector` | covered |
 | [[../streaming/spec#FR-STRM-008\|FR-STRM-008]] | Text handler | must | `streaming/parser.rs:text_handler` | `tests/acceptance_270.rs::test_on_text_receives_matching_text_across_chunks` | covered |
-| [[../streaming/spec#FR-STRM-009\|FR-STRM-009]] | End-tag handler | must | `streaming/parser.rs:end_tag_handler` | `tests/acceptance_270.rs::test_on_end_tag_fires_for_matching_elements_only` | covered |
+| [[../streaming/spec#FR-STRM-009\|FR-STRM-009]] | End-tag handler | must | `streaming/parser.rs:end_tag_handler` | `tests/acceptance_270.rs::test_on_end_tag_fires_for_matching_elements_only`, `tests/accept_458_streaming.rs`, `tests/accept_458_streaming_holdout.rs` | covered |
 | [[../streaming/spec#FR-STRM-010\|FR-STRM-010]] | Chunk-boundary independence | must | `streaming/parser.rs:write` (delegates to persistent `lol_html` rewriter) | `tests/acceptance_270.rs::test_on_element_tag_split_across_chunks_fires_once`, `tests/streaming.rs::test_streaming_multi_chunk`, doc-tests in `parser.rs`/`mod.rs` | covered |
 | [[../streaming/spec#FR-STRM-011\|FR-STRM-011]] | Output sink | must | `streaming/parser.rs:start`, `start_with_output` | `tests/acceptance_270.rs::test_start_with_output_streams_rewritten_bytes`, `tests/streaming.rs::test_streaming_element_modification` | covered |
 | [[../streaming/spec#FR-STRM-012\|FR-STRM-012]] | Handler error propagation | must | `streaming/parser.rs:rewriting_error` | `tests/acceptance_270.rs::test_write_handler_error_is_returned_unchanged_and_poisons_the_stream`, `tests/streaming.rs::test_streaming_handler_error_propagation` | covered |
@@ -464,3 +464,20 @@ Totals: 392 functional requirements; covered 317, partial 2, none 73; 116 non-fu
 ## Added by p1-p3-backlog (2026-12-28)
 
 Sources and tests of the requirements added or changed by this change are listed per requirement in each capability spec and its `changes/archive/2026-12-28-p1-p3-backlog.md`; the counts above predate it.
+
+## Added by url-encoding-streaming-handlers (2026-12-29)
+
+| Requirement | Title | Priority | Code source | Verification | Coverage |
+|---|---|---|---|---|---|
+| [[../cli/spec#FR-CLI-055\|FR-CLI-055]] | Input encoding | must | `crates/scrape-cli/src/input.rs` | `crates/scrape-cli/tests/accept_364_cli.rs`, `crates/scrape-cli/tests/accept_447_cli.rs`, `crates/scrape-cli/tests/accept_461_cli.rs`, `crates/scrape-cli/tests/accept_461_cli_holdout.rs` | covered |
+| [[../cli/spec#FR-CLI-058\|FR-CLI-058]] | XML input | must | `crates/scrape-cli/src/{args,input,main,repl}.rs` | `crates/scrape-cli/tests/accept_447_cli.rs`, `crates/scrape-cli/tests/accept_461_cli.rs` | covered |
+| [[../streaming/spec#FR-STRM-027\|FR-STRM-027]] | Memory limit | must | `crates/scrape-core/src/streaming/config.rs` | `crates/scrape-core/tests/accept_359.rs`, `accept_454_streaming.rs` | covered |
+| [[../streaming/spec#FR-STRM-031\|FR-STRM-031]] | Pass-through at the memory limit | must | `crates/scrape-core/src/streaming/{config,parser}.rs` | `crates/scrape-core/tests/accept_447_stream_api.rs` | covered |
+| [[../streaming/spec#FR-STRM-034\|FR-STRM-034]] | Decoded attribute values in selectors | must | `crates/scrape-core/src/streaming/{selector,attribute_value}.rs`, `query/compiled.rs` (`Comparison`) | `crates/scrape-core/tests/accept_447_selectors.rs`, `accept_454_streaming.rs`, `accept_455_streaming.rs` | covered |
+| [[../streaming/spec#FR-STRM-035\|FR-STRM-035]] | Pass-through handler | must | `crates/scrape-core/src/streaming/{parser,document}.rs` | `crates/scrape-core/tests/accept_459_streaming.rs`, `accept_459_streaming_holdout.rs` | covered |
+| [[../streaming/spec#FR-STRM-036\|FR-STRM-036]] | End tag view | must | `crates/scrape-core/src/streaming/element.rs` | `crates/scrape-core/tests/accept_458_streaming.rs` | covered |
+| [[../bindings-python/spec#FR-PY-033\|FR-PY-033]] | Streaming rewriter | must | `crates/scrape-py/src/streaming.rs` | `crates/scrape-py/tests/test_streaming.py`, `test_accept_447.py`, `test_accept_458.py`, `test_accept_458_holdout.py` | covered |
+| [[../bindings-python/spec#FR-PY-035\|FR-PY-035]] | Streaming options and document handlers | must | `crates/scrape-py/src/` | `crates/scrape-py/tests/test_accept_447.py`, `test_accept_458.py` | covered |
+| [[../bindings-node/spec#FR-NODE-027\|FR-NODE-027]] | Streaming rewriter | must | `crates/scrape-node/src/streaming.rs` | `crates/scrape-node/tests/` streaming and `streaming_gc.test.js`, `accept_447.test.js`, `accept_458.test.js`, `accept_458_holdout.test.js` | covered |
+| [[../bindings-wasm/spec#FR-WASM-026\|FR-WASM-026]] | Streaming rewriter | must | `crates/scrape-wasm/src/streaming.rs` | `crates/scrape-wasm/tests/streaming.test.mjs`, `gc.test.mjs`, `accept_447.test.mjs`, `accept_458.test.mjs`, `accept_458_holdout.test.mjs` | covered |
+

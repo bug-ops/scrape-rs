@@ -113,7 +113,7 @@ WHEN `-i` or `--explain` is set THE SYSTEM SHALL return from validation before t
 **Verified by**: `cli_test.rs` `test_explain_simple_selector`, `test_repl_tree_prints_indented_preorder` (indirect)
 
 ### FR-CLI-007: `--url` excludes files
-WHEN `--url` is combined with input files THE SYSTEM SHALL reject the invocation with exit code 2, a message containing "cannot be used with" and no stdout, whether clap parsed the input as FILES or as the selector (`ArgsError::UrlWithFiles`).
+WHEN `--url` is combined with input files THE SYSTEM SHALL reject the invocation with exit code 2, a message containing "cannot be used with" and no stdout, whether clap parsed the input as FILES or as the selector (`ArgsError::Conflict`).
 **Priority**: must
 **Source**: `args.rs` (`url` `conflicts_with = "files"`; `parse_and_validate`)
 **Verified by**: `crates/scrape-cli/tests/acceptance_272.rs` `test_url_conflicts_with_files`, `crates/scrape-cli/tests/accept_447_cli.rs`
@@ -271,10 +271,10 @@ WHEN the reader of stdout closes the pipe THE SYSTEM SHALL discard further outpu
 ### Exit codes and diagnostics
 
 ### FR-CLI-032: Exit codes
-THE SYSTEM SHALL exit 0 when something matched and all inputs were queried, 1 when everything was queried with no match, 2 when an input could not be read, parsed, fetched or queried (or the selector is invalid, or clap rejects usage, or `--url` is combined with files), and 4 for the other validation errors from `parse_and_validate` (`ArgsError::Invalid`). When a failure and a match coexist the code is 2.
+THE SYSTEM SHALL exit 0 when something matched and all inputs were queried, 1 when everything was queried with no match, 2 when an input could not be read, decoded, parsed, fetched or queried (or the selector is invalid, or the options conflict), and 4 for the other validation errors from `parse_and_validate` (`ArgsError::Invalid`, which includes `-i` with several files). A conflict is rejected by clap or, where clap cannot express it, by `ArgsError::Conflict`: `--url` with files, `--strip` or `--separator` with `-o html`, and `--stream` with an `-o` other than text (#453). When a failure and a match coexist the code is 2.
 **Priority**: must
 **Source**: `main.rs` `Status`, `main`; `args.rs`
-**Verified by**: `cli_test.rs` `test_no_matches` (1), `test_nonexistent_file` (2), `test_missing_selector` (4), `test_csv_requires_named_selectors` (4), `crates/scrape-cli/tests/accept_447_cli.rs`
+**Verified by**: `cli_test.rs` `test_no_matches` (1), `test_nonexistent_file` (2), `test_missing_selector` (4), `test_csv_requires_named_selectors` (4), `crates/scrape-cli/tests/accept_447_cli.rs`, `crates/scrape-cli/tests/accept_461_cli.rs` `test_output_format_conflicts_exit_2`
 
 ### FR-CLI-033: Quiet mode
 WHEN `-q` is set THE SYSTEM SHALL suppress runtime error messages on stderr (main error and per-file errors) but SHALL NOT change exit codes; validation errors (exit 4) are still printed.
@@ -320,11 +320,24 @@ WHEN the request, body included, exceeds `--timeout` seconds THE SYSTEM SHALL fa
 **Source**: `fetch.rs` `agent_config` (`timeout_global`); `main.rs` `fetch_config`, `run_repl`
 **Verified by**: `acceptance_272.rs` `test_url_timeout_flag_bounds_a_slow_server`; `cli_test.rs` `test_repl_url_honors_the_timeout_flag`
 
-### FR-CLI-040: Response size cap
-WHEN the body, decompressed and converted to UTF-8, exceeds 10 MiB (10485760 bytes) THE SYSTEM SHALL fail with `response body exceeds 10485760 bytes`. A `text/*` body is decoded by a supported `charset` of `Content-Type` and otherwise read as UTF-8 with invalid bytes replaced; any other body that is not UTF-8 SHALL fail with exit 2.
+### FR-CLI-040: Response size cap and page decoding
+WHEN a page is fetched THE SYSTEM SHALL read the body, decompressed and not yet decoded, up to 10 MiB (10485760 bytes), and SHALL fail with `response body exceeds 10485760 bytes` beyond that; decoded text is at most 3 times as long. It SHALL take the charset from `Content-Type` whatever the content type, an empty or blank value counting as absent, and SHALL decode by the first row that applies:
+
+| # | Condition | HTML | XML (`--xml`) |
+|---|-----------|------|---------------|
+| 1 | body starts with a byte order mark | BOM | BOM |
+| 2 | `--encoding LABEL` known to `Encoding::for_label` | that label, as for a file | not available |
+| 3 | header charset maps to the `replacement` encoding | error | error |
+| 4 | header charset known | that charset | that charset; malformed bytes are an error |
+| 5 | `meta` declares an encoding | `meta` | not read |
+| 6 | body is valid UTF-8 | UTF-8 | UTF-8 |
+| 7 | header charset present but unknown | error | error |
+| 8 | otherwise | windows-1252 | error `the page is not valid UTF-8` |
+
+An unknown `--encoding` label is ignored, and `--encoding auto` equals no option. The charset error is `unsupported charset in the Content-Type header: <label>` with the label cut to 40 characters; all decoding errors exit 2. U+FFFD appears only for bytes malformed in the chosen encoding, in HTML only. The XML declaration is not read. A header label unknown to the Encoding Standard over a valid UTF-8 body is ignored without a message, which is right for `utf8mb4` and wrong for a 7-bit encoding such as `utf-7`. A `Content-Type` value with a non-ASCII byte yields no charset (#466).
 **Priority**: must
-**Source**: `fetch.rs` `FetchConfig::max_size`, `fetch_url` (`limit`, `lossy_utf8`)
-**Verified by**: `acceptance_272.rs` `test_url_body_over_limit_exits_2`
+**Source**: `fetch.rs` `Page`, `FetchConfig::max_size`, `fetch_url`; `input.rs` `Markup::parse_page`, `HeaderCharset`, `PageError`
+**Verified by**: `acceptance_272.rs` `test_url_body_over_limit_exits_2`; `crates/scrape-cli/tests/accept_461_cli.rs`, `crates/scrape-cli/tests/accept_461_cli_holdout.rs`
 
 ### FR-CLI-041: HTTPS stays on HTTPS
 WHEN the requested URL is `https` THE SYSTEM SHALL refuse every redirect hop to a non-https address (`refused a redirect from https to a non-https address`, exit 2); an `http` URL is not restricted.
@@ -371,9 +384,9 @@ WHEN a loaded document exceeds the parser limits THE SYSTEM SHALL print `Error p
 **Verified by**: `repl.rs` `test_load_over_max_depth_keeps_the_previous_document`; `cli_test.rs` `test_repl_load_reports_exceeded_max_depth`
 
 ### FR-CLI-047: `:url`
-WHEN `:url <url>` is entered THE SYSTEM SHALL fetch under the same limits as `--url` (including `--timeout`) and load the body; failure prints `Error fetching URL: <cause>`; no argument prints `Usage: :url <url>`. Without feature `url` it prints `URL support not available. Compile with --features url`.
+WHEN `:url <url>` is entered THE SYSTEM SHALL fetch under the same limits as `--url` (including `--timeout`) decode it by FR-CLI-040 without an `--encoding` label, load it, and count the bytes received in `Loaded <n> bytes`; a fetch failure prints `Error fetching URL: <cause>`, a decoding or parse failure `Error parsing HTML: <cause>` (XML: `Error parsing XML:`) and keeps the previous document; no argument prints `Usage: :url <url>`. Without feature `url` it prints `URL support not available. Compile with --features url`.
 **Priority**: must
-**Source**: `repl.rs` `cmd_url` (both cfg variants), `Repl::with_fetch_config`
+**Source**: `repl.rs` `cmd_url` (both cfg variants), `Repl::with_fetch_config`, `Repl::set_document`
 **Verified by**: `repl.rs` `test_url_reports_a_failed_fetch`, `test_url_says_that_support_is_not_built_in` (cfg `not(url)`); `cli_test.rs` `test_repl_url_honors_the_timeout_flag`
 
 ### FR-CLI-048: Selector query in the REPL
@@ -403,7 +416,7 @@ THE SYSTEM SHALL print the command table for `:help`/`:h`, end the session for `
 ### Build configuration
 
 ### FR-CLI-052: Feature `url`
-THE SYSTEM SHALL gate `--url`, `--timeout`, `fetch.rs`, and REPL fetching behind Cargo feature `url` (default on, `ureq` with `rustls`); without it the flags do not exist. The CLI always enables `scrape-core` feature `full`.
+THE SYSTEM SHALL gate `--url`, `--timeout`, `fetch.rs`, and REPL fetching behind Cargo feature `url` (default on, `ureq` with `rustls` and without its `charset` feature, plus `encoding_rs`); without it the flags do not exist. The CLI always enables `scrape-core` feature `full`.
 **Priority**: must
 **Source**: `crates/scrape-cli/Cargo.toml`; `main.rs`, `args.rs`, `repl.rs` (`cfg(feature = "url")`)
 **Verified by**: `repl.rs` `test_url_says_that_support_is_not_built_in` (only when built without `url`); default-features builds run everything else
@@ -415,10 +428,10 @@ WHEN `--separator S` or `--strip` is set THE SYSTEM SHALL apply `TextOptions` to
 **Verified by**: `crates/scrape-cli/tests/accept_365_cli.rs`
 
 ### FR-CLI-055: Input encoding
-WHEN `--encoding <LABEL|auto>` is set THE SYSTEM SHALL decode files and stdin as `Soup::parse_bytes` does, write nothing about the encoding to stdout, and log file (`<stdin>`), encoding, source and `had_replacements` as a debug event on stderr. It is a usage error with `--url`, `--interactive`, `--explain` and `--xml`. Without it non-UTF-8 input fails as before.
+WHEN `--encoding <LABEL|auto>` is set THE SYSTEM SHALL decode files and stdin as `Soup::parse_bytes` does, write nothing about the encoding to stdout, and log file (`<stdin>`), encoding, source and `had_replacements` as a debug event on stderr. With `--url` the label takes part in FR-CLI-040 and the debug event names the input `<url>`, never the URL. It is a usage error with `--interactive`, `--explain` and `--xml`. Without it non-UTF-8 files and stdin fail as before.
 **Priority**: must
 **Source**: `crates/scrape-cli/src/input.rs`
-**Verified by**: `crates/scrape-cli/tests/accept_364_cli.rs`, `crates/scrape-cli/tests/accept_447_cli.rs`
+**Verified by**: `crates/scrape-cli/tests/accept_364_cli.rs`, `crates/scrape-cli/tests/accept_447_cli.rs`, `crates/scrape-cli/tests/accept_461_cli.rs`, `crates/scrape-cli/tests/accept_461_cli_holdout.rs`
 
 ### FR-CLI-056: Streaming mode
 WHEN `--stream` is set with `--attribute` and a positional selector THE SYSTEM SHALL print one attribute value per match, as plain text, while reading, reading the input as UTF-8 whatever `meta` declares and matching selector values decoded (FR-STRM-034). It SHALL reject `--select`, `--first`, JSON/CSV/HTML output, `--url`, `--encoding`, `--xml`, `--interactive`, `--explain` and missing `--attribute` as usage errors, exit 4 for a selector that `depends_on_tree()` and exit 2 for a selector the streaming parser does not accept; `--threads` has no effect and the 64 MiB streaming memory limit applies.
@@ -433,10 +446,10 @@ WHEN `--stream` meets a byte that is not valid UTF-8 THE SYSTEM SHALL fail that 
 **Verified by**: `crates/scrape-cli/tests/cli_test.rs`, `stream.rs` unit tests
 
 ### FR-CLI-058: XML input
-WHEN `--xml` is set THE SYSTEM SHALL parse files, stdin, the `--url` document and interactive documents with `Soup::parse_xml` and default limits; files and stdin MUST be UTF-8. It SHALL conflict with `--encoding`, `--stream` and `--explain` (exit 2). The HTML output of an XML document MUST NOT be inserted into an HTML page, as the CLI options page states.
+WHEN `--xml` is set THE SYSTEM SHALL parse files, stdin, the `--url` document and interactive documents with `Soup::parse_xml` and default limits; files and stdin MUST be UTF-8, while a fetched page is decoded by FR-CLI-040. It SHALL conflict with `--encoding`, `--stream` and `--explain` (exit 2). The HTML output of an XML document MUST NOT be inserted into an HTML page, as the CLI options page states.
 **Priority**: must
 **Source**: `crates/scrape-cli/src/{args,input,main,repl}.rs`
-**Verified by**: `crates/scrape-cli/tests/accept_447_cli.rs`
+**Verified by**: `crates/scrape-cli/tests/accept_447_cli.rs`, `crates/scrape-cli/tests/accept_461_cli.rs`
 
 ### FR-CLI-059: Line editing in interactive mode
 WHILE stdin and stdout are both terminals THE SYSTEM SHALL read interactive input with line editing and in-memory history (nothing written to disk); Ctrl-C starts a new line, Ctrl-D ends the session, and a pasted entry of several lines runs line by line. Otherwise the piped session behaves as FR-CLI-043.
@@ -459,7 +472,7 @@ Errors and logs SHALL never contain the URL, query, userinfo or redirect `Locati
 An `https` request SHALL NOT follow redirects to plaintext (FR-CLI-041).
 
 ### NFR-SEC-CLI-003: Bounded network consumption
-Response size is capped at 10 MiB and wall time at `--timeout` (max 86400 s). Redirect count is the `ureq` default (not set in code).
+The body is capped at 10 MiB after decompression and before charset decoding, and wall time at `--timeout` (max 86400 s). Redirect count is the `ureq` default (not set in code).
 
 ### NFR-SEC-CLI-004: Comment injection in HTML output
 Filenames and selector names written into `<!-- -->` comments SHALL contain no `--` (CHANGELOG 0.1.x "HTML comment escaping"). Verified by `output/html.rs` `test_a_name_cannot_close_its_comment`.
@@ -504,6 +517,9 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 | `Output` (trait) | `output/mod.rs` | `format_single`, `format_named`, default `format` dispatching on `Matches` |
 | `TextOutput`, `JsonOutput`, `HtmlOutput`, `CsvOutput` | `output/*.rs` | Formatters; `PipeWriter<W>` wraps stdout |
 | `FetchConfig` | `fetch.rs` | `timeout` (30 s), `user_agent`, `max_size` (10 MiB) |
+| `Page` | `fetch.rs` | `body: Vec<u8>`, `charset: Option<String>`: a response before decoding (feature `url`) |
+| `PageError` | `input.rs` | `UnsupportedCharset(String)`, `Malformed(&'static str)`, `Parse(ParseError)` (feature `url`) |
+| `ArgsError` | `args.rs` | `Conflict(&'static str)` (exit 2), `Invalid(String)` (exit 4) |
 | `FetchError` | `fetch.rs` | `Status(u16)`, `Timeout`, `InvalidUrl`, `InsecureRedirect`, `SocksProxy`, `UnparsableProxy(&str)`, `UnproxiedRedirect`, `TooLarge{max}`, `Transport(ureq::Error)` |
 | `Repl` | `repl.rs` | `soup: Option<Soup>`, `history: Vec<String>`, `fetch: FetchConfig` (feature `url`) |
 | `Flow` | `repl.rs` | `Continue`, `Quit` |
@@ -516,7 +532,10 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 | `-o csv` without `-s` | validation error | 4 | `test_csv_requires_named_selectors` |
 | `-s foo` (no `=`) | `Invalid --select format` | 4 | `test_select_without_equals_exits_4` |
 | Repeated `--select` name | `Duplicate --select name` | 4 | `test_select_duplicate_name_exits_4` |
-| `--url` with files | rejected, no stdout | 2 (clap) or 4 (manual check) | `test_url_conflicts_with_files` |
+| `--url` with files | rejected, no stdout | 2 | `test_url_conflicts_with_files` |
+| `--strip`/`--separator` with `-o html`, `--stream` with another `-o` | rejected | 2 | `test_output_format_conflicts_exit_2` |
+| Header charset that cannot decode the page | `unsupported charset in the Content-Type header: ...` | 2 | `test_url_replacement_charset_fails_in_html_and_xml` |
+| XML page malformed in its encoding | `the page is not valid <encoding>` | 2 | `test_url_xml_bytes_malformed_in_the_header_charset_exit_2` |
 | `--timeout 86401` / overflow | clap range error | 2 | `test_oversized_timeout_is_rejected` |
 | Invalid selector | `Invalid CSS selector '...'` once | 2 | `test_invalid_selector_with_files_exits_2_and_is_reported_once` |
 | Missing file | `<file>: <io error>` | 2 | `test_nonexistent_file` |
@@ -569,8 +588,8 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 > [!note] OQ-CLI-001, OQ-CLI-002, OQ-CLI-003
 > Resolved by #380 and #403 (FR-CLI-021, FR-CLI-023, FR-CLI-026, FR-CLI-030).
 
-> [!question] OQ-CLI-004 Two exit codes for one condition
-> `--url` plus files: clap's `conflicts_with` exits 2, the manual check in `parse_and_validate` returns an error that `main` maps to 4. README lists "conflicting options" under code 2 only. `test_url_conflicts_with_files` asserts only `.failure()`. Severity: low.
+> [!note] OQ-CLI-004
+> Resolved by #453 (FR-CLI-007, FR-CLI-032): conflicting options exit 2.
 
 > [!question] OQ-CLI-005 README CSV example shows quoted values
 > README shows `"Product A","$10.00"`; the `csv` crate writes unquoted fields unless needed. Severity: low (docs).
@@ -581,8 +600,8 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 > [!question] OQ-CLI-007 Empty selector names
 > `=sel` (empty name) is accepted. Duplicate names are rejected since #379. Severity: low.
 
-> [!question] OQ-CLI-008 Non-UTF-8 inputs
-> Files and stdin use `read_to_string` and fail on invalid UTF-8, whereas fetched bodies are decoded lossily. Severity: low-medium; no test for file/stdin.
+> [!note] OQ-CLI-008
+> Resolved: files and stdin require UTF-8 unless `--encoding` is given (FR-CLI-055); fetched pages are decoded by their encoding (FR-CLI-040, #461-#464).
 
 > [!question] OQ-CLI-009 `--timeout 0`
 > The range allows 0; resulting `Duration::ZERO` global deadline behaviour is not tested or documented. [NEEDS CLARIFICATION]

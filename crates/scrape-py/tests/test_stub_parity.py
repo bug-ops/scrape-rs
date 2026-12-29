@@ -42,6 +42,8 @@ def test_stub_declares_every_export():
         "StreamingDoctype",
         "StreamingDocumentEnd",
         "StreamingElement",
+        "StreamingEndTag",
+        "StreamingPassThrough",
         "StreamingSoup",
         "Tag",
     ],

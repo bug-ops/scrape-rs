@@ -266,15 +266,43 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
 }
 
 /// The end tag of an element matched by
-/// [`on_end_tag`](crate::StreamingSoup::on_end_tag).
+/// [`on_end_tag`](crate::StreamingSoup::on_end_tag), where content can be inserted.
+///
+/// Like [`StreamingComment`](super::StreamingComment) it owns its data, and the inserts are
+/// applied after the handler returns. What they produce is undefined if another handler removes
+/// or replaces the element.
+///
+/// # Examples
+///
+/// ```
+/// use scrape_core::{ContentType, StreamingSoup};
+///
+/// let mut streaming = StreamingSoup::new();
+/// streaming.on_end_tag("ul", |end| {
+///     end.before("<li>last</li>", ContentType::Html);
+///     Ok(())
+/// })?;
+/// # Ok::<(), scrape_core::Error>(())
+/// ```
 #[derive(Debug, Clone)]
 pub struct StreamingEndTag {
     name: String,
+    before: Vec<(String, ContentType)>,
+    after: Vec<(String, ContentType)>,
 }
 
 impl StreamingEndTag {
     pub(super) const fn new(name: String) -> Self {
-        Self { name }
+        Self { name, before: Vec::new(), after: Vec::new() }
+    }
+
+    pub(super) fn apply(self, end_tag: &mut lol_html::html_content::EndTag<'_>) {
+        for (content, content_type) in self.before {
+            end_tag.before(&content, content_type.into());
+        }
+        for (content, content_type) in self.after {
+            end_tag.after(&content, content_type.into());
+        }
     }
 
     /// The tag name, lowercased.
@@ -284,13 +312,18 @@ impl StreamingEndTag {
     }
 
     /// Inserts `content` between the content of the element and its end tag, after earlier calls.
-    pub fn before(&mut self, _content: &str, _content_type: ContentType) {
-        todo!()
+    ///
+    /// [`ContentType::Text`] is escaped; [`ContentType::Html`] is written as it is.
+    pub fn before(&mut self, content: &str, content_type: ContentType) {
+        self.before.push((content.to_owned(), content_type));
     }
 
-    /// Inserts `content` behind the end tag; a later call lands closer to the tag.
-    pub fn after(&mut self, _content: &str, _content_type: ContentType) {
-        todo!()
+    /// Inserts `content` behind the end tag; a later call lands closer to the tag, as with
+    /// [`StreamingElement::after`].
+    ///
+    /// [`ContentType::Text`] is escaped; [`ContentType::Html`] is written as it is.
+    pub fn after(&mut self, content: &str, content_type: ContentType) {
+        self.after.push((content.to_owned(), content_type));
     }
 }
 

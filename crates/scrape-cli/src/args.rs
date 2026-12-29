@@ -3,9 +3,9 @@
 use std::{collections::HashSet, path::PathBuf};
 
 use clap::{Parser, ValueEnum};
-use scrape_core::{CompiledSelector, DecodeOptions, TextOptions};
+use scrape_core::{CompiledSelector, TextOptions};
 
-use crate::input::{Decoding, Markup};
+use crate::input::{Decoding, Markup, decode_options};
 
 /// One day. Far larger values overflow the deadline arithmetic of the HTTP client.
 #[cfg(feature = "url")]
@@ -17,10 +17,9 @@ const MAX_THREADS: u64 = 1024;
 /// Why parsed arguments cannot be run.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ArgsError {
-    /// A conflict that clap reports itself in other argument orders, so it exits the same way.
-    #[cfg(feature = "url")]
-    #[error("--url cannot be used with FILES")]
-    UrlWithFiles,
+    /// Options that exclude each other where clap cannot say so; exits like clap's conflicts.
+    #[error("{0}")]
+    Conflict(&'static str),
     /// Any other combination of arguments that clap cannot reject.
     #[error("{0}")]
     Invalid(String),
@@ -83,16 +82,28 @@ pub struct Args {
     #[arg(long, conflicts_with_all = ["attribute", "interactive", "explain"])]
     pub strip: bool,
 
-    /// Decode files and stdin in the encoding a browser would choose.
+    /// Decode the input in the encoding a browser would choose.
     ///
     /// With `auto`, a byte order mark or a `meta` declaration decides, else the input is read as
     /// UTF-8 if valid and as windows-1252 otherwise. A label, such as windows-1251, wins over
-    /// `meta` and loses to a byte order mark; an unknown label is ignored. Without this option the
-    /// input has to be UTF-8. `RUST_LOG=scrape=debug` reports the encoding used.
+    /// `meta` and loses to a byte order mark; an unknown label is ignored. Without this option
+    /// files and standard input have to be UTF-8.
+    #[cfg_attr(
+        feature = "url",
+        doc = "A page fetched with --url is decoded this way without the option too, and a label",
+        doc = "wins over its Content-Type charset."
+    )]
+    /// `RUST_LOG=scrape=debug` reports the encoding used.
     #[arg(long, value_name = "LABEL|auto", conflicts_with_all = ["interactive", "explain"])]
     pub encoding: Option<InputEncoding>,
 
     /// Read the inputs as XML. Files and standard input have to be UTF-8.
+    #[cfg_attr(
+        feature = "url",
+        doc = "",
+        doc = "A page fetched with --url is read by its byte order mark or Content-Type charset,",
+        doc = "else as UTF-8; its XML declaration is not read."
+    )]
     ///
     /// Names keep their case and selectors match them ignoring ASCII case. A prefix is part of
     /// the name and is written escaped, as in `media\:title`.
@@ -154,7 +165,7 @@ pub struct Args {
         short = 'u',
         long = "url",
         value_name = "URL",
-        conflicts_with_all = ["files", "encoding", "stream"]
+        conflicts_with_all = ["files", "stream"]
     )]
     pub url: Option<String>,
 
@@ -204,6 +215,16 @@ pub enum InputEncoding {
     Auto,
     /// A label of the WHATWG Encoding Standard, as a transport would declare it.
     Label(String),
+}
+
+impl InputEncoding {
+    /// The label, if one was given rather than `auto`.
+    pub fn label(&self) -> Option<&str> {
+        match self {
+            Self::Auto => None,
+            Self::Label(label) => Some(label),
+        }
+    }
 }
 
 impl From<String> for InputEncoding {
@@ -268,7 +289,7 @@ impl Args {
         // clap cannot see a conflict for the input that was parsed as a selector.
         #[cfg(feature = "url")]
         if args.url.is_some() && !args.files.is_empty() {
-            return Err(ArgsError::UrlWithFiles);
+            return Err(ArgsError::Conflict("--url cannot be used with FILES"));
         }
 
         if args.interactive && args.files.len() > 1 {
@@ -277,12 +298,10 @@ impl Args {
 
         // clap cannot express a conflict with one value of an option.
         if (args.strip || args.separator.is_some()) && args.output == OutputFormat::Html {
-            return Err(ArgsError::Invalid(
-                "--separator and --strip cannot be used with -o html".into(),
-            ));
+            return Err(ArgsError::Conflict("--separator and --strip cannot be used with -o html"));
         }
         if args.stream && args.output != OutputFormat::Text {
-            return Err(ArgsError::Invalid("--stream prints plain text only".into()));
+            return Err(ArgsError::Conflict("--stream prints plain text only"));
         }
 
         // Interactive and explain modes don't need selectors
@@ -351,13 +370,10 @@ impl Args {
     /// How files and stdin are turned into documents.
     #[must_use]
     pub fn decoding(&self) -> Decoding<'_> {
-        match &self.encoding {
-            None => Decoding::Utf8(self.markup()),
-            Some(InputEncoding::Auto) => Decoding::Detect(DecodeOptions::new()),
-            Some(InputEncoding::Label(label)) => {
-                Decoding::Detect(DecodeOptions::new().label(label))
-            }
-        }
+        self.encoding.as_ref().map_or_else(
+            || Decoding::Utf8(self.markup()),
+            |encoding| Decoding::Detect(decode_options(encoding.label())),
+        )
     }
 
     /// The byte that ends each record of text and HTML output.

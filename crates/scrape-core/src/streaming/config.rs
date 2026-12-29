@@ -15,16 +15,18 @@ const DEFAULT_MAX_MEMORY: usize = 64 << 20;
 /// let output = Arc::new(Mutex::new(Vec::new()));
 /// let sink = Arc::clone(&output);
 /// let config =
-///     StreamingConfig::new().max_memory(1024).on_memory_limit(MemoryLimitAction::PassThrough);
+///     StreamingConfig::new().max_memory(4096).on_memory_limit(MemoryLimitAction::PassThrough);
 /// let mut streaming = StreamingSoup::with_config(config);
 /// streaming.on_element("a", |el| el.set_attribute("rel", "noopener"))?;
 ///
-/// let input = format!("<a title='{}'>x</a>", "y".repeat(4096));
 /// let mut processor =
 ///     streaming.start_with_output(move |bytes| sink.lock().unwrap().extend_from_slice(bytes));
-/// processor.write(input.as_bytes())?;
+/// processor.write(b"<a>1</a><a title='")?;
+/// processor.write("y".repeat(8192).as_bytes())?;
 /// assert!(processor.end()?.stats().passed_through);
-/// assert_eq!(*output.lock().unwrap(), input.as_bytes());
+///
+/// let expected = format!("<a rel=\"noopener\">1</a><a title='{}", "y".repeat(8192));
+/// assert_eq!(*output.lock().unwrap(), expected.as_bytes());
 /// # Ok::<(), scrape_core::Error>(())
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -38,7 +40,8 @@ pub enum MemoryLimitAction {
     /// Everything accepted and not yet emitted is written to the output as it is, later chunks
     /// follow it, [`write`](crate::StreamingSoup::write) and [`end`](crate::StreamingSoup::end)
     /// succeed, and no handler runs again, [`on_document_end`](crate::StreamingSoup::on_document_end)
-    /// included. [`StreamingStats::passed_through`](crate::StreamingStats::passed_through) reports
+    /// included. Only [`on_pass_through`](crate::StreamingSoup::on_pass_through) runs, once, at
+    /// the switch. [`StreamingStats::passed_through`](crate::StreamingStats::passed_through) reports
     /// it. Without edits the output equals the input, except for text that a text handler reads:
     /// it is decoded and encoded again, so bytes that are malformed in the encoding, or are not
     /// the usual spelling of their character there, are not preserved. What is emitted of an
@@ -55,7 +58,8 @@ pub enum MemoryLimitAction {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct StreamingConfig {
-    /// Initial parsing buffer size in bytes, preallocated up to 1 MiB.
+    /// Initial parsing buffer size in bytes, preallocated up to 1 MiB and a quarter of
+    /// [`max_memory`](Self::max_memory).
     pub buffer_size: usize,
     /// Whether to use strict HTML parsing rules.
     pub strict_mode: bool,
@@ -73,6 +77,14 @@ pub struct StreamingConfig {
     ///   needs is not held;
     /// - every element that has not had its own end tag so far, up to 128 bytes each, whether or
     ///   not a selector matches it.
+    ///
+    /// The text of a token that arrives whole in one `write`, with nothing held over from the call
+    /// before, does not count: its memory is bounded by the chunk. The list of a tag's attributes
+    /// still counts, so a tag with many attributes can reach a small limit however it arrives.
+    /// While something is held, the whole next chunk is buffered behind it and counts.
+    ///
+    /// A limit below about 4 KiB can be too small even for a short document. A quarter of the
+    /// limit at most is preallocated, see [`buffer_size`](Self::buffer_size).
     ///
     /// The length of the document alone does not count. HTML that omits optional end tags does:
     /// about 524,000 open elements reach the default, for example that many `<li>x` in one list.
@@ -110,7 +122,8 @@ impl StreamingConfig {
 
     /// Sets the initial parsing buffer size.
     ///
-    /// At most 1 MiB is preallocated; the buffer grows as the input requires.
+    /// At most 1 MiB, and at most a quarter of the memory limit, is preallocated; the buffer
+    /// grows as the input requires.
     ///
     /// # Examples
     ///

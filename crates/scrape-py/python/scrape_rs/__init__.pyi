@@ -587,6 +587,44 @@ class StreamingDocumentEnd:
         """Append after everything the input produced, escaped unless `html` is true."""
         ...
 
+class StreamingEndTag:
+    """The end tag a handler of `StreamingSoup.on_end_tag` receives.
+
+    Its edits are applied when the handler returns. Every method raises
+    RuntimeError once the handler has returned.
+    """
+
+    def tag_name(self) -> str:
+        """Get the tag name, lowercased."""
+        ...
+
+    def before(self, content: str, *, html: bool = False) -> None:
+        """Insert content before the end tag, escaped unless `html` is true."""
+        ...
+
+    def after(self, content: str, *, html: bool = False) -> None:
+        """Insert content after the end tag, escaped unless `html` is true."""
+        ...
+
+class StreamingPassThrough:
+    """The switch to pass-through, as a handler of `on_pass_through` receives it.
+
+    Every method raises RuntimeError once the handler has returned.
+    """
+
+    def append(self, content: str, *, html: bool = False) -> None:
+        """Write content before the first unchanged byte, escaped unless `html` is true.
+
+        The switch can fall inside a comment, a tag or raw text such as a script,
+        so appended content is not guaranteed to be read as markup, and a marker
+        such as `<!-- cut -->` can end a comment early and expose its content. To
+        be certain, use the handler only as a signal and append nothing.
+
+        Never append untrusted data: escaping does not make it safe there, and
+        inside a script even escaped text runs as code.
+        """
+        ...
+
 class StreamingSoup:
     """Parses and rewrites HTML chunk by chunk without building a document.
 
@@ -610,15 +648,16 @@ class StreamingSoup:
         """Create a stream.
 
         Args:
-            max_memory: Limit of the memory the parser holds, in bytes.
+            max_memory: Limit of the memory the parser holds, in bytes. A limit
+                below about 4 KiB can be too small even for a short document.
             encoding: Label of the encoding of the input, such as the charset of
                 a Content-Type header. A byte order mark wins over it, and it
                 wins over a `meta` declaration. A label that names no encoding
                 is ignored.
             pass_through_on_memory_limit: At the memory limit, copy the rest of
                 the input to the output unchanged instead of failing. No handler
-                runs on the rest, so do not use it with handlers that remove
-                unsafe content.
+                runs on the rest except `on_pass_through`, so do not use it with
+                handlers that remove unsafe content.
         """
         ...
 
@@ -650,6 +689,35 @@ class StreamingSoup:
 
         Raises:
             ValueError: If the selector is rejected.
+            TypeError: If the handler is not callable.
+            RuntimeError: If a chunk has been written already.
+        """
+        ...
+
+    def on_end_tag(self, selector: str, handler: Callable[[StreamingEndTag], object]) -> None:
+        """Call `handler` at the end tag of every element that matches the selector.
+
+        Void and implicitly closed elements have no end tag. The handler must be
+        synchronous, as for `on_element`.
+
+        Raises:
+            ValueError: If the selector is rejected.
+            TypeError: If the handler is not callable.
+            RuntimeError: If a chunk has been written already.
+        """
+        ...
+
+    def on_pass_through(self, handler: Callable[[StreamingPassThrough], object]) -> None:
+        """Call `handler` once, when the memory limit makes the stream pass through.
+
+        It runs inside the `write` or `end` that reaches the limit, only with
+        `pass_through_on_memory_limit`. The switch can fall inside a comment, a tag
+        or raw text such as a script, so appended content is not guaranteed to be
+        read as markup, and a marker such as `<!-- cut -->` can end a comment early
+        and expose its content. To be certain, use the handler only as a signal and
+        append nothing.
+
+        Raises:
             TypeError: If the handler is not callable.
             RuntimeError: If a chunk has been written already.
         """

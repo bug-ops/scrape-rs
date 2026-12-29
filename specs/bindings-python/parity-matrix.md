@@ -111,7 +111,7 @@ Reverse-engineered from `crates/scrape-core/src/{soup,tag}.rs`, `crates/scrape-p
 - Strict mode rejects a stray end tag; `max_depth` overflow raises; `children_by_name` ignores ASCII case; `text_nodes` returns descendant text in document order (acceptance tests: `crates/scrape-py/tests/test_acceptance_bindings.py`, `crates/scrape-node/tests/acceptance.test.js`, `crates/scrape-wasm/tests/acceptance.rs`).
 - Shared fixture `tests/shared/test_cases.json` (version "1.0", 5 suites, 36 cases) is executed by `crates/scrape-py/tests/test_shared.py`, `crates/scrape-node/tests/shared.test.js`, `crates/scrape-wasm/tests/shared.rs` and `tests/integration/mod.rs` (Rust). Assertion methods: `find`, `find_all`, `find_then` (chains parent/children/next_sibling/prev_sibling/descendants), `text`, `title`, `scoped_find`, `scoped_find_all`. Not covered by the shared fixture: compiled selectors, `select_text`/`select_attr`, fragments, config, batch, `closest`, `*_siblings`, `parents`, `text_nodes`, error cases.
 
-Streaming: all bindings expose `on_element`, `on_text`, `on_doctype`, `on_comment`, `on_document_end` (camelCase in JS), the encoding and pass-through options and the `passed_through` flag; `on_end_tag` is Rust only.
+Streaming: all bindings expose `on_element`, `on_text`, `on_end_tag`, `on_doctype`, `on_comment`, `on_document_end`, `on_pass_through` (camelCase in JS), the encoding and pass-through options and the `passed_through` flag. The end tag and pass-through objects (`StreamingEndTag`, `StreamingPassThrough`) can be used only inside their handler.
 
 ## 8. Gaps summary
 

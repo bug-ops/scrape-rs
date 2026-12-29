@@ -18,7 +18,7 @@ pub struct FetchConfig {
     pub timeout: Duration,
     /// User-Agent header.
     pub user_agent: String,
-    /// Largest accepted response body in bytes, after decompression and charset conversion.
+    /// Largest accepted response body in bytes, after decompression and before charset decoding.
     pub max_size: u64,
 }
 
@@ -30,6 +30,15 @@ impl Default for FetchConfig {
             max_size: 10 * 1024 * 1024,
         }
     }
+}
+
+/// A response body before it is decoded.
+#[derive(Debug)]
+pub struct Page {
+    /// The body, decompressed.
+    pub body: Vec<u8>,
+    /// The `charset` parameter of the `Content-Type` header, as the server wrote it.
+    pub charset: Option<String>,
 }
 
 /// Why a fetch failed.
@@ -163,7 +172,7 @@ fn excluded_by_no_proxy(uri: &Uri) -> bool {
         .is_ok_and(|proxy| proxy.is_no_proxy(uri))
 }
 
-/// Fetches the body of `url` as text.
+/// Fetches the body of `url`, leaving it to the caller to decode.
 ///
 /// # Errors
 ///
@@ -171,7 +180,7 @@ fn excluded_by_no_proxy(uri: &Uri) -> bool {
 /// 400 or above, an `https` address redirects away from `https`, the body exceeds
 /// `config.max_size`, or the proxy in effect is unparsable or SOCKS and the host is not excluded
 /// by `NO_PROXY` or answers with a redirect.
-pub fn fetch_url(url: &str, config: &FetchConfig) -> Result<String, FetchError> {
+pub fn fetch_url(url: &str, config: &FetchConfig) -> Result<Page, FetchError> {
     let uri: Uri = url.parse().map_err(|_| FetchError::InvalidUrl)?;
     let scheme = uri.scheme().filter(|&s| *s == Scheme::HTTP || *s == Scheme::HTTPS);
     let (Some(scheme), Some(host)) = (scheme, uri.host()) else {
@@ -193,14 +202,10 @@ pub fn fetch_url(url: &str, config: &FetchConfig) -> Result<String, FetchError> 
     if route == Route::DirectOnly && response.status().is_redirection() {
         return Err(FetchError::UnproxiedRedirect);
     }
-    let body = response
-        .body_mut()
-        .with_config()
-        .limit(config.max_size)
-        .lossy_utf8(true)
-        .read_to_string()?;
+    let charset = response.body().charset().map(str::to_owned);
+    let body = response.body_mut().with_config().limit(config.max_size).read_to_vec()?;
 
-    Ok(body)
+    Ok(Page { body, charset })
 }
 
 #[cfg(test)]

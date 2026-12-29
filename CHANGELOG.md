@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Breaking Changes
 
+- CLI `--strip`/`--separator` with `-o html`, and `--stream` with another `-o`, exit with code 2 instead of 4 (#PR)
+- Rust `StreamingSoup::on_end_tag` handlers receive `&mut StreamingEndTag` instead of `&str` (#PR)
+- CLI `--url --xml` exits with code 2 on bytes malformed in the page's encoding, which `text/*` responses used to replace (#PR)
+- CLI `--url` exits with code 2 on a header charset it cannot decode (#PR)
+- CLI `--url` decodes a `text/*` page without a declared charset from `meta` or as windows-1252 when it is not valid UTF-8, instead of reading it as UTF-8 (#PR)
 - Streaming handlers reject combinators and positional pseudo-classes, attribute selectors compare decoded values, and UTF-16 streaming input is an error (#460)
 - Node.js and WASM change the message for a stream that is already processing a chunk (#460)
 - `<selectedcontent>` is filled with the selected option, which adds to the text of such a `select` (#460)
@@ -29,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- CLI `--url` detects the encoding from a BOM or `meta` and accepts `--encoding` (#PR)
+- Streaming pass-through handler in Rust and all bindings (#PR)
+- Streaming `on_end_tag` / `onEndTag` in Python, Node.js and WASM, with content insertion around the end tag (#PR)
 - XML parsing: `Soup::parse_xml` behind the `xml` feature, in all bindings, and CLI `--xml` (#460)
 - Streaming encoding label, pass-through at the memory limit, and doctype, comment and document-end handlers (#460)
 - Byte input for fragment and batch parsing in Rust and all bindings (#460)
@@ -42,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The 10 MiB limit of `--url` counts the body before charset decoding (#PR)
+- Streaming attribute value selectors build each start tag once for all registrations (#PR)
 - Parsed documents use less memory, and the CLI writes results as inputs finish (#452)
 - The WASM bundle budget is 1,441,792 bytes (#452, #460)
 - User documentation moved from `docs/` to `book/` and rewritten as a progressive mdBook; the docs workflow validates links and Rust samples and publishes `book/build` (#343)
@@ -52,6 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- CLI `--url` and `:url` decode every content type with the declared charset, no longer truncate the body, and reject unsupported charsets (#PR)
+- A small streaming `max_memory` no longer leaves nothing to parse with (#PR)
+- Streaming value selectors match an attribute value that holds a raw NUL byte (#PR)
 - Attribute lookup on HTML elements ignores name case (#460)
 - Text keeps its space after `</body>` when a comment is left out (#460)
 - `--stream` reads UTF-8 input as UTF-8 whatever `meta` declares (#460)

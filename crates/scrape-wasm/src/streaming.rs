@@ -18,6 +18,7 @@ use scrape_core::{
     ContentType, DetachedElement, MemoryLimitAction, SlotRefusal, StreamSlot,
     StreamingComment as CoreStreamingComment, StreamingConfig,
     StreamingDoctype as CoreStreamingDoctype, StreamingDocumentEnd as CoreStreamingDocumentEnd,
+    StreamingEndTag as CoreStreamingEndTag, StreamingPassThrough as CoreStreamingPassThrough,
     StreamingSoup as CoreStreamingSoup, streaming::state::Processing,
 };
 use wasm_bindgen::{JsCast, prelude::*};
@@ -59,6 +60,8 @@ export function holdHandlers(prototype) {
     for (const [name, position] of [
         ['onElement', 1],
         ['onText', 1],
+        ['onEndTag', 1],
+        ['onPassThrough', 0],
         ['onDoctype', 0],
         ['onComment', 0],
         ['onDocumentEnd', 0],
@@ -271,6 +274,72 @@ impl StreamingSoup {
                 call_handler(&handler, &JsValue::from_str(text), &raised)
             })
             .map(drop)
+        })
+    }
+
+    /// Call `handler` at the end tag of every element that matches the selector.
+    ///
+    /// Void and implicitly closed elements have no end tag. The handler must be synchronous, as
+    /// for `onElement`.
+    ///
+    /// @param selector - CSS selector, as for `onElement`
+    /// @param handler - Called with the end tag, which can be used only until it returns
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an argument is rejected or a chunk has been written already.
+    #[wasm_bindgen(js_name = "onEndTag")]
+    pub fn on_end_tag(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] selector: JsValue,
+        #[wasm_bindgen(unchecked_param_type = "(end: StreamingEndTag) => void")] handler: JsValue,
+    ) -> Result<(), JsValue> {
+        let selector = string_arg(&selector, "selector")?;
+        let handler = weak_handler(handler)?;
+        let raised = Arc::clone(&self.raised);
+        self.register(|soup| {
+            soup.on_end_tag(&selector, move |end_tag| {
+                let wrap = |view| StreamingEndTag { view };
+                if let Some(edited) = lend(end_tag.clone(), wrap, &handler, &raised)? {
+                    *end_tag = edited;
+                }
+                Ok(())
+            })
+            .map(drop)
+        })
+    }
+
+    /// Call `handler` once, when the memory limit makes the stream pass through.
+    ///
+    /// It runs inside the `write` or `end` that reaches the limit, only with
+    /// `passThroughOnMemoryLimit`. The switch can fall inside a comment, a tag or raw text such
+    /// as a script, so appended content is not guaranteed to be read as markup, and a marker such
+    /// as `<!-- cut -->` can end a comment early and expose its content. To be certain, use the
+    /// handler only as a signal and append nothing.
+    ///
+    /// @param handler - Synchronous; called with the switch, which can be used only until it
+    ///   returns
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an argument is rejected or a chunk has been written already.
+    #[wasm_bindgen(js_name = "onPassThrough")]
+    pub fn on_pass_through(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "(pass: StreamingPassThrough) => void")]
+        handler: JsValue,
+    ) -> Result<(), JsValue> {
+        let handler = weak_handler(handler)?;
+        let raised = Arc::clone(&self.raised);
+        self.register(|soup| {
+            soup.on_pass_through(move |switch| {
+                let wrap = |view| StreamingPassThrough { view };
+                if let Some(edited) = lend(switch.clone(), wrap, &handler, &raised)? {
+                    *switch = edited;
+                }
+                Ok(())
+            });
+            Ok(())
         })
     }
 
@@ -758,5 +827,99 @@ impl StreamingDocumentEnd {
         let content = string_arg(&content, "content")?;
         let content_type = content_type(options)?;
         with_lent(&self.view, "document end", |end| end.append(&content, content_type))
+    }
+}
+
+/// The end tag a handler of `StreamingSoup.onEndTag` receives.
+///
+/// Its edits are applied when the handler returns. Every method throws once the handler has
+/// returned.
+#[wasm_bindgen]
+pub struct StreamingEndTag {
+    view: Lent<CoreStreamingEndTag>,
+}
+
+impl StreamingEndTag {
+    fn with<T>(&self, operate: impl FnOnce(&mut CoreStreamingEndTag) -> T) -> Result<T, JsValue> {
+        with_lent(&self.view, "end tag", operate)
+    }
+}
+
+#[wasm_bindgen]
+#[expect(clippy::needless_pass_by_value, reason = "wasm-bindgen passes arguments by value")]
+impl StreamingEndTag {
+    /// Get the tag name, lowercased.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error after the handler has returned, as every method of this class does.
+    #[wasm_bindgen(js_name = "tagName")]
+    pub fn tag_name(&self) -> Result<String, JsValue> {
+        self.with(|end_tag| end_tag.tag_name().to_owned())
+    }
+
+    /// Insert content before the end tag.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an argument is rejected or the handler has returned.
+    pub fn before(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] content: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "ContentOptions")] options: JsValue,
+    ) -> Result<(), JsValue> {
+        let content = string_arg(&content, "content")?;
+        let content_type = content_type(options)?;
+        self.with(|end_tag| end_tag.before(&content, content_type))
+    }
+
+    /// Insert content after the end tag.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an argument is rejected or the handler has returned.
+    pub fn after(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] content: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "ContentOptions")] options: JsValue,
+    ) -> Result<(), JsValue> {
+        let content = string_arg(&content, "content")?;
+        let content_type = content_type(options)?;
+        self.with(|end_tag| end_tag.after(&content, content_type))
+    }
+}
+
+/// The switch to pass-through, as a handler of `StreamingSoup.onPassThrough` receives it.
+///
+/// Every method throws once the handler has returned.
+#[wasm_bindgen]
+pub struct StreamingPassThrough {
+    view: Lent<CoreStreamingPassThrough>,
+}
+
+#[wasm_bindgen]
+#[expect(clippy::needless_pass_by_value, reason = "wasm-bindgen passes arguments by value")]
+impl StreamingPassThrough {
+    /// Write content before the first unchanged byte.
+    ///
+    /// The switch can fall inside a comment, a tag or raw text such as a script, so appended
+    /// content is not guaranteed to be read as markup, and a marker such as `<!-- cut -->` can
+    /// end a comment early and expose its content. To be certain, use the handler only as a
+    /// signal and append nothing.
+    ///
+    /// Never append untrusted data: escaping does not make it safe there, and inside a script
+    /// even escaped text runs as code.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an argument is rejected or the handler has returned.
+    pub fn append(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] content: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "ContentOptions")] options: JsValue,
+    ) -> Result<(), JsValue> {
+        let content = string_arg(&content, "content")?;
+        let content_type = content_type(options)?;
+        with_lent(&self.view, "pass-through", |switch| switch.append(&content, content_type))
     }
 }

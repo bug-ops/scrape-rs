@@ -126,6 +126,29 @@ impl CompiledSelector {
     }
 }
 
+/// How much of an attribute decides whether a selector matches.
+#[cfg(feature = "streaming")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Comparison {
+    /// Only whether the attribute is there.
+    Presence,
+    /// The value, against an operand without U+FFFD.
+    Value,
+    /// The value, against an operand with U+FFFD, which the DOM also holds for a NUL.
+    ReplacementValue,
+}
+
+#[cfg(feature = "streaming")]
+impl Comparison {
+    fn with(operand: &str) -> Self {
+        if operand.contains(char::REPLACEMENT_CHARACTER) {
+            Self::ReplacementValue
+        } else {
+            Self::Value
+        }
+    }
+}
+
 /// An attribute that one member of a selector list looks at.
 #[cfg(feature = "streaming")]
 pub struct AttributeUse<'a> {
@@ -133,8 +156,8 @@ pub struct AttributeUse<'a> {
     pub element: Option<&'a str>,
     /// The attribute name, lowercased; `id` and `class` for `#id` and `.class`.
     pub name: &'a str,
-    /// Whether the value decides the match, not only the presence.
-    pub compares_value: bool,
+    /// What of the attribute decides the match.
+    pub comparison: Comparison,
 }
 
 #[cfg(feature = "streaming")]
@@ -144,16 +167,23 @@ fn collect_attribute_uses<'a>(
     uses: &mut Vec<AttributeUse<'a>>,
 ) {
     for component in selector.iter_raw_match_order() {
-        let (name, compares_value) = match component {
-            Component::ID(_) => ("id", true),
-            Component::Class(_) => ("class", true),
+        let (name, comparison) = match component {
+            Component::ID(id) => ("id", Comparison::with(id.as_str())),
+            Component::Class(class) => ("class", Comparison::with(class.as_str())),
             Component::AttributeInNoNamespaceExists { local_name_lower, .. } => {
-                (local_name_lower.as_str(), false)
+                (local_name_lower.as_str(), Comparison::Presence)
             }
-            Component::AttributeInNoNamespace { local_name, .. } => (local_name.as_str(), true),
+            Component::AttributeInNoNamespace { local_name, value, .. } => {
+                (local_name.as_str(), Comparison::with(value.as_str()))
+            }
             Component::AttributeOther(attribute) => (
                 attribute.local_name_lower.as_str(),
-                !matches!(attribute.operation, ParsedAttrSelectorOperation::Exists),
+                match &attribute.operation {
+                    ParsedAttrSelectorOperation::Exists => Comparison::Presence,
+                    ParsedAttrSelectorOperation::WithValue { value, .. } => {
+                        Comparison::with(value.as_str())
+                    }
+                },
             ),
             _ => {
                 for nested in nested_selectors(component) {
@@ -162,7 +192,7 @@ fn collect_attribute_uses<'a>(
                 continue;
             }
         };
-        uses.push(AttributeUse { element, name, compares_value });
+        uses.push(AttributeUse { element, name, comparison });
     }
 }
 
