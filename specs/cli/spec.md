@@ -133,7 +133,7 @@ WHEN `--with-filename` is set THE SYSTEM SHALL show filenames; ELSE WHEN `--no-f
 ### FR-CLI-010: Clap-generated surface
 WHEN `--help` or `--version` is requested THE SYSTEM SHALL rely on clap output and exit with 0. WHEN clap detects a usage error THE SYSTEM SHALL print its message to stderr without colour, control characters as FR-CLI-060 says, and exit with clap's code 2. `--help` ends with an EXAMPLES block.
 **Priority**: should
-**Source**: `args.rs` (`#[command(after_help = ...)]`), `Args::parse_and_validate` (`Self::parse()`)
+**Source**: `args.rs` (`#[command(after_help = ...)]`), `Args::parse_and_validate` (`Self::try_parse()`)
 **Verified by**: `cli_test.rs` `test_oversized_timeout_is_rejected` (usage error exit 2); help text none found
 
 ### Extraction
