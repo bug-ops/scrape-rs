@@ -230,6 +230,9 @@ jobs:
       - name: Check benchmarks compile
         if: matrix.os == 'ubuntu-latest'
         run: mise run bench:build
+      - name: Test the CLI without the url feature
+        if: matrix.os == 'ubuntu-latest'
+        run: mise run test:cli-minimal
 
   test-all-features:
     name: Test (${{ matrix.os }}, all features)

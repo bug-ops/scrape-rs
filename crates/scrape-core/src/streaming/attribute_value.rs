@@ -33,11 +33,37 @@ pub(super) fn decode(raw: String) -> String {
     if !raw.contains(['&', '\r', '\0']) {
         return raw;
     }
-    // The common case, and `&amp;` with its semicolon needs no context to be read.
-    if !raw.contains(['\r', '\0']) && raw.split('&').skip(1).all(|rest| rest.starts_with("amp;")) {
-        return raw.replace("&amp;", "&");
+    decode_unambiguous(&raw).unwrap_or_else(|| tokenize(&raw))
+}
+
+/// Decodes the values common enough to be worth not tokenizing: every `&` is written as `&amp;`
+/// or cannot start a reference. `None` for anything else.
+fn decode_unambiguous(raw: &str) -> Option<String> {
+    if raw.contains(['\r', '\0']) {
+        return None;
     }
-    tokenize(&raw)
+    let mut parts = raw.split('&');
+    let mut decoded = String::with_capacity(raw.len());
+    decoded.push_str(parts.next()?);
+    for part in parts {
+        decoded.push('&');
+        if let Some(rest) = part.strip_prefix("amp;") {
+            decoded.push_str(rest);
+        } else if is_literal_ampersand(part) {
+            decoded.push_str(part);
+        } else {
+            return None;
+        }
+    }
+    Some(decoded)
+}
+
+/// Whether an `&` followed by `rest`, which ends at the next `&`, stands for itself in an
+/// attribute value.
+fn is_literal_ampersand(rest: &str) -> bool {
+    let after_name = rest.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
+    // A reference without its semicolon is not decoded in an attribute when `=` follows.
+    after_name.starts_with('=') || (after_name.len() == rest.len() && !rest.starts_with('#'))
 }
 
 fn tokenize(raw: &str) -> String {
@@ -83,12 +109,57 @@ mod tests {
         }
     }
 
+    fn assert_agrees_with_tokenizer(raw: &str) {
+        assert_eq!(decode(raw.to_string()), tokenize(raw), "{raw:?}");
+    }
+
     #[test]
     fn test_decode_without_tokenizer_agrees_with_it() {
-        for raw in
-            ["&amp;", "?a=1&amp;b=2&amp;c=3", "&amp;amp; &amp;lt;", "&amp;&amp;#65;", "\"&amp;\" é"]
+        for raw in [
+            "&amp;",
+            "?a=1&amp;b=2&amp;c=3",
+            "[&_p]:mt-0",
+            "/p?id=1&page=2",
+            "&amp;amp; &amp;lt;",
+            "&amp;copy=1",
+        ] {
+            assert!(decode_unambiguous(raw).is_some(), "{raw:?}");
+            assert_agrees_with_tokenizer(raw);
+        }
+        for raw in ["&amp;lt;", "&amp;&amp;#65;", "\"&amp;\" é"] {
+            assert_agrees_with_tokenizer(raw);
+        }
+    }
+
+    #[test]
+    fn test_decode_agrees_with_tokenizer_on_short_values() {
+        let mut values = vec![String::new()];
+        let mut shorter = 0;
+        for _ in 0..5 {
+            let end = values.len();
+            for index in shorter..end {
+                for c in "&#;=a1 ".chars() {
+                    values.push(format!("{}{c}", values[index]));
+                }
+            }
+            shorter = end;
+        }
+
+        for raw in &values {
+            assert_agrees_with_tokenizer(raw);
+        }
+    }
+
+    #[test]
+    fn test_decode_agrees_with_tokenizer_on_named_references() {
+        for name in
+            ["amp", "lt", "gt", "quot", "copy", "not", "notin", "para", "reg", "AMP", "nbsp", "x"]
         {
-            assert_eq!(decode(raw.to_string()), tokenize(raw), "{raw:?}");
+            for tail in ["", ";", "=", ";=", "a", "1", " ", "&", "_", "é", "\""] {
+                let reference = format!("&{name}{tail}");
+                assert_agrees_with_tokenizer(&reference);
+                assert_agrees_with_tokenizer(&format!("?a=1&b=2{reference}"));
+            }
         }
     }
 

@@ -2,6 +2,13 @@
 
 const { runArgumentCases } = require("../../../tests/shared/js_arguments.cjs");
 
-const { Soup, CompiledSelector, parseBatch } = require("..");
+const { Soup, CompiledSelector, parseBatch, parseBatchBytes } = require("..");
 
-runArgumentCases({ runtime: "node", file: __filename, Soup, CompiledSelector, parseBatch });
+runArgumentCases({
+	runtime: "node",
+	file: __filename,
+	Soup,
+	CompiledSelector,
+	parseBatch,
+	parseBatchBytes,
+});

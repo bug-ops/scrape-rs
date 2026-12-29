@@ -133,7 +133,7 @@ scrape h1 page.html page2.html
 |--------|--------|
 | `-H`, `--with-filename` | Always show the file name |
 | `--no-filename` | Never show the file name |
-| `-j N`, `--parallel N` | Use `N` threads (default: all cores) |
+| `-j N`, `--parallel N` | Use `N` threads, at most 1024 (default, and `0`: one per core) |
 
 With `-o json`, every file prints one JSON document per line, in input order, also when nothing matches:
 
@@ -162,7 +162,18 @@ scrape --encoding windows-1251 h1 russian.html
 
 With `auto`, a byte order mark or a `meta` declaration decides; otherwise the input is read as UTF-8 if valid and as windows-1252 if not. A label wins over `meta` and loses to a byte order mark, and an unknown label is ignored. Standard output never mentions the encoding; to see it, set `RUST_LOG=scrape=debug` and read standard error.
 
-`--encoding` cannot be combined with `--url` or `-i`.
+`--encoding` cannot be combined with `--url`, `-i`, `--explain` or `--xml`.
+
+## XML input
+
+`--xml` reads the inputs as XML, for feeds and sitemaps. They have to be UTF-8.
+
+```bash
+curl -s https://example.com/sitemap.xml | scrape --xml loc
+scrape --xml 'item > title' feed.rss
+```
+
+Names keep their case, and selectors match them ignoring ASCII case. A prefix is part of the name and is escaped: `media\:title`. `--xml` also works with `--url` and `-i`, and cannot be combined with `--stream`, `--explain` or `--encoding`.
 
 ## Stream attribute values
 
@@ -185,13 +196,13 @@ It matches tags **as written in the source**, not the parsed document, so only s
 Compared with the normal mode:
 
 - Tags inside `<template>` match, elements that HTML implies (such as `tbody`) do not, and repeated or misnested tags count as written.
-- Attribute selectors compare values as written: `[href="?a=1&b=2"]` does not match `href="?a=1&amp;b=2"`.
+- Attribute, class and ID selectors decode character references before comparing, as the normal mode does: `[href="?a=1&b=2"]` matches `href="?a=1&amp;b=2"`.
 - As in the normal mode without `--encoding`, input has to be UTF-8. At the first byte that is not, the input fails with exit code `2`, after the values before it were printed.
-- A charset declared by `meta` still changes how the values after it are decoded, which the normal mode ignores without `--encoding`.
+- As in the normal mode without `--encoding`, a charset declared by `meta` is ignored.
 - Files are read one after another, and `-j` has no effect.
-- The parser holds at most 64 MiB. See [the streaming limits](streaming.md#errors-and-limits).
+- The parser holds at most 64 MiB. With a class, ID or attribute selector that names no tag, such as `.row`, the attributes of every tag count toward it. See [the streaming limits](streaming.md#errors-and-limits).
 
-`--stream` needs `-a` and a positional selector, and prints plain text only. It cannot be combined with `-s`, `-1`, `-o json|csv|html`, `--url`, `--encoding`, `-i`, or `--explain`.
+`--stream` needs `-a` and a positional selector, and prints plain text only. It cannot be combined with `-s`, `-1`, `-o json|csv|html`, `--url`, `--encoding`, `-i`, `--explain`, or `--xml`.
 
 ## Step 6: fetch from a URL
 
@@ -264,7 +275,9 @@ Loaded 352 bytes of HTML
 | `:history` | List earlier input |
 | `:help`, `:quit` | Help and exit (also `:h`, `:q`) |
 
-Anything else is treated as a selector and run against the loaded document.
+Anything else is treated as a selector and run against the loaded document; each match is listed on one line.
+
+In a terminal the line can be edited, and Up recalls the earlier lines of the session. Ctrl-C drops the line and Ctrl-D exits. Nothing is written to disk.
 
 ## Exit codes
 

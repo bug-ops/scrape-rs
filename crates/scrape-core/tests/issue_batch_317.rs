@@ -1,5 +1,7 @@
 //! Regression tests for #317, #318, #316 and #315.
 
+use std::assert_matches;
+
 use scrape_core::{Error, QueryError, Soup, SoupConfig};
 
 const NBSP: char = '\u{a0}';
@@ -76,6 +78,6 @@ fn test_query_error_converts_into_error() {
 
     let error = query(&Soup::parse("<div></div>")).unwrap_err();
 
-    assert!(matches!(error, Error::Query(QueryError::InvalidSelector { .. })), "{error:?}");
+    assert_matches!(error, Error::Query(QueryError::InvalidSelector { .. }), "{error:?}");
     assert!(std::error::Error::source(&error).is_some());
 }

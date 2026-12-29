@@ -4,12 +4,13 @@ use std::{
     borrow::Cow,
     sync::{
         Arc, Mutex, PoisonError,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 
+use encoding_rs::Encoding;
 use lol_html::{
-    ElementContentHandlers, MemorySettings, Selector,
+    AsciiCompatibleEncoding, ElementContentHandlers, MemorySettings,
     errors::RewritingError,
     html_content::TextChunk,
     send::{Element, HtmlRewriter, SendHandlerTypes, Settings},
@@ -18,8 +19,11 @@ use lol_html::{
 use crate::{
     Error, Result,
     streaming::{
-        StreamingConfig, StreamingElement, StreamingFailure,
+        MemoryLimitAction, StreamingComment, StreamingConfig, StreamingDoctype,
+        StreamingDocumentEnd, StreamingElement, StreamingFailure,
+        document::DocumentHandlers,
         handlers::{Handler, Registration},
+        selector::{StreamingSelector, Verification},
     },
 };
 
@@ -63,37 +67,221 @@ const MAX_PREALLOCATED_BUFFER: usize = 1 << 20;
 
 type Sink = Box<dyn FnMut(&[u8]) + Send>;
 type Rewriter = HtmlRewriter<'static, Sink>;
+type SharedSink = Arc<Mutex<Sink>>;
 type ContentHandlers = ElementContentHandlers<'static, SendHandlerTypes>;
+
+/// Everything registered before the first write.
+#[derive(Default)]
+struct Handlers {
+    elements: Vec<Registration>,
+    document: DocumentHandlers,
+}
 
 /// Data owned while handlers are being registered.
 pub struct IdleData {
     config: StreamingConfig,
-    handlers: Vec<Registration>,
+    handlers: Handlers,
 }
 
 /// Data owned while chunks are being written.
 pub struct ProcessingData {
-    rewriter: RewriterSlot,
-    max_memory: usize,
+    /// `None` once a call has failed: `lol_html` panics when a rewriter is reused after a fatal
+    /// error, so a failed one is dropped.
+    stage: Option<Stage>,
     bytes_processed: usize,
+    counters: Counters,
+}
+
+#[derive(Clone, Default)]
+struct Counters {
     elements: Arc<AtomicUsize>,
     text_nodes: Arc<AtomicUsize>,
 }
 
-/// `lol_html` panics when a rewriter is reused after a fatal error, so a failed one is dropped.
-enum RewriterSlot {
-    Active(Box<Rewriter>),
-    Failed,
+/// What the verification of a registration decided, read by its own handler.
+#[derive(Clone, Default)]
+struct Verdict {
+    /// Whether the element whose start tag is being handled matches.
+    current: Arc<AtomicBool>,
+    /// Matching elements that are still open, counted for text handlers only.
+    open: Arc<AtomicUsize>,
 }
 
-impl RewriterSlot {
-    /// Takes the rewriter out, leaving the slot failed until it is put back.
-    fn take(&mut self) -> Result<Box<Rewriter>> {
-        match std::mem::replace(self, Self::Failed) {
-            Self::Active(rewriter) => Ok(rewriter),
-            Self::Failed => {
-                Err(Error::invalid_streaming_state("the stream failed on an earlier chunk"))
+impl Verdict {
+    fn rejects_element(verdict: Option<&Self>) -> bool {
+        verdict.is_some_and(|verdict| !verdict.current.load(Ordering::Relaxed))
+    }
+
+    fn rejects_text(verdict: Option<&Self>) -> bool {
+        verdict.is_some_and(|verdict| verdict.open.load(Ordering::Relaxed) == 0)
+    }
+}
+
+/// Where the chunks of a live stream go.
+enum Stage {
+    /// The encoding, and with it the rewriter, depends on a byte order mark that may still be
+    /// incomplete.
+    Unbuilt(Box<Unbuilt>),
+    Rewriting {
+        rewriter: Box<Rewriter>,
+        /// The output, kept beside the rewriter if it takes over at the memory limit.
+        bypass: Option<SharedSink>,
+        max_memory: usize,
+    },
+    /// The memory limit was reached and the rest of the input is copied to the output.
+    PassingThrough(SharedSink),
+}
+
+struct Unbuilt {
+    config: StreamingConfig,
+    handlers: Handlers,
+    counters: Counters,
+    sink: Sink,
+    /// Bytes received so far, all of them part of a possible byte order mark.
+    held: Vec<u8>,
+}
+
+fn failed_stream() -> Error {
+    Error::invalid_streaming_state("the stream failed on an earlier chunk")
+}
+
+fn may_become_byte_order_mark(head: &[u8]) -> bool {
+    [&b"\xef\xbb\xbf"[..], b"\xff\xfe", b"\xfe\xff"]
+        .iter()
+        .any(|mark| head.len() < mark.len() && mark.starts_with(head))
+}
+
+/// The encoding that a byte order mark or the label of the caller declares, in that order.
+fn declared_encoding(head: &[u8], label: Option<&str>) -> Result<Option<AsciiCompatibleEncoding>> {
+    Encoding::for_bom(head)
+        .map(|(encoding, _)| encoding)
+        .or_else(|| Encoding::for_label(label?.as_bytes()))
+        .map(|encoding| {
+            AsciiCompatibleEncoding::new(encoding)
+                .ok_or_else(|| Error::Streaming(StreamingFailure::encoding(encoding.name())))
+        })
+        .transpose()
+}
+
+fn emit(sink: &SharedSink, bytes: &[u8]) {
+    (sink.lock().unwrap_or_else(PoisonError::into_inner))(bytes);
+}
+
+impl Unbuilt {
+    /// Builds the rewriter for an input that starts with `head`, which is not written yet.
+    fn build(self, head: &[u8]) -> Result<Stage> {
+        let Self { config, handlers, counters, sink, .. } = self;
+        let encoding = declared_encoding(head, config.encoding.as_deref())?;
+        let (sink, bypass): (Sink, Option<SharedSink>) = match config.on_memory_limit {
+            MemoryLimitAction::Fail => (sink, None),
+            MemoryLimitAction::PassThrough => {
+                let shared = Arc::new(Mutex::new(sink));
+                let bypass = Arc::clone(&shared);
+                (Box::new(move |bytes: &[u8]| emit(&shared, bytes)), Some(bypass))
             }
+        };
+
+        let mut settings = Settings::new_send()
+            .with_strict(config.strict_mode)
+            .with_memory_settings(
+                MemorySettings::new()
+                    // `lol_html` asserts that the preallocation fits in the limit.
+                    .with_preallocated_parsing_buffer_size(
+                        config.buffer_size.min(MAX_PREALLOCATED_BUFFER).min(config.max_memory),
+                    )
+                    .with_max_allowed_memory_usage(config.max_memory)
+                    .with_graceful_bail_out_on_memory_limit_exceeded(bypass.is_some()),
+            )
+            .with_adjust_charset_on_meta_tag(encoding.is_none());
+        if let Some(encoding) = encoding {
+            settings = settings.with_encoding(encoding);
+        }
+        // Every verification is registered before every handler, so that it sees the element
+        // as the input has it, before any handler edits it.
+        let mut registrations = Vec::with_capacity(handlers.elements.len());
+        for (StreamingSelector { matched, verification }, handler) in handlers.elements {
+            let verdict = verification.as_ref().map(|_| Verdict::default());
+            if let Some((verification, verdict)) = verification.zip(verdict.clone()) {
+                let count_open = matches!(handler, Handler::Text(_));
+                let verifying = verifying_handler(verification, verdict, count_open);
+                settings = settings
+                    .append_element_content_handler((Cow::Owned(matched.clone()), verifying));
+            }
+            registrations.push((matched, handler, verdict));
+        }
+        for (matched, handler, verdict) in registrations {
+            let content_handlers = match handler {
+                Handler::Element(handler) => {
+                    element_handler(handler, Arc::clone(&counters.elements), verdict)
+                }
+                Handler::Text(handler) => {
+                    text_handler(handler, Arc::clone(&counters.text_nodes), verdict)
+                }
+                Handler::EndTag(handler) => end_tag_handler(handler, verdict),
+            };
+            settings =
+                settings.append_element_content_handler((Cow::Owned(matched), content_handlers));
+        }
+        if let Some(document_handlers) = handlers.document.into_content_handlers() {
+            settings = settings.append_document_content_handler(document_handlers);
+        }
+
+        Ok(Stage::Rewriting {
+            rewriter: Box::new(Rewriter::new(settings, sink)),
+            bypass,
+            max_memory: config.max_memory,
+        })
+    }
+}
+
+impl Stage {
+    fn write(self, chunk: &[u8]) -> Result<Self> {
+        match self {
+            Self::Unbuilt(mut unbuilt) => {
+                let head = if unbuilt.held.is_empty() {
+                    Cow::Borrowed(chunk)
+                } else {
+                    unbuilt.held.extend_from_slice(chunk);
+                    Cow::Owned(std::mem::take(&mut unbuilt.held))
+                };
+                if may_become_byte_order_mark(&head) {
+                    unbuilt.held = head.into_owned();
+                    Ok(Self::Unbuilt(unbuilt))
+                } else {
+                    unbuilt.build(&head)?.write(&head)
+                }
+            }
+            Self::Rewriting { mut rewriter, bypass, max_memory } => match rewriter.write(chunk) {
+                Ok(()) => Ok(Self::Rewriting { rewriter, bypass, max_memory }),
+                // The rewriter has already flushed what it held to the output.
+                Err(error) => match (error, bypass) {
+                    (RewritingError::MemoryLimitExceeded(_), Some(sink)) => {
+                        Ok(Self::PassingThrough(sink))
+                    }
+                    (error, _) => Err(rewriting_error(error, max_memory)),
+                },
+            },
+            Self::PassingThrough(sink) => {
+                emit(&sink, chunk);
+                Ok(Self::PassingThrough(sink))
+            }
+        }
+    }
+
+    /// Flushes what is held, returning whether the memory limit made the stream pass through.
+    fn end(self) -> Result<bool> {
+        match self {
+            Self::Unbuilt(mut unbuilt) => {
+                let head = std::mem::take(&mut unbuilt.held);
+                let stage = unbuilt.build(&head)?;
+                if head.is_empty() { stage.end() } else { stage.write(&head)?.end() }
+            }
+            Self::Rewriting { rewriter, bypass, max_memory } => match rewriter.end() {
+                Ok(()) => Ok(false),
+                Err(RewritingError::MemoryLimitExceeded(_)) if bypass.is_some() => Ok(true),
+                Err(error) => Err(rewriting_error(error, max_memory)),
+            },
+            Self::PassingThrough(_) => Ok(true),
         }
     }
 }
@@ -142,6 +330,9 @@ pub struct StreamingStats {
     pub elements_count: usize,
     /// Number of complete text nodes seen by text handlers.
     pub text_nodes_count: usize,
+    /// Whether the memory limit was reached and the rest of the input was copied to the output
+    /// unchanged, see [`MemoryLimitAction::PassThrough`].
+    pub passed_through: bool,
 }
 
 impl StreamingSoup<state::Idle> {
@@ -154,26 +345,35 @@ impl StreamingSoup<state::Idle> {
     /// Creates a new streaming parser with the given configuration.
     #[must_use]
     pub fn with_config(config: StreamingConfig) -> Self {
-        Self { data: IdleData { config, handlers: Vec::new() } }
+        Self { data: IdleData { config, handlers: Handlers::default() } }
     }
 
     fn register(&mut self, selector: &str, handler: Handler) -> Result<&mut Self> {
-        let selector = selector
-            .parse::<Selector>()
-            .map_err(|e| Error::Streaming(StreamingFailure::selector(selector, e)))?;
-        self.data.handlers.push((selector, handler));
+        let selector = StreamingSelector::parse(selector)?;
+        self.data.handlers.elements.push((selector, handler));
         Ok(self)
     }
 
     /// Registers a handler for elements matching the given selector.
     ///
-    /// Attribute selectors compare the value as written in the source, without decoding
-    /// character references: `a[title="A & B"]` does not match `title="A &amp; B"`, although
-    /// [`Soup`](crate::Soup) selectors and [`StreamingElement::get_attribute`] see `A & B`.
+    /// An element is matched from its start tag alone, so a selector that depends on other
+    /// elements, with a combinator or a pseudo-class such as `:first-child`, is rejected.
+    /// Character references in attribute, class and id values are decoded before the
+    /// comparison, as in [`Soup`](crate::Soup): `[title="A & B"]` matches `title="A &amp; B"`.
+    ///
+    /// Two limits apply:
+    ///
+    /// - a non-ASCII value in the selector matches reliably only if the page is UTF-8 or the
+    ///   encoding comes from [`StreamingConfig::encoding`] or a byte order mark. With an encoding
+    ///   declared in `meta` alone it can miss or match wrongly;
+    /// - a class, id or value selector without a type, such as `.row` or `[title=x]`, makes the
+    ///   attributes of every tag count against
+    ///   [`StreamingConfig::max_memory`](crate::StreamingConfig::max_memory).
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Streaming`] if the selector is empty or unsupported.
+    /// Returns [`Error::Streaming`] if the selector is empty, unsupported or depends on other
+    /// elements. Nothing is registered then.
     ///
     /// # Examples
     ///
@@ -193,13 +393,13 @@ impl StreamingSoup<state::Idle> {
 
     /// Registers a handler for text within elements matching the selector.
     ///
-    /// Attribute selectors compare undecoded values, as for [`on_element`](Self::on_element).
+    /// Selectors are matched as for [`on_element`](Self::on_element).
     /// One text node may arrive in several chunks. The text is passed as it appears in the
     /// source: character references such as `&amp;` are not decoded.
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Streaming`] if the selector is empty or unsupported.
+    /// Same as [`on_element`](Self::on_element).
     ///
     /// # Examples
     ///
@@ -223,11 +423,11 @@ impl StreamingSoup<state::Idle> {
     /// Registers a handler for the end tags of elements matching the given selector.
     ///
     /// Void and implicitly closed elements have no end tag and never reach the handler.
-    /// Attribute selectors compare undecoded values, as for [`on_element`](Self::on_element).
+    /// Selectors are matched as for [`on_element`](Self::on_element).
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Streaming`] if the selector is empty or unsupported.
+    /// Same as [`on_element`](Self::on_element).
     ///
     /// # Examples
     ///
@@ -246,6 +446,77 @@ impl StreamingSoup<state::Idle> {
         F: FnMut(&str) -> Result<()> + Send + 'static,
     {
         self.register(selector, Handler::EndTag(Box::new(handler)))
+    }
+
+    /// Registers a handler for the doctype declaration.
+    ///
+    /// Several handlers run in registration order. An error of one ends the stream like an error
+    /// of an element handler.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use scrape_core::StreamingSoup;
+    ///
+    /// let mut streaming = StreamingSoup::new();
+    /// streaming.on_doctype(|doctype| {
+    ///     println!("{:?}", doctype.public_id());
+    ///     Ok(())
+    /// });
+    /// ```
+    pub fn on_doctype<F>(&mut self, handler: F) -> &mut Self
+    where
+        F: FnMut(&StreamingDoctype) -> Result<()> + Send + 'static,
+    {
+        self.data.handlers.document.doctype.push(Box::new(handler));
+        self
+    }
+
+    /// Registers a handler for every comment of the document.
+    ///
+    /// Several handlers run in registration order on the same comment, and the last edit wins.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use scrape_core::StreamingSoup;
+    ///
+    /// let mut streaming = StreamingSoup::new();
+    /// streaming.on_comment(|comment| {
+    ///     comment.remove();
+    ///     Ok(())
+    /// });
+    /// ```
+    pub fn on_comment<F>(&mut self, handler: F) -> &mut Self
+    where
+        F: FnMut(&mut StreamingComment) -> Result<()> + Send + 'static,
+    {
+        self.data.handlers.document.comment.push(Box::new(handler));
+        self
+    }
+
+    /// Registers a handler that runs once, inside [`end`](StreamingSoup::end), and can append to
+    /// the output.
+    ///
+    /// It does not run if the stream [passed the input through](MemoryLimitAction::PassThrough).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use scrape_core::{ContentType, StreamingSoup};
+    ///
+    /// let mut streaming = StreamingSoup::new();
+    /// streaming.on_document_end(|end| {
+    ///     end.append("<!-- end -->", ContentType::Html);
+    ///     Ok(())
+    /// });
+    /// ```
+    pub fn on_document_end<F>(&mut self, handler: F) -> &mut Self
+    where
+        F: FnOnce(&mut StreamingDocumentEnd) -> Result<()> + Send + 'static,
+    {
+        self.data.handlers.document.end.push(Box::new(handler));
+        self
     }
 
     /// Starts the streaming parser, discarding the rewritten output.
@@ -282,48 +553,57 @@ impl StreamingSoup<state::Idle> {
         sink: impl FnMut(&[u8]) + Send + 'static,
     ) -> StreamingSoup<state::Processing> {
         let IdleData { config, handlers } = self.data;
-        let elements = Arc::new(AtomicUsize::new(0));
-        let text_nodes = Arc::new(AtomicUsize::new(0));
-
-        let mut settings = Settings::new_send()
-            .with_strict(config.strict_mode)
-            .with_memory_settings(
-                MemorySettings::new()
-                    // `lol_html` asserts that the preallocation fits in the limit.
-                    .with_preallocated_parsing_buffer_size(
-                        config.buffer_size.min(MAX_PREALLOCATED_BUFFER).min(config.max_memory),
-                    )
-                    .with_max_allowed_memory_usage(config.max_memory),
-            )
-            .with_adjust_charset_on_meta_tag(true);
-        for (selector, handler) in handlers {
-            let content_handlers = match handler {
-                Handler::Element(handler) => element_handler(handler, Arc::clone(&elements)),
-                Handler::Text(handler) => text_handler(handler, Arc::clone(&text_nodes)),
-                Handler::EndTag(handler) => end_tag_handler(handler),
-            };
-            settings =
-                settings.append_element_content_handler((Cow::Owned(selector), content_handlers));
-        }
-
-        let rewriter = Rewriter::new(settings, Box::new(sink));
+        let counters = Counters::default();
+        let unbuilt = Unbuilt {
+            config,
+            handlers,
+            counters: counters.clone(),
+            sink: Box::new(sink),
+            held: Vec::new(),
+        };
         StreamingSoup {
             data: ProcessingData {
-                rewriter: RewriterSlot::Active(Box::new(rewriter)),
-                max_memory: config.max_memory,
+                stage: Some(Stage::Unbuilt(Box::new(unbuilt))),
                 bytes_processed: 0,
-                elements,
-                text_nodes,
+                counters,
             },
         }
     }
 }
 
+fn verifying_handler(
+    verification: Verification,
+    verdict: Verdict,
+    count_open: bool,
+) -> ContentHandlers {
+    ContentHandlers::default().element(move |el: &mut Element<'_, '_>| {
+        let holds = verification.holds(el);
+        verdict.current.store(holds, Ordering::Relaxed);
+        // Elements without content have no end tag handlers, and no text to count them for.
+        if holds
+            && count_open
+            && let Some(end_tag_handlers) = el.end_tag_handlers()
+        {
+            verdict.open.fetch_add(1, Ordering::Relaxed);
+            let open = Arc::clone(&verdict.open);
+            end_tag_handlers.push(Box::new(move |_| {
+                open.fetch_sub(1, Ordering::Relaxed);
+                Ok(())
+            }));
+        }
+        Ok(())
+    })
+}
+
 fn element_handler(
     mut handler: super::handlers::ElementFn,
     calls: Arc<AtomicUsize>,
+    verdict: Option<Verdict>,
 ) -> ContentHandlers {
     ContentHandlers::default().element(move |el: &mut Element<'_, '_>| {
+        if Verdict::rejects_element(verdict.as_ref()) {
+            return Ok(());
+        }
         calls.fetch_add(1, Ordering::Relaxed);
         handler(&mut StreamingElement::new(el))?;
         Ok(())
@@ -333,8 +613,12 @@ fn element_handler(
 fn text_handler(
     mut handler: super::handlers::TextFn,
     text_nodes: Arc<AtomicUsize>,
+    verdict: Option<Verdict>,
 ) -> ContentHandlers {
     ContentHandlers::default().text(move |chunk: &mut TextChunk<'_>| {
+        if Verdict::rejects_text(verdict.as_ref()) {
+            return Ok(());
+        }
         if chunk.last_in_text_node() {
             text_nodes.fetch_add(1, Ordering::Relaxed);
         }
@@ -346,9 +630,15 @@ fn text_handler(
 }
 
 /// The end tag hook can only be installed per element, so the handler is shared between them.
-fn end_tag_handler(handler: super::handlers::EndTagFn) -> ContentHandlers {
+fn end_tag_handler(
+    handler: super::handlers::EndTagFn,
+    verdict: Option<Verdict>,
+) -> ContentHandlers {
     let handler = Arc::new(Mutex::new(handler));
     ContentHandlers::default().element(move |el: &mut Element<'_, '_>| {
+        if Verdict::rejects_element(verdict.as_ref()) {
+            return Ok(());
+        }
         let element_name = el.tag_name();
         if let Some(end_tag_handlers) = el.end_tag_handlers() {
             let handler = Arc::clone(&handler);
@@ -380,14 +670,16 @@ fn rewriting_error(error: RewritingError, max_memory: usize) -> Error {
 impl StreamingSoup<state::Processing> {
     /// Writes a chunk of HTML to the streaming parser.
     ///
-    /// Tags and text may be split anywhere between chunks.
+    /// Tags and text may be split anywhere between chunks. While the first bytes can still turn
+    /// out to be a byte order mark, they are held and no output is produced.
     ///
     /// # Errors
     ///
     /// Returns a handler's error unchanged, [`Error::StreamingMemoryLimit`] if more than
-    /// [`StreamingConfig::max_memory`](crate::StreamingConfig::max_memory) bytes are needed, or
-    /// [`Error::Streaming`] if rewriting fails otherwise. The stream is unusable afterwards:
-    /// every later call returns [`Error::InvalidStreamingState`].
+    /// [`StreamingConfig::max_memory`](crate::StreamingConfig::max_memory) bytes are needed and
+    /// the stream does not [pass through](MemoryLimitAction::PassThrough), or
+    /// [`Error::Streaming`] if the encoding cannot be read or rewriting fails otherwise. The
+    /// stream is unusable afterwards: every later call returns [`Error::InvalidStreamingState`].
     ///
     /// # Examples
     ///
@@ -399,12 +691,38 @@ impl StreamingSoup<state::Processing> {
     /// # Ok::<(), scrape_core::Error>(())
     /// ```
     pub fn write(&mut self, chunk: &[u8]) -> Result<()> {
-        let mut rewriter = self.data.rewriter.take()?;
+        let stage = self.data.stage.take().ok_or_else(failed_stream)?;
         self.data.bytes_processed += chunk.len();
-        let max_memory = self.data.max_memory;
-        rewriter.write(chunk).map_err(|error| rewriting_error(error, max_memory))?;
-        self.data.rewriter = RewriterSlot::Active(rewriter);
+        self.data.stage = Some(stage.write(chunk)?);
         Ok(())
+    }
+
+    /// Whether the memory limit was reached and the input is now copied to the output unchanged,
+    /// see [`MemoryLimitAction::PassThrough`].
+    ///
+    /// From then on no handler runs, so a caller that depends on its handlers can stop feeding
+    /// the stream here instead of learning it from [`StreamingStats::passed_through`] after
+    /// [`end`](Self::end).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use scrape_core::{StreamingConfig, StreamingSoup, streaming::MemoryLimitAction};
+    ///
+    /// let config =
+    ///     StreamingConfig::new().max_memory(1024).on_memory_limit(MemoryLimitAction::PassThrough);
+    /// let mut streaming = StreamingSoup::with_config(config);
+    /// streaming.on_element("a", |_| Ok(()))?;
+    /// let mut processor = streaming.start();
+    /// assert!(!processor.passed_through());
+    ///
+    /// processor.write(format!("<a title='{}", "x".repeat(4096)).as_bytes())?;
+    /// assert!(processor.passed_through());
+    /// # Ok::<(), scrape_core::Error>(())
+    /// ```
+    #[must_use]
+    pub fn passed_through(&self) -> bool {
+        matches!(self.data.stage, Some(Stage::PassingThrough(_)))
     }
 
     /// Writes multiple chunks to the streaming parser.
@@ -425,13 +743,13 @@ impl StreamingSoup<state::Processing> {
     ///
     /// Same as [`write`](Self::write).
     pub fn end(mut self) -> Result<StreamingSoup<state::Finished>> {
-        let max_memory = self.data.max_memory;
-        self.data.rewriter.take()?.end().map_err(|error| rewriting_error(error, max_memory))?;
+        let passed_through = self.data.stage.take().ok_or_else(failed_stream)?.end()?;
         Ok(StreamingSoup {
             data: StreamingStats {
                 bytes_processed: self.data.bytes_processed,
-                elements_count: self.data.elements.load(Ordering::Relaxed),
-                text_nodes_count: self.data.text_nodes.load(Ordering::Relaxed),
+                elements_count: self.data.counters.elements.load(Ordering::Relaxed),
+                text_nodes_count: self.data.counters.text_nodes.load(Ordering::Relaxed),
+                passed_through,
             },
         })
     }
@@ -453,6 +771,8 @@ impl Default for StreamingSoup<state::Idle> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     #[test]
@@ -488,10 +808,18 @@ mod tests {
         streaming.on_text("p", |_text| Ok(())).unwrap();
         streaming.on_end_tag("p", |_name| Ok(())).unwrap();
 
-        assert!(matches!(
-            streaming.data.handlers.as_slice(),
-            [(_, Handler::Element(_)), (_, Handler::Text(_)), (_, Handler::EndTag(_))]
-        ));
+        let kinds: Vec<&str> = streaming
+            .data
+            .handlers
+            .elements
+            .iter()
+            .map(|(_, handler)| match handler {
+                Handler::Element(_) => "element",
+                Handler::Text(_) => "text",
+                Handler::EndTag(_) => "end tag",
+            })
+            .collect();
+        assert_eq!(kinds, ["element", "text", "end tag"]);
     }
 
     #[test]
@@ -512,7 +840,7 @@ mod tests {
             (0..64).try_for_each(|_| processor.write(&[b'x'; 4096]))
         };
 
-        assert!(matches!(feed("a"), Err(Error::StreamingMemoryLimit { max_memory: 65536 })));
+        assert_matches!(feed("a"), Err(Error::StreamingMemoryLimit { max_memory: 65536 }));
         assert!(feed("p").is_ok());
     }
 
@@ -526,8 +854,9 @@ mod tests {
 
             let result = processor.write(b"<p><i>x").and_then(|()| processor.end().map(drop));
 
-            assert!(
-                matches!(result, Ok(()) | Err(Error::StreamingMemoryLimit { .. })),
+            assert_matches!(
+                result,
+                Ok(()) | Err(Error::StreamingMemoryLimit { .. }),
                 "{max_memory}: {result:?}"
             );
         }
@@ -559,5 +888,112 @@ mod tests {
         assert_eq!(stats.bytes_processed, 0);
         assert_eq!(stats.elements_count, 0);
         assert_eq!(stats.text_nodes_count, 0);
+        assert!(!stats.passed_through);
+    }
+
+    fn rewritten(
+        config: StreamingConfig,
+        input: &[u8],
+        chunk_size: usize,
+        register: impl FnOnce(&mut StreamingSoup) -> Result<()>,
+    ) -> Result<(Vec<u8>, StreamingStats)> {
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&output);
+        let mut streaming = StreamingSoup::with_config(config);
+        register(&mut streaming)?;
+        let mut processor =
+            streaming.start_with_output(move |bytes| sink.lock().unwrap().extend_from_slice(bytes));
+        input.chunks(chunk_size).try_for_each(|chunk| processor.write(chunk))?;
+        let stats = processor.end()?.stats().clone();
+        let output = output.lock().unwrap().clone();
+        Ok((output, stats))
+    }
+
+    #[test]
+    fn test_pass_through_with_every_handler_kind_keeps_the_input() {
+        let input = format!(
+            "<!DOCTYPE html><!--c--><ul>{}<li><a title=\"{}\">\u{fc}</a></li></ul>",
+            "<li class='a&amp;b'>\u{e9}\u{20ac}\u{1f600}</li>".repeat(8),
+            "x".repeat(600),
+        );
+        for max_memory in [0, 64, 300, 700, 1024, 4096] {
+            for chunk_size in 1..=40 {
+                let config = StreamingConfig::new()
+                    // Without this the preallocated buffer takes a small limit whole.
+                    .buffer_size(16)
+                    .max_memory(max_memory)
+                    .on_memory_limit(MemoryLimitAction::PassThrough);
+
+                let (output, _) = rewritten(config, input.as_bytes(), chunk_size, |streaming| {
+                    streaming
+                        .on_element("li.a\\&b, a", |_| Ok(()))?
+                        .on_text("ul", |_| Ok(()))?
+                        .on_end_tag("li", |_| Ok(()))?
+                        .on_doctype(|_| Ok(()))
+                        .on_comment(|_| Ok(()))
+                        .on_document_end(|_| Ok(()));
+                    Ok(())
+                })
+                .unwrap();
+
+                assert_eq!(output, input.as_bytes(), "limit {max_memory}, chunk {chunk_size}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_line_breaks_in_values_are_compared_decoded() {
+        let ids = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&ids);
+        let html = b"<p id=1 title='a\r\nb'></p><p id=2 title='a&#13;b'></p><P ID=3 TITLE='a\rb'>";
+
+        rewritten(StreamingConfig::new(), html, 7, |streaming| {
+            streaming.on_element("p[title='a\\a b']", move |el| {
+                sink.lock().unwrap().push(el.get_attribute("id"));
+                Ok(())
+            })?;
+            Ok(())
+        })
+        .unwrap();
+
+        assert_eq!(*ids.lock().unwrap(), [Some("1".to_owned()), Some("3".to_owned())]);
+    }
+
+    #[test]
+    fn test_passed_through_is_visible_from_the_write_that_reaches_the_limit() {
+        let config = StreamingConfig::new()
+            .max_memory(16 * 1024)
+            .on_memory_limit(MemoryLimitAction::PassThrough);
+        let mut streaming = StreamingSoup::with_config(config);
+        streaming.on_element("a", |_| Ok(())).unwrap();
+        let mut processor = streaming.start();
+
+        processor.write(b"<p></p>").unwrap();
+        assert!(!processor.passed_through());
+
+        processor.write(format!("<a title='{}", "x".repeat(32 * 1024)).as_bytes()).unwrap();
+        assert!(processor.passed_through());
+
+        processor.write(b"'></a>").unwrap();
+        assert!(processor.passed_through());
+        assert!(processor.end().unwrap().stats().passed_through);
+    }
+
+    #[test]
+    fn test_encoding_error_from_end_without_a_write() {
+        let processor =
+            StreamingSoup::with_config(StreamingConfig::new().encoding("utf-16le")).start();
+
+        assert_matches!(processor.end().map(drop), Err(Error::Streaming(_)));
+    }
+
+    #[test]
+    fn test_byte_order_mark_prefixes() {
+        for head in [&b""[..], b"\xef", b"\xef\xbb", b"\xff", b"\xfe"] {
+            assert!(may_become_byte_order_mark(head), "{head:?}");
+        }
+        for head in [&b"<"[..], b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff", b"\xef<"] {
+            assert!(!may_become_byte_order_mark(head), "{head:?}");
+        }
     }
 }

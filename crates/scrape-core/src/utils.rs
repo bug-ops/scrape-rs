@@ -19,18 +19,18 @@ use std::borrow::Cow;
 /// # Examples
 ///
 /// ```rust
-/// use std::borrow::Cow;
+/// use std::{assert_matches, borrow::Cow};
 ///
 /// use scrape_core::utils::escape_text;
 ///
 /// // No escaping needed - returns borrowed reference
 /// let result = escape_text("Hello World");
-/// assert!(matches!(result, Cow::Borrowed(_)));
+/// assert_matches!(result, Cow::Borrowed(_));
 /// assert_eq!(result, "Hello World");
 ///
 /// // Escaping needed - returns owned string
 /// let result = escape_text("<script>alert('xss')</script>");
-/// assert!(matches!(result, Cow::Owned(_)));
+/// assert_matches!(result, Cow::Owned(_));
 /// assert_eq!(result, "&lt;script&gt;alert('xss')&lt;/script&gt;");
 /// ```
 #[must_use]
@@ -64,13 +64,13 @@ pub fn escape_text(s: &str) -> Cow<'_, str> {
 /// # Examples
 ///
 /// ```rust
-/// use std::borrow::Cow;
+/// use std::{assert_matches, borrow::Cow};
 ///
 /// use scrape_core::utils::escape_attr;
 ///
 /// // No escaping needed
 /// let result = escape_attr("simple-value");
-/// assert!(matches!(result, Cow::Borrowed(_)));
+/// assert_matches!(result, Cow::Borrowed(_));
 ///
 /// // Escaping needed for quotes
 /// let result = escape_attr("value with \"quotes\"");

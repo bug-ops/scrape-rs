@@ -1,6 +1,6 @@
-//! Fuzzing target for HTML parsing.
+//! Fuzzing target for HTML and XML parsing.
 //!
-//! This target exercises the HTML parser with random input to find edge cases
+//! This target exercises the HTML and XML parsers with random input to find edge cases
 //! and potential crashes.
 
 #![no_main]
@@ -41,5 +41,9 @@ fuzz_target!(|data: &[u8]| {
             .include_comments(true)
             .build();
         let _ = Soup::parse_with_config(html, config);
+
+        let _ = Soup::parse_xml(html, SoupConfig::default());
+        let config = SoupConfig::builder().strict_mode(true).include_comments(true).build();
+        let _ = Soup::parse_xml(html, config);
     }
 });

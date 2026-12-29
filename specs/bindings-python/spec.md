@@ -77,10 +77,10 @@ WHEN the input is empty or only HTML whitespace THE SYSTEM SHALL return an empty
 **Verified by**: `test_acceptance_bindings.py::test_soup_blank_input_is_accepted`, `test_soup.py::test_parse_empty_returns_empty_soup`
 
 ### FR-PY-006: Parse from file
-WHEN `Soup.from_file(path: str, config=None)` is called THE SYSTEM SHALL read the file as UTF-8 text and parse it, raising `ValueError("Failed to read file: <io error>")` if reading fails.
+WHEN `Soup.from_file(path, config=None)` is called with `str` or `os.PathLike[str]` THE SYSTEM SHALL read the file as UTF-8 text and parse it, raising `ValueError("Failed to read file: <io error>")` if reading fails.
 **Priority**: must
 **Source**: `soup.rs` (`from_file`)
-**Verified by**: `test_soup.py::TestSoupFromFile` (`test_from_file`, `test_from_file_with_config`, `test_from_file_not_found_raises`)
+**Verified by**: `test_soup.py::TestSoupFromFile` (`test_from_file`, `test_from_file_with_config`, `test_from_file_not_found_raises`), `crates/scrape-py/tests/test_accept_447.py`
 
 ### FR-PY-007: Fragment parsing
 WHEN `Soup.parse_fragment(html, context=None, config=None)` is called THE SYSTEM SHALL parse without html/body wrapping using `context` (default `"body"`) and raise `ValueError` on parse errors including `max_depth` overflow.
@@ -239,10 +239,22 @@ WHEN `Soup.from_bytes(data, encoding=None, *, fallback=None, config=None)` is ca
 **Verified by**: `crates/scrape-py/tests/test_accept_364.py`, `tests/shared/io_cases.json`
 
 ### FR-PY-033: Streaming rewriter
-WHEN `StreamingSoup(max_memory=67108864)` is used THE SYSTEM SHALL register `on_element` and `on_text` handlers before the first `write`, return rewritten bytes from `write` and `end`, and escape inserted content unless `html=True`. A handler exception SHALL propagate unchanged and end the stream; an awaitable returned by a handler raises `TypeError`; late registration, use after `end` or a failure, a re-entrant call or a `StreamingElement` used after its callback raises; a selector the stream rejects raises `ValueError`.
+WHEN a `StreamingSoup` is used THE SYSTEM SHALL register `on_element` and `on_text` handlers before the first `write`, return rewritten bytes from `write` and `end`, and escape inserted content unless `html=True`. A handler exception SHALL propagate unchanged and end the stream; an awaitable returned by a handler raises `TypeError`; late registration, a re-entrant call, and use after `end` or a failure raise with the `StreamSlot` messages (FR-STRM-029), and a `StreamingElement` used after its callback raises; a selector the stream rejects (FR-STRM-007, FR-STRM-033) raises `ValueError`.
 **Priority**: must
 **Source**: `crates/scrape-py/src/streaming.rs`
-**Verified by**: `crates/scrape-py/tests/test_streaming.py`
+**Verified by**: `crates/scrape-py/tests/test_streaming.py`, `crates/scrape-py/tests/test_accept_447.py`
+
+### FR-PY-034: XML and byte input
+THE SYSTEM SHALL provide `Soup.parse_xml(xml, config=None)`, `Soup.parse_fragment_bytes(data, encoding=None, *, context=None, fallback=None, config=None)` and `parse_batch_bytes(documents, encoding=None, *, fallback=None, n_threads=None, config=None)` with the core behaviour, raising `ValueError` on parse failure.
+**Priority**: must
+**Source**: `crates/scrape-py/src/`
+**Verified by**: `crates/scrape-py/tests/test_accept_447.py`
+
+### FR-PY-035: Streaming options and document handlers
+THE SYSTEM SHALL accept `StreamingSoup(max_memory=67108864, encoding=None, pass_through_on_memory_limit=False)`, expose the property `passed_through` (updated after every write; inside a handler, the value from before the current call) and `on_doctype`, `on_comment`, `on_document_end` with `StreamingDoctype` (`name()`, `public_id()`, `system_id()`), `StreamingComment` (`text()`, `remove()`, `replace(content, html=False)`) and `StreamingDocumentEnd` (`append(content, html=False)`). A comment or document-end object used after its handler returned raises; a doctype object stays readable.
+**Priority**: must
+**Source**: `crates/scrape-py/src/`
+**Verified by**: `crates/scrape-py/tests/test_accept_447.py`
 
 ## 4. Non-Functional Requirements
 

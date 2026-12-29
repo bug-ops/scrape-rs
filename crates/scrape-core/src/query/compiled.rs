@@ -1,5 +1,7 @@
 //! Pre-compiled CSS selectors for efficient repeated matching.
 
+#[cfg(feature = "streaming")]
+use selectors::attr::ParsedAttrSelectorOperation;
 use selectors::{
     SelectorList,
     parser::{Component, RelativeSelector, Selector},
@@ -63,6 +65,20 @@ impl CompiledSelector {
         Ok(Self { selector_list, source: selector.to_string(), lookup })
     }
 
+    /// The attributes that the members of the selector list look at, negations included.
+    #[cfg(feature = "streaming")]
+    pub(crate) fn attribute_uses(&self) -> Vec<AttributeUse<'_>> {
+        let mut uses = Vec::new();
+        for member in self.selector_list.slice() {
+            let element = member.iter_raw_match_order().find_map(|component| match component {
+                Component::LocalName(local_name) => Some(local_name.lower_name.as_str()),
+                _ => None,
+            });
+            collect_attribute_uses(member, element, &mut uses);
+        }
+        uses
+    }
+
     /// Returns the underlying selector list for matching.
     #[must_use]
     pub(crate) fn selector_list(&self) -> &SelectorList<ScrapeSelector> {
@@ -107,6 +123,46 @@ impl CompiledSelector {
     #[must_use]
     pub fn source(&self) -> &str {
         &self.source
+    }
+}
+
+/// An attribute that one member of a selector list looks at.
+#[cfg(feature = "streaming")]
+pub struct AttributeUse<'a> {
+    /// The type selector of the member, lowercased.
+    pub element: Option<&'a str>,
+    /// The attribute name, lowercased; `id` and `class` for `#id` and `.class`.
+    pub name: &'a str,
+    /// Whether the value decides the match, not only the presence.
+    pub compares_value: bool,
+}
+
+#[cfg(feature = "streaming")]
+fn collect_attribute_uses<'a>(
+    selector: &'a Selector<ScrapeSelector>,
+    element: Option<&'a str>,
+    uses: &mut Vec<AttributeUse<'a>>,
+) {
+    for component in selector.iter_raw_match_order() {
+        let (name, compares_value) = match component {
+            Component::ID(_) => ("id", true),
+            Component::Class(_) => ("class", true),
+            Component::AttributeInNoNamespaceExists { local_name_lower, .. } => {
+                (local_name_lower.as_str(), false)
+            }
+            Component::AttributeInNoNamespace { local_name, .. } => (local_name.as_str(), true),
+            Component::AttributeOther(attribute) => (
+                attribute.local_name_lower.as_str(),
+                !matches!(attribute.operation, ParsedAttrSelectorOperation::Exists),
+            ),
+            _ => {
+                for nested in nested_selectors(component) {
+                    collect_attribute_uses(nested, element, uses);
+                }
+                continue;
+            }
+        };
+        uses.push(AttributeUse { element, name, compares_value });
     }
 }
 

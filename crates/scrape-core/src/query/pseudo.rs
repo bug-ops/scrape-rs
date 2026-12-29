@@ -2,7 +2,7 @@
 //! the `:-scrape-contains()` extension.
 //!
 //! Everything is decided from the static markup, by the definitions of the HTML standard. The
-//! form states and `:lang()` match HTML elements only; links match in any namespace.
+//! form states and `:lang()` match HTML elements only; links match in HTML, SVG and `MathML`.
 
 use std::fmt;
 
@@ -146,12 +146,13 @@ impl ToCss for NonTSPseudoClass {
     }
 }
 
-/// Whether the node is a link, in any namespace: `<a href>` inside `<svg>` is one too.
+/// Whether the node is a link: `<a href>` inside `<svg>` is one too, but XML has no links.
 pub(super) fn is_link(doc: &Document, id: NodeId) -> bool {
     matches!(
         doc.get(id).map(|node| &node.kind),
-        Some(NodeKind::Element { name, attributes, .. })
-            if matches!(name.as_str(), "a" | "area" | "link") && attributes.contains_key("href")
+        Some(NodeKind::Element { name, namespace, attributes, .. })
+            if *namespace != Namespace::Xml
+                && matches!(name.as_str(), "a" | "area" | "link") && attributes.contains_key("href")
     )
 }
 
@@ -300,7 +301,7 @@ impl<'a> HtmlElement<'a> {
                 // elements only when there is no `lang`.
                 let [preferred, other] = match namespace {
                     Namespace::Html => ["lang", "xml:lang"],
-                    Namespace::Svg | Namespace::MathMl => ["xml:lang", "lang"],
+                    Namespace::Svg | Namespace::MathMl | Namespace::Xml => ["xml:lang", "lang"],
                 };
                 attributes.get(preferred).or_else(|| attributes.get(other))
             })

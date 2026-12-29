@@ -57,7 +57,7 @@ def test_selector_error_has_the_core_text():
     for call in (soup.find, soup.find_all, compile_selector, soup.find("p").closest):
         with pytest.raises(ValueError) as error:
             call("div[")
-        assert str(error.value).startswith("invalid selector at line 1, column 5: ")
+        assert str(error.value).startswith("invalid selector at line 1, column 4: ")
 
 
 @pytest.mark.parametrize("n_threads", [None, 2])

@@ -46,6 +46,18 @@ export interface EncodingReport {
 export interface StreamingOptions {
     /** Limit of the memory the parser holds, in bytes, 0 to 4294967295. Default: 67108864 */
     maxMemory?: number;
+    /**
+     * Label of the encoding of the input, such as the charset of a `Content-Type` header. A byte
+     * order mark wins over it, and it wins over a `meta` declaration. A label that names no
+     * encoding is ignored
+     */
+    encoding?: string;
+    /**
+     * At the memory limit, copy the rest of the input to the output unchanged instead of
+     * failing. No handler runs on the rest, so do not use it with handlers that remove unsafe
+     * content. Default: false
+     */
+    passThroughOnMemoryLimit?: boolean;
 }
 
 /** How new content is read. */
@@ -108,6 +120,36 @@ impl Options {
     /// As [`string`](Self::string), and a `RangeError` for a number out of range.
     pub fn integer(&self, key: &str) -> Result<Option<u32>, JsValue> {
         self.get(key)?.map(|value| u32_from_js(&value, key)).transpose()
+    }
+}
+
+/// The decoding hints of a byte input export, read from an optional `DecodeOptions` argument.
+pub struct DecodeHints {
+    label: Option<String>,
+    fallback: Option<String>,
+}
+
+impl DecodeHints {
+    /// Reads the argument `options`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a `TypeError` if the argument or a property has the wrong type.
+    pub fn from_arg(arg: JsValue) -> Result<Self, JsValue> {
+        let options = Options::from_arg(arg, "options")?;
+        Ok(Self { label: options.string("encoding")?, fallback: options.string("fallback")? })
+    }
+
+    /// The core form of the hints.
+    pub fn to_core(&self) -> scrape_core::DecodeOptions<'_> {
+        let mut decode = scrape_core::DecodeOptions::new();
+        if let Some(label) = &self.label {
+            decode = decode.label(label);
+        }
+        if let Some(fallback) = &self.fallback {
+            decode = decode.fallback(fallback);
+        }
+        decode
     }
 }
 

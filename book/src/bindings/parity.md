@@ -23,7 +23,12 @@ All four libraries wrap the same Rust core, so they find the same elements and r
 | Compile a selector | `CompiledSelector::compile(sel)` | `compile_selector(sel)` | `CompiledSelector.compile(sel)` | `CompiledSelector.compile(sel)` |
 | Parse a batch | `parallel::parse_batch_with_config` | `parse_batch(docs, n_threads=None, config=None)` | `parseBatch(docs, config?)` | `parseBatch(docs, config?)` (sequential) |
 | Parse bytes | `Soup::parse_bytes(bytes, &options, config)` | `Soup.from_bytes(data, encoding=None, *, fallback=None, config=None)` | `Soup.fromBytes(data, options?, config?)` | `Soup.fromBytes(data, options?, config?)` |
+| Parse a fragment from bytes | `Soup::parse_fragment_bytes(bytes, &options, context, config)` | `Soup.parse_fragment_bytes(data, encoding=None, *, context=None, fallback=None, config=None)` | `Soup.parseFragmentBytes(data, options?, context?, config?)` | `Soup.parseFragmentBytes(data, options?, context?, config?)` |
+| Parse a batch of bytes | `parallel::parse_batch_bytes(&docs, &options, &config)` | `parse_batch_bytes(docs, encoding=None, *, fallback=None, n_threads=None, config=None)` | `parseBatchBytes(docs, options?, config?)` | `parseBatchBytes(docs, options?, config?)` (sequential) |
+| Parse XML | `Soup::parse_xml(xml, config)` (feature `xml`) | `Soup.parse_xml(xml, config=None)` | `Soup.parseXml(xml, config?)` | `Soup.parseXml(xml, config?)` |
 | Stream | `StreamingSoup` (feature `streaming`) | `StreamingSoup` | `StreamingSoup` | `StreamingSoup` |
+| Stream handlers | `on_element`, `on_text`, `on_end_tag`, `on_doctype`, `on_comment`, `on_document_end` | same, without `on_end_tag` | `onElement`, `onText`, `onDoctype`, `onComment`, `onDocumentEnd` | same as Node.js |
+| Stream encoding and pass-through | `StreamingConfig::encoding`, `on_memory_limit`, `stats().passed_through` | `encoding=`, `pass_through_on_memory_limit=`, `passed_through` | `encoding`, `passThroughOnMemoryLimit`, `passedThrough` | same as Node.js |
 | Async parse | n/a | n/a | `Soup.parseAsync`, `Soup.fromFileAsync`, `parseBatchAsync` | not available |
 | Version | n/a | `scrape_rs.__version__` | `version()` | `version()` |
 | Config type | `SoupConfig` + builder | `SoupConfig(...)` | plain object | `SoupConfig` class with setters |
@@ -76,10 +81,10 @@ All four libraries wrap the same Rust core, so they find the same elements and r
 - Strict mode rejects a stray end tag and a missing doctype; `max_depth` overflow raises.
 - `children_by_name` ignores ASCII case, and `text_nodes` returns the descendant text in document order.
 - Navigation properties return elements only; `prev_*` siblings and ancestors come nearest first; `closest` excludes the element itself.
-- Class matching is case-sensitive; attribute and tag names are not.
+- Class matching is case-sensitive; attribute and tag names in selectors are not. `get` and `has_attr` ignore the case of a name on HTML elements only; on SVG and MathML elements, and in XML documents, they need the exact name.
 - Attributes keep their source order in `attrs` and in serialized HTML; of duplicate names the first one wins. JavaScript objects are the exception: in Node.js and WebAssembly, `attrs` lists integer-like names first (`1`, `2`, then the rest).
 - Text inside `<script>`, `<style>`, and the other raw text elements of HTML is serialized as written, without escaping.
-- An invalid selector gives the same error text, for example `invalid selector at line 1, column 5: unexpected end of input`.
+- An invalid selector gives the same error text, for example `invalid selector at line 1, column 4: unexpected end of input`.
 - Defaults: `max_depth` 512, everything else `false`.
 
 The bindings run shared test fixtures against the same expected results as Rust, which is what keeps the core behaviors aligned.
@@ -89,7 +94,7 @@ The bindings run shared test fixtures against the same expected results as Rust,
 | Topic | Difference |
 |-------|------------|
 | Python truthiness | A `Tag` is always truthy; a `Soup` of an empty document is falsy |
-| Python `from_file` | Takes `str` only; I/O errors are `ValueError`, not `OSError` |
+| Python `from_file` | I/O errors are `ValueError`, not `OSError` |
 | Python `attr()` | Missing: use `get` or `tag[name]` |
 | JavaScript identity | `===` between two lookups of the same element is `false`; use `equals` |
 | Node.js `compileSelector` | No such function: use `CompiledSelector.compile` |

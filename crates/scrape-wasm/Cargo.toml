@@ -19,7 +19,7 @@ console_error_panic_hook = ["dep:console_error_panic_hook"]
 [dependencies]
 console_error_panic_hook = { version = "0.1", optional = true }
 js-sys.workspace = true
-scrape-core = { workspace = true, features = ["encoding", "streaming"] }
+scrape-core = { workspace = true, features = ["encoding", "streaming", "xml"] }
 wasm-bindgen.workspace = true
 
 [dev-dependencies]

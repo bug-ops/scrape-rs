@@ -22,7 +22,7 @@ use std::{
 };
 
 use anyhow::Context;
-use args::{Args, ColorMode, OutputFormat};
+use args::{Args, ArgsError, ColorMode, OutputFormat};
 // Only the integration tests use it; without this a `--lib --bins` test build reports it as
 // unused.
 #[cfg(test)]
@@ -40,7 +40,11 @@ fn main() -> ExitCode {
         Ok(args) => args,
         Err(e) => {
             eprintln!("Error: {e}");
-            return ExitCode::from(4);
+            return ExitCode::from(match e {
+                #[cfg(feature = "url")]
+                ArgsError::UrlWithFiles => 2,
+                ArgsError::Invalid(_) => 4,
+            });
         }
     };
 
@@ -137,13 +141,18 @@ fn run(args: &Args) -> anyhow::Result<Status> {
 }
 
 fn run_repl(args: &Args) -> anyhow::Result<Status> {
-    let repl = repl::Repl::new();
+    let repl = repl::Repl::new().with_markup(args.markup());
     #[cfg(feature = "url")]
     let repl = repl.with_fetch_config(fetch_config(args));
     let mut repl = repl;
 
     if let Some(html) = initial_document(args)? {
         repl.set_document(&html)?;
+    }
+
+    if io::stdin().is_terminal() && io::stdout().is_terminal() {
+        repl.run_terminal(&mut io::stdout())?;
+        return Ok(Status::Matched);
     }
 
     // The session ends with its reader, rather than going on to read commands nobody sees.
@@ -200,7 +209,8 @@ fn fetch_config(args: &Args) -> fetch::FetchConfig {
 fn extract_single(args: &Args, extractor: &Extractor<'_>) -> anyhow::Result<Matches> {
     #[cfg(feature = "url")]
     if let Some(ref url) = args.url {
-        return Ok(extractor.extract(&fetch::fetch_url(url, &fetch_config(args))?)?);
+        let fetched = fetch::fetch_url(url, &fetch_config(args))?;
+        return Ok(extractor.extract(args.markup(), &fetched)?);
     }
 
     let extracted = args.decoding().extract_reader(extractor, io::stdin().lock())?;

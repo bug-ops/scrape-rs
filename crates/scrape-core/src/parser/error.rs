@@ -5,7 +5,7 @@ use thiserror::Error;
 /// Result type for parser operations.
 pub type ParseResult<T> = Result<T, ParseError>;
 
-/// Errors that can occur during HTML parsing.
+/// Errors that can occur while parsing HTML or XML.
 ///
 /// # Examples
 ///
@@ -42,6 +42,15 @@ pub enum ParseError {
         line: usize,
     },
 
+    /// Malformed XML, reported by [`Soup::parse_xml`](crate::Soup) in strict mode.
+    #[error("malformed XML: {message} at line {line}")]
+    MalformedXml {
+        /// Description of the malformation.
+        message: String,
+        /// Source line of the error, counted from 1.
+        line: usize,
+    },
+
     /// Internal parser error.
     #[error("internal parser error: {0}")]
     InternalError(String),
@@ -54,7 +63,9 @@ impl ParseError {
     #[must_use]
     pub fn line(&self) -> Option<usize> {
         match self {
-            Self::MaxDepthExceeded { line, .. } | Self::MalformedHtml { line, .. } => Some(*line),
+            Self::MaxDepthExceeded { line, .. }
+            | Self::MalformedHtml { line, .. }
+            | Self::MalformedXml { line, .. } => Some(*line),
             Self::EmptyInput | Self::InternalError(_) => None,
         }
     }

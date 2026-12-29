@@ -9,7 +9,7 @@ pip install fast-scrape
 ```
 
 ```python
-from scrape_rs import Soup, SoupConfig, compile_selector, parse_batch
+from scrape_rs import Soup, SoupConfig, compile_selector, parse_batch, parse_batch_bytes
 import scrape_rs
 
 print(scrape_rs.__version__)  # 0.3.0
@@ -49,7 +49,7 @@ Anything that is a value is a property (no parentheses); anything that takes an 
 | `find_compiled`, `select_compiled` | method | `parent`, `children`, `next_sibling`, `prev_sibling` | property |
 | `select_text`, `select_attr`, `get_text(separator="", strip=False)` | method | `descendants`, `ancestors`, `parents`, `siblings`, `next_siblings`, `prev_siblings` | property |
 | `to_html()` | method | `get(name, default=None)`, `has_attr(name)`, `has_class(name)`, `closest(sel)`, `matches(sel)` | method |
-| `Soup.parse_fragment(...)`, `Soup.from_file(...)`, `Soup.from_bytes(...)` | static method | `find`, `find_all`, `select`, `select_text`, `select_attr`, `get_text`, `text_nodes()` | method |
+| `Soup.parse_fragment(...)`, `Soup.parse_fragment_bytes(...)`, `Soup.parse_xml(...)`, `Soup.from_file(...)`, `Soup.from_bytes(...)` | static method | `find`, `find_all`, `select`, `select_text`, `select_attr`, `get_text`, `text_nodes()` | method |
 | `encoding` | property | | |
 
 Note `text_nodes()` is a method in Python, whereas JavaScript exposes the same data as the property `textNodes`.
@@ -81,8 +81,8 @@ A `Tag` is always truthy, also without child elements. A `Soup` defines only `__
 
 | Situation | Exception |
 |-----------|-----------|
-| Invalid selector | `ValueError("invalid selector at line 1, column 5: ...")` |
-| Document too deep, or malformed under `strict_mode` | `ValueError` |
+| Invalid selector | `ValueError("invalid selector at line 1, column 4: ...")` |
+| Document too deep, or malformed under `strict_mode`, also in `Soup.parse_xml` | `ValueError` |
 | File missing or unreadable (`Soup.from_file`) | `ValueError("Failed to read file: ...")` (not `OSError`) |
 | `tag["name"]` with no such attribute | `KeyError` |
 | `parse_batch` with a failing document | `ValueError("document N: ...")` |
@@ -91,7 +91,7 @@ A `Tag` is always truthy, also without child elements. A `Soup` defines only `__
 try:
     soup.find("li:hover")
 except ValueError as error:
-    print(error)  # invalid selector at line 1, column 9: unsupported pseudo-class or pseudo-element
+    print(error)  # invalid selector at line 1, column 4: unsupported pseudo-class or pseudo-element
 ```
 
 ## Configuration
@@ -106,7 +106,7 @@ config.max_depth = 128  # attributes are writable
 print(config)           # SoupConfig(max_depth=128, strict_mode=false, ...)
 ```
 
-`Soup.from_file(path, config=None)` and `Soup.parse_fragment(html, context=None, config=None)` take the same object. `from_file` accepts `str` only, so convert a `pathlib.Path` with `str(path)` first.
+`Soup.from_file(path, config=None)` and `Soup.parse_fragment(html, context=None, config=None)` take the same object. `from_file` accepts a `str` or any `os.PathLike[str]`, such as a `pathlib.Path`.
 
 ## Batches
 
@@ -120,9 +120,18 @@ soups = parse_batch(pages, config=SoupConfig(max_depth=64))
 
 Parsing releases the GIL, so other Python threads keep running. See [Batch and Parallel Parsing](../advanced/batch.md).
 
-## Bytes and streaming
+## Bytes, XML and streaming
 
-`Soup.from_bytes(data, encoding=None, *, fallback=None, config=None)` detects the encoding, and `soup.encoding` reports it; see [Parse bytes](../basics/parsing.md#parse-bytes). `StreamingSoup` rewrites or scans HTML chunk by chunk; see [Streaming Parser](../advanced/streaming.md#python-nodejs-and-webassembly).
+`Soup.from_bytes(data, encoding=None, *, fallback=None, config=None)` detects the encoding, and `soup.encoding` reports it; see [Parse bytes](../basics/parsing.md#parse-bytes). `Soup.parse_fragment_bytes` does the same for a fragment and `parse_batch_bytes` for many documents, each decided on its own.
+
+```python
+from scrape_rs import Soup, parse_batch_bytes
+
+cell = Soup.parse_fragment_bytes(b"<td>\xcf</td>", "windows-1251", context="tr")
+soups = parse_batch_bytes([b"<p>a</p>", b"<p>\xcf</p>"], "windows-1251")
+```
+
+`Soup.parse_xml(xml, config=None)` reads [XML](../basics/parsing.md#parse-xml) with the names kept as written. `StreamingSoup` rewrites or scans HTML chunk by chunk; see [Streaming Parser](../advanced/streaming.md#python-nodejs-and-webassembly).
 
 ## Type hints
 

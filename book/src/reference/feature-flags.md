@@ -9,9 +9,10 @@ All features are off by default: `default = []`.
 | Feature | Enables | Pulls in |
 |---------|---------|----------|
 | `encoding` | `Soup::parse_bytes`, `DecodeOptions`, `EncodingReport`, `EncodingSource` | `encoding_rs` |
-| `parallel` | `scrape_core::parallel::parse_batch_with_config` | `rayon`, `tracing` |
-| `streaming` | `StreamingSoup`, `StreamingConfig`, `StreamingElement`, `DetachedElement`, `ContentType` | `lol_html` |
-| `full` | `encoding` + `parallel` + `streaming` | all of the above |
+| `parallel` | `scrape_core::parallel::parse_batch_with_config`, and with `encoding` also `parse_batch_bytes` | `rayon`, `tracing` |
+| `streaming` | `StreamingSoup`, `StreamSlot`, `StreamingConfig`, `StreamingElement`, `DetachedElement`, `ContentType` | `lol_html`, `encoding_rs` |
+| `xml` | `Soup::parse_xml` | `quick-xml` |
+| `full` | `encoding` + `parallel` + `streaming` + `xml` | all of the above |
 
 ```toml
 [dependencies]
@@ -50,11 +51,11 @@ cargo install scrape-cli --no-default-features
 | Package | Features of `scrape-core` |
 |---------|---------------------------|
 | `scrape-cli` | `full` |
-| `fast-scrape` (Python) | `encoding`, `parallel`, `streaming` |
-| `@fast-scrape/node` | `encoding`, `parallel`, `streaming` |
-| `@fast-scrape/wasm` | `encoding`, `streaming` (single-threaded) |
+| `fast-scrape` (Python) | `encoding`, `parallel`, `streaming`, `xml` |
+| `@fast-scrape/node` | `encoding`, `parallel`, `streaming`, `xml` |
+| `@fast-scrape/wasm` | `encoding`, `streaming`, `xml` (single-threaded) |
 
-WebAssembly's `parseBatch` is sequential.
+WebAssembly's `parseBatch` and `parseBatchBytes` are sequential.
 
 ## Check which features are active
 

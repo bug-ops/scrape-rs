@@ -37,19 +37,21 @@ impl fmt::Debug for NodeId {
 
 /// The namespace of an element, which decides how its content is parsed and serialized.
 ///
-/// HTML places every element in one of these three: inline `<svg>` and `<math>` switch the
-/// namespace of their subtree.
+/// HTML places every element in one of the first three: inline `<svg>` and `<math>` switch the
+/// namespace of their subtree. Every element of an XML document is in [`Xml`](Self::Xml).
 ///
 /// # Examples
 ///
 /// ```
+/// use std::assert_matches;
+///
 /// use scrape_core::{Namespace, NodeKind, Soup};
 ///
 /// let soup = Soup::parse("<svg><circle></circle></svg>");
 /// let circle = soup.find("circle")?.expect("the input has a circle");
 /// let node = soup.document().get(circle.node_id()).expect("the tag belongs to the document");
 ///
-/// assert!(matches!(node.kind(), NodeKind::Element { namespace: Namespace::Svg, .. }));
+/// assert_matches!(node.kind(), NodeKind::Element { namespace: Namespace::Svg, .. });
 /// # Ok::<(), scrape_core::Error>(())
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -60,6 +62,8 @@ pub enum Namespace {
     Svg,
     /// An element of inline `MathML`.
     MathMl,
+    /// An element of a document parsed as XML; its names are kept as written.
+    Xml,
 }
 
 /// Types of nodes in the DOM tree.
@@ -69,7 +73,7 @@ pub enum NodeKind {
     Element {
         /// Interned tag identifier for fast comparison.
         tag_id: TagId,
-        /// Tag name (lowercase).
+        /// Tag name: lowercase in HTML, as written in XML and foreign content.
         name: String,
         /// Namespace the element belongs to.
         namespace: Namespace,
@@ -114,6 +118,18 @@ impl NodeKind {
         match self {
             Self::Element { attributes, .. } => Some(attributes),
             _ => None,
+        }
+    }
+
+    /// Looks up an attribute by a name that a caller wrote: names of HTML elements are ASCII
+    /// case-insensitive, those of SVG, `MathML` and XML elements are not.
+    #[must_use]
+    pub(crate) fn attribute(&self, name: &str) -> Option<&str> {
+        let Self::Element { namespace, attributes, .. } = self else { return None };
+        if *namespace == Namespace::Html && name.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            attributes.get(&name.to_ascii_lowercase())
+        } else {
+            attributes.get(name)
         }
     }
 

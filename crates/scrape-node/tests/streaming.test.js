@@ -68,7 +68,7 @@ describe("StreamingSoup errors", () => {
 		assert.strictEqual(run(soup, "<p></p>"), "<p></p>");
 		assert.strictEqual(errors.length, 3);
 		for (const message of errors) {
-			assert.match(message, /own handler/);
+			assert.match(message, /while it processes a chunk/);
 		}
 	});
 
@@ -154,5 +154,89 @@ describe("StreamingSoup errors", () => {
 			run(soup, '<div id="a&amp;b">t</div><i>x</i><s>y</s>'),
 			'<div id="a&amp;b"><b>t&lt;c&gt;</div><u></u>y',
 		);
+	});
+});
+
+const documentHandlers = [
+	["onDoctype", "<!DOCTYPE html><p></p>"],
+	["onComment", "<p><!--c--></p>"],
+	["onDocumentEnd", "<p></p>"],
+];
+
+describe("StreamingSoup document handlers", () => {
+	it("throws a TypeError when a document handler returns a promise", async () => {
+		for (const [register, html] of documentHandlers) {
+			const soup = new StreamingSoup();
+			soup[register](async () => {
+				await null;
+				throw new Error("after the handler returned");
+			});
+
+			assert.throws(() => run(soup, html), {
+				name: "TypeError",
+				message: /synchronous/,
+			});
+			assert.throws(() => soup.end(), /failed/);
+		}
+		// An unhandled rejection would fail the test run here.
+		await sleep(5);
+	});
+
+	it("throws what a document handler threw and fails the stream", () => {
+		for (const [register, html] of documentHandlers) {
+			const thrown = new RangeError(register);
+			const soup = new StreamingSoup();
+			soup[register](() => {
+				throw thrown;
+			});
+
+			assert.throws(
+				() => run(soup, html),
+				(error) => error === thrown,
+			);
+			assert.throws(() => soup.end(), /failed/);
+		}
+	});
+
+	it("refuses a comment or document end kept after its handler", () => {
+		let comment;
+		let end;
+		const soup = new StreamingSoup();
+		soup.onComment((value) => {
+			comment = value;
+		});
+		soup.onDocumentEnd((value) => {
+			end = value;
+		});
+
+		assert.strictEqual(run(soup, "<!--c-->"), "<!--c-->");
+
+		for (const use of [() => comment.text(), () => comment.remove(), () => comment.replace("x")]) {
+			assert.throws(use, /comment can only be used inside its handler/);
+		}
+		assert.throws(() => end.append("x"), /document end can only be used inside its handler/);
+	});
+
+	it("refuses a comment kept after its handler threw", () => {
+		let comment;
+		const soup = new StreamingSoup();
+		soup.onComment((value) => {
+			comment = value;
+			throw new Error("boom");
+		});
+
+		assert.throws(() => run(soup, "<!--c-->"), /boom/);
+		assert.throws(() => comment.text(), /inside its handler/);
+	});
+
+	it("leaves a kept doctype readable, which is a copy", () => {
+		let doctype;
+		const soup = new StreamingSoup();
+		soup.onDoctype((value) => {
+			doctype = value;
+		});
+		run(soup, "<!DOCTYPE html>");
+
+		assert.strictEqual(doctype.name(), "html");
 	});
 });

@@ -206,10 +206,11 @@ scrape-core = { version = "0.3", features = ["encoding", "parallel"] }
 | `encoding` | `Soup::parse_bytes`: parsing of bytes in any encoding | No |
 | `parallel` | Parallel batch processing via Rayon | No |
 | `streaming` | Streaming parser that processes HTML in chunks without building a DOM | No |
+| `xml` | `Soup::parse_xml` for feeds, sitemaps and other XML | No |
 | `full` | Enable all features | No |
 
 > [!NOTE]
-> Python and Node.js bindings enable `encoding`, `parallel`, and `streaming`; the WASM bindings enable `encoding` and `streaming`.
+> Python and Node.js bindings enable `encoding`, `parallel`, `streaming`, and `xml`; the WASM bindings enable `encoding`, `streaming`, and `xml`.
 
 </details>
 

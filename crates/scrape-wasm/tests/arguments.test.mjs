@@ -15,6 +15,7 @@ import {
 	CompiledSelector,
 	initSync,
 	parseBatch,
+	parseBatchBytes,
 	Soup,
 	SoupConfig,
 } from "../pkg/scrape_wasm.js";
@@ -29,6 +30,7 @@ shared.runArgumentCases({
 	SoupConfig,
 	CompiledSelector,
 	parseBatch,
+	parseBatchBytes,
 });
 
 describe("JavaScript objects", () => {

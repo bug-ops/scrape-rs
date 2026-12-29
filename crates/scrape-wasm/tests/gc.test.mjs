@@ -40,15 +40,22 @@ async function collected(make) {
 
 const chunk = new TextEncoder().encode("<p>a</p>");
 
+const registrations = {
+	onElement: (stream, handler) => stream.onElement("p", handler),
+	onText: (stream, handler) => stream.onText("p", handler),
+	onDoctype: (stream, handler) => stream.onDoctype(handler),
+	onComment: (stream, handler) => stream.onComment(handler),
+	onDocumentEnd: (stream, handler) => stream.onDocumentEnd(handler),
+};
+
 describe("StreamingSoup that is never ended", () => {
-	for (const register of ["onElement", "onText"]) {
+	for (const [name, register] of Object.entries(registrations)) {
 		for (const written of [false, true]) {
 			const state = written ? "after a write" : "before a write";
-
-			it(`is collected when an ${register} handler refers to it, ${state}`, async () => {
+			it(`is collected when an ${name} handler refers to it, ${state}`, async () => {
 				const count = await collected(() => {
 					const owner = { stream: new StreamingSoup() };
-					owner.stream[register]("p", () => owner);
+					register(owner.stream, () => owner);
 					if (written) owner.stream.write(chunk);
 					return owner;
 				});

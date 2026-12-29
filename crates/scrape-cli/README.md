@@ -149,6 +149,21 @@ Selectors support `:has()`, `:is()`, `:where()`, form states such as `:checked`,
 </details>
 
 <details>
+<summary><strong>XML input</strong></summary>
+
+```bash
+# Feeds and sitemaps: names keep their case, selectors match them ignoring it
+scrape --xml loc sitemap.xml
+
+# A prefix is part of the name and is escaped
+scrape --xml 'item > media\:title' feed.rss
+```
+
+XML input has to be UTF-8. `--xml` cannot be combined with `--stream`, `--explain` or `--encoding`.
+
+</details>
+
+<details>
 <summary><strong>Batch processing</strong></summary>
 
 ```bash
@@ -158,7 +173,7 @@ scrape 'h1' pages/*.html
 #         pages/page2.html: About Us
 #         pages/page3.html: Contact
 
-# Control parallelism
+# Control parallelism, at most 1024 threads; 0 means one per core
 scrape -j 4 'h1' pages/*.html
 ```
 
@@ -239,7 +254,8 @@ scrape -i -u https://example.com
 ```
 
 After loading a document, type a selector to query it, or `:tree` to print its elements as an indented
-`name#id.class` outline (the first 100 elements).
+`name#id.class` outline (the first 100 elements). In a terminal the line can be edited and Up recalls earlier
+input; nothing is written to disk.
 
 </details>
 
@@ -267,6 +283,7 @@ A URL fetch logs the host only, never the full URL.
 | `--strip` | | Trim each piece of text and drop empty ones |
 | `--encoding LABEL\|auto` | | Decode files and stdin like a browser |
 | `--stream` | | Print attribute values while reading (needs `-a`) |
+| `--xml` | | Read the inputs as XML |
 | `--first` | `-1` | Return only first match |
 | `--pretty` | `-p` | Pretty-print JSON output |
 | `--null` | `-0` | NUL delimiter for text and HTML (for xargs) |

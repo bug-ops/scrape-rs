@@ -31,13 +31,16 @@ mod tag;
 mod text;
 
 pub use async_parse::parse_batch_async;
-pub use batch::parse_batch;
+pub use batch::{parse_batch, parse_batch_bytes};
 pub use config::SoupConfig;
 pub use encoding::{DecodeOptions, EncodingReport};
 use napi_derive::napi;
 pub use selector::CompiledSelector;
 pub use soup::Soup;
-pub use streaming::{ContentOptions, StreamingElement, StreamingOptions, StreamingSoup};
+pub use streaming::{
+    ContentOptions, StreamingComment, StreamingDoctype, StreamingDocumentEnd, StreamingElement,
+    StreamingOptions, StreamingSoup,
+};
 pub use tag::Tag;
 pub use text::TextOptions;
 

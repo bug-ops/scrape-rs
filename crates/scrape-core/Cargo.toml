@@ -26,6 +26,7 @@ html5ever.workspace = true
 lol_html = { workspace = true, optional = true }
 markup5ever.workspace = true
 precomputed-hash.workspace = true
+quick-xml = { workspace = true, optional = true }
 rayon = { workspace = true, optional = true }
 selectors.workspace = true
 thiserror.workspace = true
@@ -43,8 +44,9 @@ workspace = true
 default = []
 encoding = ["dep:encoding_rs"]
 parallel = ["dep:rayon", "dep:tracing"]
-streaming = ["dep:lol_html"]
-full = ["encoding", "parallel", "streaming"]
+streaming = ["dep:lol_html", "dep:encoding_rs"]
+xml = ["dep:quick-xml"]
+full = ["encoding", "parallel", "streaming", "xml"]
 
 [[bench]]
 name = "parse"

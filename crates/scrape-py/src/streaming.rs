@@ -1,10 +1,13 @@
 //! Chunked parsing and rewriting with Python handlers.
 //!
-//! The core runs its handlers while a chunk is written. A handler edits an owned copy of the
-//! element, which is applied when it returns. The interpreter stays attached during `write`,
-//! because re-attaching for every handler call would stall on other Python threads.
+//! The core runs its handlers while a chunk is written. A handler edits an owned copy of what it
+//! was called for, which is applied when it returns. The interpreter stays attached during
+//! `write`, because re-attaching for every handler call would stall on other Python threads.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{
+    Arc, Mutex, MutexGuard, PoisonError,
+    atomic::{AtomicBool, Ordering},
+};
 
 use pyo3::{
     PyTraverseError, PyVisit,
@@ -13,36 +16,15 @@ use pyo3::{
     prelude::*,
 };
 use scrape_core::{
-    ContentType, DetachedElement, StreamingConfig, StreamingSoup, streaming::state::Processing,
+    ContentType, DetachedElement, MemoryLimitAction, SlotRefusal, StreamSlot, StreamingComment,
+    StreamingConfig, StreamingDoctype, StreamingDocumentEnd, StreamingSoup,
+    streaming::state::Processing,
 };
 
 use crate::error::IntoPyErr;
 
 /// The exception a handler raised, carried past the core, which keeps only a message.
 type Raised = Arc<Mutex<Option<PyErr>>>;
-
-/// Where the core parser is. It is taken out for every `write` and `end`, so that a handler which
-/// calls back into the stream gets an error.
-enum Slot {
-    Idle(Box<StreamingSoup>),
-    Running(Box<StreamingSoup<Processing>>),
-    Busy,
-    Ended,
-    Failed,
-}
-
-impl Slot {
-    const fn refusal(&self) -> &'static str {
-        match self {
-            Self::Idle(_) | Self::Running(_) => {
-                "handlers must be registered before the first write"
-            }
-            Self::Busy => "the stream cannot be used while it processes a chunk",
-            Self::Ended => "the stream has ended",
-            Self::Failed => "the stream failed on an earlier call",
-        }
-    }
-}
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -74,13 +56,64 @@ fn callable(handler: Bound<'_, PyAny>) -> PyResult<Arc<Py<PyAny>>> {
     Ok(Arc::new(handler.unbind()))
 }
 
+fn refused(refusal: SlotRefusal) -> PyErr {
+    PyRuntimeError::new_err(refusal.to_string())
+}
+
+/// Calls a handler with one argument, keeping what it raised for the `write` or `end` call.
+fn call_handler<A>(handler: &Py<PyAny>, argument: A, raised: &Raised) -> scrape_core::Result<()>
+where
+    A: for<'py> IntoPyObject<'py>,
+{
+    Python::attach(|py| {
+        handler.call1(py, (argument,)).and_then(|value| refuse_awaitable(value.bind(py)))
+    })
+    .map_err(|error| raise(raised, error))
+}
+
+/// A value lent to a handler, taken back when the handler returns.
+type Lent<T> = Arc<Mutex<Option<T>>>;
+
+/// Calls a handler with a wrapper of `value` and returns the value with the edits of the handler.
+/// The wrapper cannot be used afterwards, also if the handler raised.
+fn lend<T, W>(
+    value: T,
+    wrap: impl FnOnce(Lent<T>) -> W,
+    handler: &Py<PyAny>,
+    raised: &Raised,
+) -> scrape_core::Result<Option<T>>
+where
+    W: for<'py> IntoPyObject<'py>,
+{
+    let lent = Arc::new(Mutex::new(Some(value)));
+    let outcome = call_handler(handler, wrap(Arc::clone(&lent)), raised);
+    let value = lock(&lent).take();
+    outcome.map(|()| value)
+}
+
+fn with_lent<T, R>(
+    lent: &Mutex<Option<T>>,
+    name: &str,
+    operate: impl FnOnce(&mut T) -> R,
+) -> PyResult<R> {
+    lock(lent).as_mut().map(operate).ok_or_else(|| {
+        PyRuntimeError::new_err(format!("the {name} can only be used inside its handler"))
+    })
+}
+
+const fn content_type(html: bool) -> ContentType {
+    if html { ContentType::Html } else { ContentType::Text }
+}
+
 /// Parses and rewrites HTML chunk by chunk without building a document.
 ///
 /// Register the handlers, write the chunks, then call `end`. The bytes that `write` and `end`
 /// return, put together, are the rewritten document. An exception of a handler ends the stream,
 /// and `write` or `end` raises it.
 ///
-/// Attribute selectors compare values as written in the source, and text arrives undecoded.
+/// Selectors are matched from the start tag alone, so combinators and pseudo-classes that
+/// depend on other elements, such as `:first-child`, are rejected. Character references in
+/// attribute values are decoded before the comparison. Text arrives undecoded.
 ///
 /// Example:
 ///     >>> stream = StreamingSoup()
@@ -88,11 +121,12 @@ fn callable(handler: Bound<'_, PyAny>) -> PyResult<Arc<Py<PyAny>>> {
 ///     >>> out = stream.write(b"<a href='/'>x</a>") + stream.end()
 #[pyclass(name = "StreamingSoup", frozen)]
 pub struct PyStreamingSoup {
-    slot: Mutex<Slot>,
+    slot: Mutex<StreamSlot>,
     /// Shares each handler with the rewriter, for the garbage collector.
     handlers: Mutex<Vec<Arc<Py<PyAny>>>>,
     output: Arc<Mutex<Vec<u8>>>,
     raised: Raised,
+    passed_through: AtomicBool,
 }
 
 #[pymethods]
@@ -101,19 +135,44 @@ impl PyStreamingSoup {
     ///
     /// Args:
     ///     max_memory: Limit of the memory the parser holds, in bytes.
+    ///     encoding: Label of the encoding of the input, such as the charset of a
+    ///         Content-Type header. A byte order mark wins over it, and it wins over
+    ///         a `meta` declaration. A label that names no encoding is ignored.
+    ///     pass_through_on_memory_limit: At the memory limit, copy the rest of the
+    ///         input to the output unchanged instead of failing. No handler runs on
+    ///         the rest, so do not use it with handlers that remove unsafe content.
     #[new]
     #[pyo3(
-        signature = (*, max_memory = StreamingConfig::default().max_memory),
-        text_signature = "(*, max_memory=67108864)"
+        signature = (
+            *,
+            max_memory = StreamingConfig::default().max_memory,
+            encoding = None,
+            pass_through_on_memory_limit = false
+        ),
+        text_signature = "(*, max_memory=67108864, encoding=None, pass_through_on_memory_limit=False)"
     )]
-    fn new(max_memory: usize) -> Self {
-        let config = StreamingConfig::new().max_memory(max_memory);
+    fn new(max_memory: usize, encoding: Option<&str>, pass_through_on_memory_limit: bool) -> Self {
+        let mut config = StreamingConfig::new().max_memory(max_memory);
+        if let Some(label) = encoding {
+            config = config.encoding(label);
+        }
+        if pass_through_on_memory_limit {
+            config = config.on_memory_limit(MemoryLimitAction::PassThrough);
+        }
         Self {
-            slot: Mutex::new(Slot::Idle(Box::new(StreamingSoup::with_config(config)))),
+            slot: Mutex::new(StreamSlot::new(StreamingSoup::with_config(config))),
             handlers: Mutex::default(),
             output: Arc::default(),
             raised: Arc::default(),
+            passed_through: AtomicBool::new(false),
         }
+    }
+
+    /// Whether the memory limit was reached and input is copied to the output
+    /// unchanged. Inside a handler, the value from before the current call.
+    #[getter]
+    fn passed_through(&self) -> bool {
+        self.passed_through.load(Ordering::Relaxed)
     }
 
     /// Call `handler` for every element that matches the selector.
@@ -122,8 +181,9 @@ impl PyStreamingSoup {
     /// `write` or `end`.
     ///
     /// Args:
-    ///     selector: CSS selector; sibling combinators and pseudo-classes that need
-    ///         later input, such as `:last-child`, are rejected.
+    ///     selector: CSS selector, matched from the start tag alone; combinators and
+    ///         pseudo-classes that depend on other elements, such as `:first-child`,
+    ///         are rejected.
     ///     handler: Called with a StreamingElement, which can be used only until
     ///         the handler returns.
     ///
@@ -137,14 +197,8 @@ impl PyStreamingSoup {
         let raised = Arc::clone(&self.raised);
         self.register(handler, |soup| {
             soup.on_element(selector, move |element| {
-                let detached = Arc::new(Mutex::new(Some(element.detach())));
-                let outcome = Python::attach(|py| {
-                    let handle = PyStreamingElement { detached: Arc::clone(&detached) };
-                    shared.call1(py, (handle,)).and_then(|value| refuse_awaitable(value.bind(py)))
-                });
-                // Taken even after an exception, so that a kept element cannot be used.
-                let detached = lock(&detached).take();
-                outcome.map_err(|error| raise(&raised, error))?;
+                let wrap = |detached| PyStreamingElement { detached };
+                let detached = lend(element.detach(), wrap, &shared, &raised)?;
                 detached.map_or(Ok(()), |detached| element.apply(detached))
             })
             .map(drop)
@@ -169,13 +223,79 @@ impl PyStreamingSoup {
         let shared = Arc::clone(&handler);
         let raised = Arc::clone(&self.raised);
         self.register(handler, |soup| {
-            soup.on_text(selector, move |text| {
-                Python::attach(|py| {
-                    shared.call1(py, (text,)).and_then(|value| refuse_awaitable(value.bind(py)))
-                })
-                .map_err(|error| raise(&raised, error))
-            })
-            .map(drop)
+            soup.on_text(selector, move |text| call_handler(&shared, text, &raised)).map(drop)
+        })
+    }
+
+    /// Call `handler` for the doctype declaration.
+    ///
+    /// Args:
+    ///     handler: Called with a StreamingDoctype; it must be synchronous.
+    ///
+    /// Raises:
+    ///     TypeError: If the handler is not callable.
+    ///     RuntimeError: If a chunk has been written already.
+    fn on_doctype(&self, handler: Bound<'_, PyAny>) -> PyResult<()> {
+        let handler = callable(handler)?;
+        let shared = Arc::clone(&handler);
+        let raised = Arc::clone(&self.raised);
+        self.register(handler, |soup| {
+            soup.on_doctype(move |doctype| {
+                call_handler(&shared, PyStreamingDoctype(doctype.clone()), &raised)
+            });
+            Ok(())
+        })
+    }
+
+    /// Call `handler` for every comment of the document.
+    ///
+    /// Args:
+    ///     handler: Called with a StreamingComment, which can be used only until
+    ///         the handler returns; it must be synchronous.
+    ///
+    /// Raises:
+    ///     TypeError: If the handler is not callable.
+    ///     RuntimeError: If a chunk has been written already.
+    fn on_comment(&self, handler: Bound<'_, PyAny>) -> PyResult<()> {
+        let handler = callable(handler)?;
+        let shared = Arc::clone(&handler);
+        let raised = Arc::clone(&self.raised);
+        self.register(handler, |soup| {
+            soup.on_comment(move |comment| {
+                let wrap = |view| PyStreamingComment { view };
+                if let Some(edited) = lend(comment.clone(), wrap, &shared, &raised)? {
+                    *comment = edited;
+                }
+                Ok(())
+            });
+            Ok(())
+        })
+    }
+
+    /// Call `handler` once, inside `end`, where content can be appended.
+    ///
+    /// It does not run if the stream passed the input through.
+    ///
+    /// Args:
+    ///     handler: Called with a StreamingDocumentEnd, which can be used only
+    ///         until the handler returns; it must be synchronous.
+    ///
+    /// Raises:
+    ///     TypeError: If the handler is not callable.
+    ///     RuntimeError: If a chunk has been written already.
+    fn on_document_end(&self, handler: Bound<'_, PyAny>) -> PyResult<()> {
+        let handler = callable(handler)?;
+        let shared = Arc::clone(&handler);
+        let raised = Arc::clone(&self.raised);
+        self.register(handler, |soup| {
+            soup.on_document_end(move |end| {
+                let wrap = |view| PyStreamingDocumentEnd { view };
+                if let Some(edited) = lend(end.clone(), wrap, &shared, &raised)? {
+                    *end = edited;
+                }
+                Ok(())
+            });
+            Ok(())
         })
     }
 
@@ -195,7 +315,10 @@ impl PyStreamingSoup {
         let mut processor = self.take_processor()?;
         match processor.write(chunk) {
             Ok(()) => {
-                *lock(&self.slot) = Slot::Running(processor);
+                self.passed_through.store(processor.passed_through(), Ordering::Relaxed);
+                // Dropped outside the lock, as in `close`.
+                let previous = lock(&self.slot).restore(processor);
+                drop(previous);
                 Ok(std::mem::take(&mut *lock(&self.output)))
             }
             Err(error) => Err(self.fail(error)),
@@ -212,8 +335,9 @@ impl PyStreamingSoup {
     fn end(&self) -> PyResult<Vec<u8>> {
         let processor = self.take_processor()?;
         match processor.end() {
-            Ok(_) => {
-                self.close(Slot::Ended);
+            Ok(finished) => {
+                self.passed_through.store(finished.stats().passed_through, Ordering::Relaxed);
+                self.close(StreamSlot::finish);
                 Ok(std::mem::take(&mut *lock(&self.output)))
             }
             Err(error) => Err(self.fail(error)),
@@ -230,7 +354,7 @@ impl PyStreamingSoup {
     }
 
     fn __clear__(&self) {
-        self.close(Slot::Failed);
+        self.close(StreamSlot::fail);
     }
 }
 
@@ -240,45 +364,31 @@ impl PyStreamingSoup {
         handler: Arc<Py<PyAny>>,
         add: impl FnOnce(&mut StreamingSoup) -> scrape_core::Result<()>,
     ) -> PyResult<()> {
-        match &mut *lock(&self.slot) {
-            Slot::Idle(soup) => add(soup).map_err(IntoPyErr::into_py_err)?,
-            other => return Err(PyRuntimeError::new_err(other.refusal())),
-        }
+        lock(&self.slot).register(add).map_err(refused)?.map_err(IntoPyErr::into_py_err)?;
         lock(&self.handlers).push(handler);
         Ok(())
     }
 
     /// Takes the parser out for one call, starting it on the first one.
-    fn take_processor(&self) -> PyResult<Box<StreamingSoup<Processing>>> {
-        let mut slot = lock(&self.slot);
-        let processor = match std::mem::replace(&mut *slot, Slot::Busy) {
-            Slot::Idle(soup) => {
-                let output = Arc::clone(&self.output);
-                Ok(Box::new(soup.start_with_output(move |bytes| {
-                    lock(&output).extend_from_slice(bytes);
-                })))
-            }
-            Slot::Running(processor) => Ok(processor),
-            other => {
-                let error = PyRuntimeError::new_err(other.refusal());
-                *slot = other;
-                Err(error)
-            }
-        };
-        drop(slot);
-        processor
+    fn take_processor(&self) -> PyResult<StreamingSoup<Processing>> {
+        let output = Arc::clone(&self.output);
+        lock(&self.slot)
+            .take(|soup| {
+                soup.start_with_output(move |bytes| lock(&output).extend_from_slice(bytes))
+            })
+            .map_err(refused)
     }
 
     /// Releases the parser and the handlers.
-    fn close(&self, state: Slot) {
+    fn close(&self, settle: fn(&mut StreamSlot) -> StreamSlot) {
         // Dropped outside the lock, because releasing a handler can run Python code.
-        let previous = std::mem::replace(&mut *lock(&self.slot), state);
+        let previous = settle(&mut lock(&self.slot));
         let handlers = std::mem::take(&mut *lock(&self.handlers));
         drop((previous, handlers));
     }
 
     fn fail(&self, error: scrape_core::Error) -> PyErr {
-        self.close(Slot::Failed);
+        self.close(StreamSlot::fail);
         lock(&self.raised).take().unwrap_or_else(|| error.into_py_err())
     }
 }
@@ -289,14 +399,12 @@ impl PyStreamingSoup {
 /// raises RuntimeError once the handler has returned.
 #[pyclass(name = "StreamingElement", frozen)]
 pub struct PyStreamingElement {
-    detached: Arc<Mutex<Option<DetachedElement>>>,
+    detached: Lent<DetachedElement>,
 }
 
 impl PyStreamingElement {
     fn with<T>(&self, operate: impl FnOnce(&mut DetachedElement) -> T) -> PyResult<T> {
-        lock(&self.detached).as_mut().map(operate).ok_or_else(|| {
-            PyRuntimeError::new_err("the element can only be used inside its handler")
-        })
+        with_lent(&self.detached, "element", operate)
     }
 
     fn insert(
@@ -305,8 +413,7 @@ impl PyStreamingElement {
         html: bool,
         place: fn(&mut DetachedElement, &str, ContentType),
     ) -> PyResult<()> {
-        let content_type = if html { ContentType::Html } else { ContentType::Text };
-        self.with(|element| place(element, content, content_type))
+        self.with(|element| place(element, content, content_type(html)))
     }
 }
 
@@ -389,5 +496,78 @@ impl PyStreamingElement {
     /// Remove the element but keep its content.
     fn remove_and_keep_content(&self) -> PyResult<()> {
         self.with(DetachedElement::remove_and_keep_content)
+    }
+}
+
+/// The doctype declaration a handler of `StreamingSoup.on_doctype` receives.
+#[pyclass(name = "StreamingDoctype", frozen)]
+pub struct PyStreamingDoctype(StreamingDoctype);
+
+#[pymethods]
+impl PyStreamingDoctype {
+    /// Get the name, lowercased, or None.
+    fn name(&self) -> Option<&str> {
+        self.0.name()
+    }
+
+    /// Get the public identifier, or None.
+    fn public_id(&self) -> Option<&str> {
+        self.0.public_id()
+    }
+
+    /// Get the system identifier, or None.
+    fn system_id(&self) -> Option<&str> {
+        self.0.system_id()
+    }
+}
+
+/// The comment a handler of `StreamingSoup.on_comment` receives.
+///
+/// Its edits are applied when the handler returns. Every method raises RuntimeError once the
+/// handler has returned.
+#[pyclass(name = "StreamingComment", frozen)]
+pub struct PyStreamingComment {
+    view: Lent<StreamingComment>,
+}
+
+impl PyStreamingComment {
+    fn with<T>(&self, operate: impl FnOnce(&mut StreamingComment) -> T) -> PyResult<T> {
+        with_lent(&self.view, "comment", operate)
+    }
+}
+
+#[pymethods]
+impl PyStreamingComment {
+    /// Get the text between `<!--` and `-->`, as written in the source.
+    fn text(&self) -> PyResult<String> {
+        self.with(|comment| comment.text().to_owned())
+    }
+
+    /// Remove the comment from the output.
+    fn remove(&self) -> PyResult<()> {
+        self.with(StreamingComment::remove)
+    }
+
+    /// Replace the whole comment, escaping the content unless `html` is true.
+    #[pyo3(signature = (content, *, html=false))]
+    fn replace(&self, content: &str, html: bool) -> PyResult<()> {
+        self.with(|comment| comment.replace(content, content_type(html)))
+    }
+}
+
+/// The end of the document, as a handler of `StreamingSoup.on_document_end` receives it.
+///
+/// Every method raises RuntimeError once the handler has returned.
+#[pyclass(name = "StreamingDocumentEnd", frozen)]
+pub struct PyStreamingDocumentEnd {
+    view: Lent<StreamingDocumentEnd>,
+}
+
+#[pymethods]
+impl PyStreamingDocumentEnd {
+    /// Append content after everything the input produced, escaped unless `html` is true.
+    #[pyo3(signature = (content, *, html=false))]
+    fn append(&self, content: &str, html: bool) -> PyResult<()> {
+        with_lent(&self.view, "document end", |end| end.append(content, content_type(html)))
     }
 }

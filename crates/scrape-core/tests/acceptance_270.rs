@@ -2,7 +2,10 @@
 
 #![cfg(feature = "streaming")]
 
-use std::sync::{Arc, Mutex};
+use std::{
+    assert_matches,
+    sync::{Arc, Mutex},
+};
 
 use scrape_core::{Error, StreamingSoup, state};
 
@@ -86,12 +89,10 @@ fn test_write_handler_error_is_returned_unchanged_and_poisons_the_stream() {
 
     let error = processor.write(b"<p></p>").unwrap_err();
 
-    assert!(
-        matches!(&error, Error::HandlerError { message } if message == "from handler"),
-        "{error:?}"
-    );
-    assert!(matches!(processor.write(b"<p></p>"), Err(Error::InvalidStreamingState { .. })));
-    assert!(matches!(processor.end(), Err(Error::InvalidStreamingState { .. })));
+    assert_matches!(&error, Error::HandlerError { message } if message == "from handler",
+        "{error:?}");
+    assert_matches!(processor.write(b"<p></p>"), Err(Error::InvalidStreamingState { .. }));
+    assert_matches!(processor.end().map(|_| ()), Err(Error::InvalidStreamingState { .. }));
 }
 
 #[test]
@@ -99,16 +100,19 @@ fn test_on_handlers_reject_invalid_selectors_without_panicking() {
     let mut streaming = StreamingSoup::new();
 
     for selector in ["", "div[", ":::"] {
-        assert!(
-            matches!(streaming.on_element(selector, |_| Ok(())), Err(Error::Streaming(_))),
+        assert_matches!(
+            streaming.on_element(selector, |_| Ok(())).map(|_| ()),
+            Err(Error::Streaming(_)),
             "on_element({selector:?})"
         );
-        assert!(
-            matches!(streaming.on_text(selector, |_| Ok(())), Err(Error::Streaming(_))),
+        assert_matches!(
+            streaming.on_text(selector, |_| Ok(())).map(|_| ()),
+            Err(Error::Streaming(_)),
             "on_text({selector:?})"
         );
-        assert!(
-            matches!(streaming.on_end_tag(selector, |_| Ok(())), Err(Error::Streaming(_))),
+        assert_matches!(
+            streaming.on_end_tag(selector, |_| Ok(())).map(|_| ()),
+            Err(Error::Streaming(_)),
             "on_end_tag({selector:?})"
         );
     }

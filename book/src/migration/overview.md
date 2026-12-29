@@ -18,14 +18,14 @@ You already scrape with BeautifulSoup, Cheerio, or `scraper`, and you wonder wha
 | Selector extensions | `:contains()` and `:eq()` are rejected | Use `:-scrape-contains()`, or index the result list (see [selectors](../intermediate/selectors.md)) |
 | Mutation | None: the tree is read-only | Rewrite flows that call `append`, `decompose`, `.remove()` |
 | Input | Strings, or bytes through `from_bytes` / `fromBytes` / `parse_bytes` | Pass downloaded bytes to the [byte input](../basics/parsing.md#parse-bytes) |
-| XML | Not supported; HTML only | Use an XML parser for feeds |
+| XML | A separate, explicit parse: [`parse_xml`](../basics/parsing.md#parse-xml) | Do not pass feeds to the HTML parser |
 | Absent values | `None` / `null` / `undefined`, never an exception from `find` | Remove `try/except` around lookups |
 | Invalid selectors | An error, never a silent empty result | Fix the selector |
 
 ## What scrape-rs does not do
 
 - **Modify the document.** There is no `append`, `insert`, `replace_with`, `decompose`, or `.text(newText)`. The [streaming parser](../advanced/streaming.md) rewrites HTML as it passes through.
-- **Parse XML.**
+- **Validate XML.** [`parse_xml`](../basics/parsing.md#parse-xml) reads XML without DTD or schema support.
 - **Follow jQuery-only selector extensions** such as `:contains()` or `:first`.
 - **Run JavaScript.** Like the others, it parses the HTML it is given. Pages rendered client-side need a browser to produce the final HTML first.
 

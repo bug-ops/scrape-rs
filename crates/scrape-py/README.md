@@ -108,6 +108,20 @@ print(soup.encoding.source)  # caller
 </details>
 
 <details>
+<summary><strong>XML</strong></summary>
+
+```python
+from scrape_rs import Soup
+
+feed = Soup.parse_xml("<rss><item><media:title>a</media:title></item></rss>")
+print(feed.find("item > media\\:title").text)  # a
+```
+
+Names keep their case and selectors match them ignoring ASCII case. A prefix is part of the name and is escaped.
+
+</details>
+
+<details>
 <summary><strong>Streaming</strong></summary>
 
 ```python
@@ -120,8 +134,10 @@ output = stream.write(b"<a href=/x>L") + stream.write(b"</a>") + stream.end()
 print(output)  # b'<a href=/x rel="noopener">L</a>'
 ```
 
-A handler's element is valid only inside the handler. The stream holds at most 64 MiB (`max_memory`), and it matches
-tags as written, not a parsed document. See the [streaming guide](https://github.com/bug-ops/scrape-rs/blob/main/book/src/advanced/streaming.md).
+A handler's element is valid only inside the handler. The stream holds at most 64 MiB (`max_memory`); at the limit it
+fails, or copies the rest through with `pass_through_on_memory_limit=True`. It matches start tags as written, not a
+parsed document, so combinators are rejected. `on_doctype`, `on_comment` and `on_document_end` handle the document
+itself. See the [streaming guide](https://github.com/bug-ops/scrape-rs/blob/main/book/src/advanced/streaming.md).
 
 </details>
 

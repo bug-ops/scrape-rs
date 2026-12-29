@@ -199,12 +199,12 @@ fn test_invalid_selector_error_has_a_position() {
     let error = soup.find("div[").expect_err("invalid");
 
     assert_eq!(error.line(), Some(1));
-    assert_eq!(error.column(), Some(5));
+    assert_eq!(error.column(), Some(4));
     assert!(error.span().is_some());
 
     let message = error.to_string();
     let reason = message
-        .strip_prefix("invalid selector at line 1, column 5: ")
+        .strip_prefix("invalid selector at line 1, column 4: ")
         .unwrap_or_else(|| panic!("unexpected text: {message}"));
     assert!(!reason.is_empty() && !reason.contains("invalid selector"), "{message}");
 }

@@ -1,6 +1,8 @@
 //! Holdout acceptance tests for #359.
 
 #![cfg(feature = "streaming")]
+use std::assert_matches;
+
 use scrape_core::{Error, StreamingConfig, StreamingSoup};
 
 #[test]
@@ -10,7 +12,7 @@ fn test_elements_without_end_tags_count_against_the_limit() {
 
     let error = (0..20_000).find_map(|_| processor.write(b"<li>x").err()).expect("limit");
 
-    assert!(matches!(error, Error::StreamingMemoryLimit { .. }), "{error:?}");
+    assert_matches!(error, Error::StreamingMemoryLimit { .. }, "{error:?}");
 }
 
 #[test]

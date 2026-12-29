@@ -1,7 +1,7 @@
 //! Holdout acceptance tests for #372 in core.
 
 #![cfg(feature = "streaming")]
-use std::error::Error as _;
+use std::{assert_matches, error::Error as _};
 
 use scrape_core::{Error, StreamingSoup};
 
@@ -18,6 +18,6 @@ fn test_invalid_attribute_name_on_a_detached_element_is_a_streaming_error() {
 
     let error = processor.write(b"<a></a>").expect_err("invalid name");
 
-    assert!(matches!(error, Error::Streaming(_)), "{error:?}");
+    assert_matches!(error, Error::Streaming(_), "{error:?}");
     assert!(error.source().is_some());
 }

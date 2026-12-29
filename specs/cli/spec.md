@@ -113,10 +113,10 @@ WHEN `-i` or `--explain` is set THE SYSTEM SHALL return from validation before t
 **Verified by**: `cli_test.rs` `test_explain_simple_selector`, `test_repl_tree_prints_indented_preorder` (indirect)
 
 ### FR-CLI-007: `--url` excludes files
-WHEN `--url` is combined with input files THE SYSTEM SHALL reject the invocation with a message containing "cannot be used with" and no stdout. Clap rejects the combination when files were parsed as FILES; a second check in `parse_and_validate` covers an input that was parsed as the selector.
+WHEN `--url` is combined with input files THE SYSTEM SHALL reject the invocation with exit code 2, a message containing "cannot be used with" and no stdout, whether clap parsed the input as FILES or as the selector (`ArgsError::UrlWithFiles`).
 **Priority**: must
 **Source**: `args.rs` (`url` `conflicts_with = "files"`; `parse_and_validate`)
-**Verified by**: `crates/scrape-cli/tests/acceptance_272.rs` `test_url_conflicts_with_files`
+**Verified by**: `crates/scrape-cli/tests/acceptance_272.rs` `test_url_conflicts_with_files`, `crates/scrape-cli/tests/accept_447_cli.rs`
 
 ### FR-CLI-008: Timeout bounds
 WHEN `--timeout SECONDS` is given THE SYSTEM SHALL accept `u64` values from 0 to 86400 (default 30) and SHALL reject larger or non-numeric values through clap (exit code 2, message mentions `--timeout`).
@@ -189,10 +189,10 @@ WHEN files are given THE SYSTEM SHALL read and extract them on a rayon pool, kee
 **Verified by**: `crates/scrape-cli/tests/accept_427_cli.rs`
 
 ### FR-CLI-019: Thread count
-WHEN `-j N` is set THE SYSTEM SHALL run the batch on a rayon pool of N threads scoped to the call; otherwise on the global pool. A pool that cannot be built is a run error.
+WHEN `-j N` is set THE SYSTEM SHALL accept 0 to 1024 (0 means one thread per core) and reject other values as a usage error naming `--parallel` (exit 2); the batch runs on a rayon pool of N threads scoped to the call, otherwise on the global pool. A pool that cannot be built is a run error whose message names `--parallel` once.
 **Priority**: should
 **Source**: `batch.rs` `process_files` (`ThreadPoolBuilder`)
-**Verified by**: `batch.rs` `test_process_files_with_threads`
+**Verified by**: `batch.rs` `test_process_files_with_threads`, `crates/scrape-cli/tests/accept_447_cli.rs`
 
 ### FR-CLI-020: Per-file failure isolation
 WHEN a file cannot be read or queried THE SYSTEM SHALL print `<filename>: <error>` to stderr (unless `-q`), keep processing and printing the other files, and finish with exit code 2 even if others matched.
@@ -271,10 +271,10 @@ WHEN the reader of stdout closes the pipe THE SYSTEM SHALL discard further outpu
 ### Exit codes and diagnostics
 
 ### FR-CLI-032: Exit codes
-THE SYSTEM SHALL exit 0 when something matched and all inputs were queried, 1 when everything was queried with no match, 2 when an input could not be read, parsed, fetched or queried (or the selector is invalid, or clap rejects usage), and 4 for validation errors from `parse_and_validate`. When a failure and a match coexist the code is 2.
+THE SYSTEM SHALL exit 0 when something matched and all inputs were queried, 1 when everything was queried with no match, 2 when an input could not be read, parsed, fetched or queried (or the selector is invalid, or clap rejects usage, or `--url` is combined with files), and 4 for the other validation errors from `parse_and_validate` (`ArgsError::Invalid`). When a failure and a match coexist the code is 2.
 **Priority**: must
 **Source**: `main.rs` `Status`, `main`; `args.rs`
-**Verified by**: `cli_test.rs` `test_no_matches` (1), `test_nonexistent_file` (2), `test_missing_selector` (4), `test_csv_requires_named_selectors` (4)
+**Verified by**: `cli_test.rs` `test_no_matches` (1), `test_nonexistent_file` (2), `test_missing_selector` (4), `test_csv_requires_named_selectors` (4), `crates/scrape-cli/tests/accept_447_cli.rs`
 
 ### FR-CLI-033: Quiet mode
 WHEN `-q` is set THE SYSTEM SHALL suppress runtime error messages on stderr (main error and per-file errors) but SHALL NOT change exit codes; validation errors (exit 4) are still printed.
@@ -377,10 +377,10 @@ WHEN `:url <url>` is entered THE SYSTEM SHALL fetch under the same limits as `--
 **Verified by**: `repl.rs` `test_url_reports_a_failed_fetch`, `test_url_says_that_support_is_not_built_in` (cfg `not(url)`); `cli_test.rs` `test_repl_url_honors_the_timeout_flag`
 
 ### FR-CLI-048: Selector query in the REPL
-WHEN a non-command line is entered with a loaded document THE SYSTEM SHALL list at most the first 10 matches as `[i] <name> <text>` with the text truncated to 60 bytes on a char boundary and suffixed `...`, then `... and N more` for the rest; no match prints `No matches found.`; an invalid selector prints `Error: <cause>`; without a document it prints `No HTML loaded. Use :load or :url first.`
+WHEN a non-command line is entered with a loaded document THE SYSTEM SHALL list at most the first 10 matches as `[i] <name> <text>`, one line per match, with whitespace runs collapsed and trimmed and then the text shortened to at most 60 bytes on a char boundary, `...` included, followed by `... and N more` for the rest; no match prints `No matches found.`; an invalid selector prints `Error: <cause>`; without a document it prints `No HTML loaded. Use :load or :url first.`
 **Priority**: must
 **Source**: `repl.rs` `execute_selector`, `loaded`, `truncate`
-**Verified by**: `repl.rs` `test_selector_lists_at_most_ten_matches`, `test_truncate`, `test_truncate_edge_cases`, `test_truncate_with_unicode`, `test_run_reads_until_quit`
+**Verified by**: `repl.rs` `test_selector_lists_at_most_ten_matches`, `test_truncate`, `test_truncate_edge_cases`, `test_truncate_with_unicode`, `test_run_reads_until_quit`, `crates/scrape-cli/tests/accept_447_cli.rs`
 
 ### FR-CLI-049: `:count`, `:explain`, `:history`
 THE SYSTEM SHALL answer `:count <sel>` with `N matches` (requires a document; `Usage: :count <selector>` without argument), `:explain <sel>` with the explanation (no document needed; `Usage: :explain <selector>`), and `:history` with entries numbered from 1 in the form `{:4}: line` including the `:history` line itself.
@@ -415,22 +415,34 @@ WHEN `--separator S` or `--strip` is set THE SYSTEM SHALL apply `TextOptions` to
 **Verified by**: `crates/scrape-cli/tests/accept_365_cli.rs`
 
 ### FR-CLI-055: Input encoding
-WHEN `--encoding <LABEL|auto>` is set THE SYSTEM SHALL decode files and stdin as `Soup::parse_bytes` does, write nothing about the encoding to stdout, and log file (`<stdin>`), encoding, source and `had_replacements` as a debug event on stderr. It is a usage error with `--url` and `--interactive`. Without it non-UTF-8 input fails as before.
+WHEN `--encoding <LABEL|auto>` is set THE SYSTEM SHALL decode files and stdin as `Soup::parse_bytes` does, write nothing about the encoding to stdout, and log file (`<stdin>`), encoding, source and `had_replacements` as a debug event on stderr. It is a usage error with `--url`, `--interactive`, `--explain` and `--xml`. Without it non-UTF-8 input fails as before.
 **Priority**: must
 **Source**: `crates/scrape-cli/src/input.rs`
-**Verified by**: `crates/scrape-cli/tests/accept_364_cli.rs`
+**Verified by**: `crates/scrape-cli/tests/accept_364_cli.rs`, `crates/scrape-cli/tests/accept_447_cli.rs`
 
 ### FR-CLI-056: Streaming mode
-WHEN `--stream` is set with `--attribute` and a positional selector THE SYSTEM SHALL print one attribute value per match, as plain text, while reading, matching tags as written in the source. It SHALL reject `--select`, `--first`, JSON/CSV/HTML output, `--url`, `--encoding`, `--interactive`, `--explain` and missing `--attribute` as usage errors, exit 4 for a selector that `depends_on_tree()` and exit 2 for a selector `lol_html` does not accept; `--threads` has no effect and the 64 MiB streaming memory limit applies.
+WHEN `--stream` is set with `--attribute` and a positional selector THE SYSTEM SHALL print one attribute value per match, as plain text, while reading, reading the input as UTF-8 whatever `meta` declares and matching selector values decoded (FR-STRM-034). It SHALL reject `--select`, `--first`, JSON/CSV/HTML output, `--url`, `--encoding`, `--xml`, `--interactive`, `--explain` and missing `--attribute` as usage errors, exit 4 for a selector that `depends_on_tree()` and exit 2 for a selector the streaming parser does not accept; `--threads` has no effect and the 64 MiB streaming memory limit applies.
 **Priority**: must
 **Source**: `crates/scrape-cli/src/stream.rs`
-**Verified by**: `crates/scrape-cli/tests/accept_372_cli.rs`
+**Verified by**: `crates/scrape-cli/tests/accept_372_cli.rs`, `crates/scrape-cli/tests/accept_447_cli.rs`
 
 ### FR-CLI-057: Streaming mode failures and closed output
 WHEN `--stream` meets a byte that is not valid UTF-8 THE SYSTEM SHALL fail that input with exit 2 after printing the values before it; WHEN stdout is closed it SHALL stop reading, including further files, and exit by what was seen so far.
 **Priority**: must
 **Source**: `crates/scrape-cli/src/stream.rs`, `main.rs`
 **Verified by**: `crates/scrape-cli/tests/cli_test.rs`, `stream.rs` unit tests
+
+### FR-CLI-058: XML input
+WHEN `--xml` is set THE SYSTEM SHALL parse files, stdin, the `--url` document and interactive documents with `Soup::parse_xml` and default limits; files and stdin MUST be UTF-8. It SHALL conflict with `--encoding`, `--stream` and `--explain` (exit 2). The HTML output of an XML document MUST NOT be inserted into an HTML page, as the CLI options page states.
+**Priority**: must
+**Source**: `crates/scrape-cli/src/{args,input,main,repl}.rs`
+**Verified by**: `crates/scrape-cli/tests/accept_447_cli.rs`
+
+### FR-CLI-059: Line editing in interactive mode
+WHILE stdin and stdout are both terminals THE SYSTEM SHALL read interactive input with line editing and in-memory history (nothing written to disk); Ctrl-C starts a new line, Ctrl-D ends the session, and a pasted entry of several lines runs line by line. Otherwise the piped session behaves as FR-CLI-043.
+**Priority**: should
+**Source**: `crates/scrape-cli/src/repl.rs`
+**Verified by**: manual PTY check
 
 ## 4 Non-Functional Requirements
 
