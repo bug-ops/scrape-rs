@@ -79,7 +79,7 @@ graph LR
 **Acceptance criteria**:
 - [x] Text across chunks concatenates to `hello world`
 - [x] End tag fires for matching elements only
-- [ ] Void element never reaches end-tag handler (not tested)
+- [x] Void element never reaches end-tag handler (`accept_458_streaming_holdout.rs` `test_on_end_tag_skips_void_and_implicitly_closed_elements`)
 - [ ] Character references delivered undecoded (not tested)
 **Dependencies**: T-STRM-003
 **Files**: `streaming/parser.rs`
@@ -131,7 +131,7 @@ graph LR
 **Spec reference**: [[spec#FR-STRM-022]]
 **Acceptance criteria**:
 - [ ] Output of `<div><span>t</span></div>` with `remove_and_keep_content` on `div` is `<span>t</span>`
-- [ ] `remove` drops element and content
+- [x] `remove` drops element and content (`streaming.rs` `test_streaming_edits_of_elements_without_an_end_tag`)
 **Dependencies**: T-STRM-007
 **Files**: `crates/scrape-core/tests/streaming.rs`
 **Complexity**: low
@@ -223,3 +223,12 @@ graph LR
 - [x] Runs once at the switch and appends between rewritten and unchanged output
 - [x] A handler error fails the call and the stream
 **Files**: `streaming/{document,parser}.rs`
+
+## Change resolve-docs-charset-backlog (2026-12-29)
+
+### T-STRM-022: Document and pin edits of elements without an end tag (#465)
+**Spec reference**: [[spec#FR-STRM-037]]
+**Acceptance criteria**:
+- [x] Core, Node and book documentation state the behaviour
+- [x] A test pins the output of every editing method
+**Files**: `streaming/{element,detached}.rs`, `tests/streaming.rs`, `book/src/advanced/streaming.md`

@@ -280,7 +280,7 @@ Navigation methods SHALL never panic for invalid ids. Source: `dom/document.rs`.
 `DocumentState` SHALL be sealed so new states can be added without a breaking change. Source: `dom/state.rs`.
 
 ### NFR-COM-DOM-001: Zero-cost state markers
-State and node-type markers SHALL be zero-sized. Verified by `states_are_zero_sized`, `markers_are_zero_sized`.
+State and node-type markers SHALL be zero-sized. Verified by `dom/state.rs` `states_are_zero_sized`.
 
 ### NFR-MNT-DOM-002: Documented public API
 Public items SHALL carry doc comments (`missing_docs = warn`); `TagId` variants are exempted by `#[expect(missing_docs, reason = ...)]`. Source: `dom/tag_id.rs:9`.

@@ -12,7 +12,7 @@ pip install fast-scrape
 from scrape_rs import Soup, SoupConfig, compile_selector, parse_batch, parse_batch_bytes
 import scrape_rs
 
-print(scrape_rs.__version__)  # 0.3.0
+print(scrape_rs.__version__)  # 0.4.0
 ```
 
 The distribution is called `fast-scrape`, the import name is `scrape_rs`. Wheels use the stable `abi3` interface, and free-threaded Python 3.15t is supported. They are published for Linux (glibc and musl, x86_64 and aarch64), macOS (x86_64 and aarch64), and Windows (x86_64 and arm64). The package includes type stubs (`py.typed`), so editors and `mypy` understand the API. It is currently classified as Alpha on PyPI.
@@ -153,7 +153,7 @@ def first_link(tag: Tag) -> str | None:
 
 ## Not available in Python
 
-- `explain` (use the CLI `--explain`), and end-tag handlers in streaming.
+- `explain` (use the CLI `--explain`).
 - Modifying the tree.
 - `Tag.attr(name)`: Python uses `get` and `tag[name]` instead (Node.js and WebAssembly also offer `attr`).
 

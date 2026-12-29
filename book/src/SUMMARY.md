@@ -42,6 +42,7 @@
 # Migration
 
 - [Migration Overview](migration/overview.md)
+- [Upgrading from 0.3 to 0.4](migration/upgrading-to-0.4.md)
 - [From scraper (Rust)](migration/from-scraper.md)
 - [From BeautifulSoup (Python)](migration/from-beautifulsoup.md)
 - [From Cheerio (Node.js)](migration/from-cheerio.md)

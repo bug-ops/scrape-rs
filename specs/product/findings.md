@@ -13,6 +13,13 @@ Severity is the analyst estimate recorded in each digest.
 
 This register is a snapshot of 2026-12-20. The entries about `simd`, `memchr`, parse error spans, `EncodingError`, `as_element_name`, unused optimization hints and `SoupConfigBuilder` are resolved by the `p1-p3-backlog` change.
 
+Status checked at 0.4.0 (2026-12-29). Resolved since the earlier note:
+
+- Book findings (`docs/src` is now `book/src`, #343): missing CLI, streaming, parallel and `CompiledSelector` chapters; "Identical API" and "Stable" claims; unverifiable book performance figures; Node 20 claim; wrong WASM import path; missing strict-mode doctype documentation.
+- OQ-CLI-004, OQ-CLI-008 and OQ-CLI-015; the README `SoupOptions` import; `fuzz/` not wired to CI; the `ring` lock entry (inactive, `cargo tree -i ring` is empty); TLS PQC status of the CLI (recorded in NFR-SEC-CLI-005, open risk #310).
+
+Unsubstantiated performance figures remain in the root and crate READMEs.
+
 ## dom, parser
 
 1. parser/sink.rs:296-304 | low-medium | ParseError spans never populated (always None); line()/column()/span_context() unreachable from real parses (task T-PARSE-022).

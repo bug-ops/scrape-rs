@@ -122,4 +122,4 @@ Streaming: all bindings expose `on_element`, `on_text`, `on_end_tag`, `on_doctyp
 | G-04 | `fromFile` absent in WASM (expected) | PY, WASM |
 | G-06 | `null` vs `undefined` vs `None` | all (by design) |
 | G-07 | No iteration / string forms in JS bindings | NODE, WASM |
-| G-10 | Docs claim "Identical API for Rust, Python, Node.js, and WASM" (`docs/src/README.md`) | docs |
+| G-10 | Resolved by #343: the book says "familiar, not identical" and lists the differences (`book/src/bindings/parity.md`) | docs |

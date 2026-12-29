@@ -24,6 +24,7 @@
 - [ ] scrape-py (Python)
 - [ ] scrape-node (Node.js)
 - [ ] scrape-wasm (WASM)
+- [ ] scrape-cli (command line)
 
 ## Test Plan
 

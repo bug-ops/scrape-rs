@@ -132,11 +132,11 @@ WHEN platform packages are prepared THE `pack-npm` job (no OIDC token) SHALL run
 ### FR-REL-011: Idempotent ordered npm publication
 WHEN publishing to npm THE workflow SHALL publish `@fast-scrape/node-linux-x64-gnu`, then every other platform package, then `@fast-scrape/node` last, each with `--access public --provenance` through `scripts/npm-publish-once.sh`, which the WASM publication uses too: it skips a name@version that `npm view` already reports and stops on any other failure before the main package. The publish jobs check out only `scripts`, without persisted credentials.
 **Priority**: must
-**Source**: `release.yml` step "Publish packages" (`publish_once`)
+**Source**: `release.yml` step "Publish packages"; `scripts/npm-publish-once.sh`
 **Verified by**: none found; CHANGELOG #333 "Release stops when an npm platform package is missing or fails to publish"
 
 ### FR-REL-012: WASM package publication
-WHEN `validate` succeeded THE workflow SHALL, in `build-wasm`, run `wasm-pack build crates/scrape-wasm --target web --release --scope fast-scrape` with wasm-pack 0.15.2, force the package name `@fast-scrape/wasm`, print the `.wasm` size (warn above 512000 bytes, never fail), `npm pack --ignore-scripts` `pkg/` and upload the tarball; `publish-wasm`, after all build and verification jobs (`validate`, `verify-crates`, `build-cli`, `smoke-cli`, `build-python`, `build-python-sdist`, `build-node`, `pack-npm`, `build-wasm`, `collect`), SHALL publish that tarball with provenance and `--ignore-scripts` via the same idempotent `publish_once`.
+WHEN `validate` succeeded THE workflow SHALL, in `build-wasm`, run `wasm-pack build crates/scrape-wasm --target web --release --scope fast-scrape` with wasm-pack 0.15.2, force the package name `@fast-scrape/wasm`, print the `.wasm` size (warn above 512000 bytes, never fail), `npm pack --ignore-scripts` `pkg/` and upload the tarball; `publish-wasm`, after all build and verification jobs (`validate`, `verify-crates`, `build-cli`, `smoke-cli`, `build-python`, `build-python-sdist`, `build-node`, `pack-npm`, `build-wasm`, `collect`), SHALL publish that tarball with provenance and `--ignore-scripts` via the same `scripts/npm-publish-once.sh`.
 **Priority**: must
 **Source**: `release.yml` jobs `build-wasm`, `publish-wasm`
 **Verified by**: none found
@@ -237,7 +237,7 @@ npm packages are published with `--provenance`; CLI archives carry a build prove
 Every action SHA-pinned. Source: `release.yml`.
 
 ### NFR-REL-REL-001: Re-runnable releases
-Idempotent publication in every channel (`ignore-unpublished-changes`, `skip-existing`, `publish_once`). Source: `release.yml`; CHANGELOG #336.
+Idempotent publication in every channel (`ignore-unpublished-changes`, `skip-existing`, `scripts/npm-publish-once.sh`). Source: `release.yml`; CHANGELOG #336.
 
 ### NFR-REL-REL-002: Artifact consistency
 One tag, one version across Cargo, npm main and platform packages, WASM, loader literal. Source: FR-REL-002, 009, 017.
@@ -258,8 +258,8 @@ Jobs declare timeouts of 10 to 45 minutes except `validate`, `build-python-sdist
 
 | Artifact | Name pattern | Origin |
 |----------|--------------|--------|
-| Version source | `[workspace.package].version` = `0.3.0` | `Cargo.toml` |
-| Internal pins | `scrape-core = { version = "0.3.0" }` | `Cargo.toml` `[workspace.dependencies]` |
+| Version source | `[workspace.package].version` = `0.4.0` | `Cargo.toml` |
+| Internal pins | `scrape-core = { version = "0.4.0" }` | `Cargo.toml` `[workspace.dependencies]` |
 | Node manifests | `package.json` + `npm/<platform>/package.json` | `crates/scrape-node` |
 | WASM manifest | `crates/scrape-wasm/package.json` (name `@fast-scrape/wasm`) | version bumped by script, `pkg/package.json` generated at publish |
 | CLI archives | `scrape-<platform>.tar.gz|zip` | `build-cli` |
@@ -273,7 +273,7 @@ Jobs declare timeouts of 10 to 45 minutes except `validate`, `build-python-sdist
 | Case | Behavior | Source |
 |------|----------|--------|
 | Tag/Cargo mismatch | `validate` fails; no build or publish job runs | `release.yml` |
-| Package already on registry | Skipped (crates `ignore-unpublished-changes`, PyPI `skip-existing`, npm `publish_once`) | `release.yml` |
+| Package already on registry | Skipped (crates `ignore-unpublished-changes`, PyPI `skip-existing`, npm `scripts/npm-publish-once.sh`) | `release.yml` |
 | Missing platform `.node` artifact | `cp` fails, job stops before any npm publish | `release.yml` |
 | Wheel count wrong | assertion step fails | `release.yml` |
 | `jq` missing during bump | optionalDependencies not updated, warning only; `package.json` falls back to sed for `version` | `bump-version.sh` |
@@ -310,7 +310,7 @@ Jobs declare timeouts of 10 to 45 minutes except `validate`, `build-python-sdist
 > Node packages (`verify-package.sh`, linux-x64-gnu only) and the Linux CLI archives (`smoke-cli`) are executed before publishing. Wheels (including `abi3t` for 3.15t) and the macOS and Windows archives are never executed in the release workflow.
 
 > [!question] `bump-version.sh` side effects
-> `cargo update --quiet` upgrades all dependencies, not just workspace versions, so a bump commit can carry unrelated lockfile changes. uv/pnpm failures are swallowed. The script does not touch `SECURITY.md` (supported version `0.2.x`), `docs/src` install snippets (`scrape-core = "0.2"`), `CHANGELOG.md` headings, or `crates/scrape-py` (version is `dynamic` from Cargo). It also does not verify a clean working tree or branch.
+> `cargo update --quiet` upgrades all dependencies, not just workspace versions, so a bump commit can carry unrelated lockfile changes. uv/pnpm failures are swallowed. The script does not touch `SECURITY.md` (supported version table), install snippets in `book/src` and the READMEs, `CHANGELOG.md` headings, or `crates/scrape-py` (version is `dynamic` from Cargo). It also does not verify a clean working tree or branch.
 
 > [!question] Release notes source
 > Release body comes from git-cliff over commit history, not from `CHANGELOG.md`, so GitHub Release text and the changelog can diverge.

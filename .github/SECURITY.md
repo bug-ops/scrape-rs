@@ -4,8 +4,8 @@
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 0.3.x   | :white_check_mark: |
-| < 0.3   | :x:                |
+| 0.4.x   | :white_check_mark: |
+| < 0.4   | :x:                |
 
 ## Reporting a Vulnerability
 
@@ -36,6 +36,10 @@ We take security vulnerabilities seriously. If you discover a security issue, pl
 - We follow coordinated disclosure practices
 - Security advisories will be published via GitHub Security Advisories
 - Credit will be given to reporters (unless anonymity is requested)
+
+## Parsing Untrusted Input
+
+HTML parsing is limited by default to a nesting depth of 512, 1024 attributes per tag and 100000 extra nodes, and the streaming parser to 64 MiB of memory. Input size and parse time are not limited, so bound the size of what you accept. Selectors with `:has()` can take more than quadratic time: weigh that before you accept selectors from users. Serialized output (`to_html()`) is not sanitized. See [Configuration](https://bug-ops.github.io/scrape-rs/intermediate/configuration.html).
 
 ## Security Measures
 

@@ -131,10 +131,10 @@ WHEN `--with-filename` is set THE SYSTEM SHALL show filenames; ELSE WHEN `--no-f
 **Verified by**: `args.rs` `test_show_filename_explicit`, `test_show_filename_auto`; `cli_test.rs` `test_no_filename_flag`, `test_with_filename_flag`
 
 ### FR-CLI-010: Clap-generated surface
-WHEN `--help` or `--version` is requested THE SYSTEM SHALL rely on clap output and exit with 0. WHEN clap detects a usage error THE SYSTEM SHALL print its message to stderr without colour, control characters as FR-CLI-060 says, and exit with clap's code 2. `--help` ends with an EXAMPLES block.
+WHEN `--help` or `--version` is requested THE SYSTEM SHALL rely on clap output and exit with 0; in a build without the `url` feature the help of `--interactive` SHALL NOT mention a URL. WHEN clap detects a usage error THE SYSTEM SHALL print its message to stderr without colour, control characters as FR-CLI-060 says, and exit with clap's code 2. `--help` ends with an EXAMPLES block.
 **Priority**: should
 **Source**: `args.rs` (`#[command(after_help = ...)]`), `Args::parse_and_validate` (`Self::try_parse()`)
-**Verified by**: `cli_test.rs` `test_oversized_timeout_is_rejected` (usage error exit 2); help text none found
+**Verified by**: `cli_test.rs` `test_oversized_timeout_is_rejected` (usage error exit 2); `args.rs` `test_interactive_help_mentions_a_url_only_with_the_url_feature`
 
 ### Extraction
 
@@ -153,7 +153,7 @@ WHEN `-a ATTR` is not set THE SYSTEM SHALL use `Tag::text()` of each match; WHEN
 ### FR-CLI-013: First match only
 WHEN `-1` is set THE SYSTEM SHALL return at most one match per selector (`Soup::find_compiled`), for named selectors one per name.
 **Priority**: must
-**Source**: `extract.rs` `Extractor::extract_one`
+**Source**: `extract.rs` `Extractor::select`
 **Verified by**: `extract.rs` `test_extract_first_only`; `cli_test.rs` `test_first_only`
 
 ### FR-CLI-014: Capture level follows the output format
@@ -169,17 +169,17 @@ WHEN a document exceeds a default parser limit (nesting depth 512, 1024 attribut
 **Verified by**: `extract.rs` `test_extract_reports_exceeded_depth`; `cli_test.rs` `test_exceeding_max_depth_is_reported_for_stdin`, `test_exceeding_max_depth_is_reported_per_file`
 
 ### FR-CLI-016: Emptiness of results
-WHEN no selector of a query matches an element that yields a value THE SYSTEM SHALL count the input as not matched (`Matches::has_value`).
+WHEN no selector of a query matches an element that yields a value THE SYSTEM SHALL count the input as not matched (`Extractor::has_value`).
 **Priority**: must
-**Source**: `extract.rs` `Matches::has_value`
+**Source**: `extract.rs` `Extractor::has_value`
 **Verified by**: `extract.rs` `test_matches_have_a_value_only_with_one`
 
 ### Input handling
 
 ### FR-CLI-017: Stdin input
-WHEN no files and no `--url` are given THE SYSTEM SHALL read all of stdin as UTF-8 and process it as one document; non-UTF-8 input is an error (exit 2).
+WHEN no files and no `--url` are given THE SYSTEM SHALL read all of stdin and process it as one document: as UTF-8, where non-UTF-8 input is an error (exit 2), or decoded as FR-CLI-055 says when `--encoding` is given.
 **Priority**: must
-**Source**: `main.rs` `read_input`, `run_single`
+**Source**: `input.rs` `Decoding::extract_reader`; `main.rs` `run_single`
 **Verified by**: `cli_test.rs` `test_stdin_input`, `test_selector_with_unicode_content`; non-UTF-8 extraction input: none found (REPL variant covered by `test_repl_input_that_is_not_utf8_exits_2`)
 
 ### FR-CLI-018: Parallel file processing with stable order
@@ -192,13 +192,13 @@ WHEN files are given THE SYSTEM SHALL read and extract them on a rayon pool, kee
 WHEN `-j N` is set THE SYSTEM SHALL accept 0 to 1024 (0 means one thread per core) and reject other values as a usage error naming `--parallel` (exit 2); the batch runs on a rayon pool of N threads scoped to the call, otherwise on the global pool. A pool that cannot be built is a run error whose message names `--parallel` once.
 **Priority**: should
 **Source**: `batch.rs` `process_files` (`ThreadPoolBuilder`)
-**Verified by**: `batch.rs` `test_process_files_with_threads`, `crates/scrape-cli/tests/accept_447_cli.rs`
+**Verified by**: `crates/scrape-cli/tests/accept_447_cli.rs`, `crates/scrape-cli/tests/output_hardening.rs`
 
 ### FR-CLI-020: Per-file failure isolation
 WHEN a file cannot be read or queried THE SYSTEM SHALL print `<filename>: <error>` to stderr (unless `-q`), keep processing and printing the other files, and finish with exit code 2 even if others matched.
 **Priority**: must
 **Source**: `main.rs` `run_files`; `batch.rs` `FileResult`
-**Verified by**: `cli_test.rs` `test_multi_file_errors_name_the_file_unless_quiet`, `test_nonexistent_file`; `batch.rs` `test_process_files_with_error`
+**Verified by**: `cli_test.rs` `test_multi_file_errors_name_the_file_unless_quiet`, `test_nonexistent_file`; `batch.rs` `test_a_failed_file_does_not_stop_the_others`
 
 ### FR-CLI-021: Empty results in file mode
 WHEN a file yields no matches THE SYSTEM SHALL still call the formatter: JSON prints a document (`[]` for a single selector) for every input that was queried, CSV keeps its header, text prints nothing (#403).
@@ -236,12 +236,12 @@ WHEN `-0` is set THE SYSTEM SHALL use NUL instead of newline as the terminator f
 WHEN the format is `json` THE SYSTEM SHALL print one JSON document per run (per file in batch) followed by a newline: an array for a single selector, an object of arrays in `--select` order for named selectors. Each entry is an object `{attrs, html, text}` whenever markup was captured, otherwise a plain value. `attrs` keeps source order. WHEN the file name is shown the document is wrapped as `{"file": <name>, "results": <document>}` (#380).
 **Priority**: must
 **Source**: `output/json.rs` `JsonOutput`
-**Verified by**: `output/json.rs` `test_format_single_simple`, `test_format_single_with_attrs_in_source_order`, `test_either_kind_of_markup_yields_an_object`, `test_format_named_keeps_the_given_order`; `accept_batch342_cli.rs` `test_json_*`; `cli_test.rs` `test_json_output`, `test_named_selectors`
+**Verified by**: `output/json.rs` `test_format_single_simple`, `test_format_single_with_attrs_in_source_order`, `test_an_element_is_an_object_and_a_missing_value_is_null`, `test_format_named_keeps_the_given_order`; `accept_batch342_cli.rs` `test_json_*`; `cli_test.rs` `test_json_output`, `test_named_selectors`
 
 ### FR-CLI-027: Pretty JSON
 WHEN `-p` is set with JSON output THE SYSTEM SHALL pretty-print the document; the flag has no effect on other formats.
 **Priority**: should
-**Source**: `output/json.rs` `JsonOutput::write_value`
+**Source**: `output/json.rs` `JsonOutput::write_json`
 **Verified by**: `output/json.rs` `test_format_single_pretty`; `cli_test.rs` `test_pretty_json`
 
 ### FR-CLI-028: HTML output
@@ -334,7 +334,7 @@ WHEN a page is fetched THE SYSTEM SHALL read the body, decompressed and not yet 
 | 7 | header charset present but unknown | error | error |
 | 8 | otherwise | windows-1252 | error `the page is not valid UTF-8` |
 
-An unknown `--encoding` label is ignored, and `--encoding auto` equals no option. The charset error is `unsupported charset in the Content-Type header: <label>` with the label cut to 40 characters; all decoding errors exit 2. U+FFFD appears only for bytes malformed in the chosen encoding, in HTML only. The XML declaration is not read. A header label unknown to the Encoding Standard over a valid UTF-8 body is ignored without a message, which is right for `utf8mb4` and wrong for a 7-bit encoding such as `utf-7`. A `Content-Type` value with a non-ASCII byte yields no charset (#466).
+An unknown `--encoding` label is ignored, and `--encoding auto` equals no option. The charset error is `unsupported charset in the Content-Type header: <label>` with the label cut to 40 characters; all decoding errors exit 2. U+FFFD appears only for bytes malformed in the chosen encoding, in HTML only. The XML declaration is not read. A header label unknown to the Encoding Standard over a valid UTF-8 body is ignored without a message, which is right for `utf8mb4` and wrong for a 7-bit encoding such as `utf-7`. The charset is the last `charset` parameter of the header, unquoted, read from its bytes, so a non-ASCII byte elsewhere in the header does not hide it (#466); each non-ASCII byte is shown as U+FFFD, also in the error. A `;` inside a quoted parameter value splits it (#471).
 **Priority**: must
 **Source**: `fetch.rs` `Page`, `FetchConfig::max_size`, `fetch_url`; `input.rs` `Markup::parse_page`, `HeaderCharset`, `PageError`
 **Verified by**: `acceptance_272.rs` `test_url_body_over_limit_exits_2`; `crates/scrape-cli/tests/accept_461_cli.rs`, `crates/scrape-cli/tests/accept_461_cli_holdout.rs`
@@ -490,7 +490,10 @@ The body is capped at 10 MiB after decompression and before charset decoding, an
 Filenames and selector names written into `<!-- -->` comments SHALL contain no `--` (CHANGELOG 0.1.x "HTML comment escaping"). Verified by `output/html.rs` `test_a_name_cannot_close_its_comment`.
 
 ### NFR-SEC-CLI-005: PQC status of TLS
-TLS comes from `ureq` with `rustls`. Whether the provider is `aws-lc-rs` with hybrid ML-KEM key exchange is determined by the workspace `ureq`/`rustls` feature set, not asserted in this crate (see Open Questions).
+TLS comes from `ureq` with `rustls` 0.23.49 and the `aws-lc-rs` provider; `ring` is not in the dependency graph. The client offers `X25519MLKEM768` first (the `rustls` default), falls back to a classical group when the server has no hybrid support, and verifies classical (RSA or ECDSA) server certificates.
+
+> [!warning] PQC gap (#310)
+> Server authentication has no post-quantum protection because Web PKI issues no ML-DSA certificates, and key exchange is classical with peers without hybrid support. Tracked in #310; keep open until removed.
 
 ### NFR-USE-CLI-001: Pipe-friendly
 Closed stdout SHALL be a quiet normal end (FR-CLI-031); NUL delimiting is available for `xargs -0`; stdout carries only results, diagnostics go to stderr.
@@ -581,7 +584,7 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 **Always**
 - Keep exit codes 0/1/2/4 and the stderr/stdout split.
 - Keep URL material out of error text and logs.
-- Document breaking CLI changes in `CHANGELOG.md`; the CLI is pre-1.0 (0.3.0).
+- Document breaking CLI changes in `CHANGELOG.md`; the CLI is pre-1.0 (0.4.0).
 - Run `mise run fmt:check && mise run lint:clippy && mise run test:rust` before a PR; the `url` feature is default, test both.
 
 **Ask first**
@@ -631,10 +634,10 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 > "10-50x faster" and "50-70% memory reduction" in the CLI README have no benchmark in this crate. Severity: low (docs).
 
 > [!question] OQ-CLI-014 Redirect limit and proxy behaviour are implicit
-> `fetch.rs` leaves redirect count and environment proxy detection to `ureq` defaults; the redirect count is not documented or tested (SOCKS and unparsable values are FR-CLI-053). Related: PQC provider of `rustls` (NFR-SEC-CLI-005) per project policy should be confirmed in the workspace dependency tree.
+> `fetch.rs` leaves redirect count and environment proxy detection to `ureq` defaults; the redirect count is not documented or tested (SOCKS and unparsable values are FR-CLI-053). The TLS PQC status is recorded in NFR-SEC-CLI-005.
 
-> [!question] OQ-CLI-015 `-j 0`
-> `-j 0` is passed to rayon (`num_threads(0)` selects the default); not validated or tested.
+> [!note] OQ-CLI-015
+> Resolved by FR-CLI-019: `-j 0` means one thread per core, values above 1024 are rejected.
 
 ## 10 See Also
 

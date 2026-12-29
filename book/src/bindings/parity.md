@@ -105,7 +105,7 @@ The bindings run shared test fixtures against the same expected results as Rust,
 
 | Capability | Available in |
 |------------|--------------|
-| `explain`, `Filter`, `HtmlSerializer`, streaming end-tag handlers | Rust |
+| `explain`, `Filter`, `HtmlSerializer` | Rust |
 | `--explain`, interactive mode, URL fetching | CLI |
 | Dict-like `tag["x"]`, iteration, `len()`, `==`, hashing | Python |
 | File parsing | Rust, Python, Node.js, CLI |

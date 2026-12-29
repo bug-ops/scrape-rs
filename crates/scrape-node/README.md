@@ -223,6 +223,11 @@ See [complete benchmarks](https://github.com/bug-ops/scrape-rs#performance) comp
 **Streaming Parser (Cloudflare):**
 - [lol_html](https://github.com/cloudflare/lol_html) — High-performance streaming HTML parser with an event-driven API
 
+## Documentation
+
+- [User guide](https://bug-ops.github.io/scrape-rs/)
+- [Upgrading from 0.3 to 0.4](https://bug-ops.github.io/scrape-rs/migration/upgrading-to-0.4.html)
+
 ## Related packages
 
 | Platform | Package |

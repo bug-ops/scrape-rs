@@ -78,7 +78,7 @@ tests/integration/mod.rs  tests/shared/test_cases.json
 scripts/bump-version.sh   (release, see [[../release/plan]])
 crates/scrape-node/scripts/{run-tests.mjs,verify-package.sh}
 crates/scrape-wasm/scripts/{check-dts.mjs,analyze-size.sh}
-docs/book.toml  docs/src/**
+book/book.toml  book/src/**  book/scripts/
 ```
 
 ## API Design (task interface)
@@ -94,7 +94,7 @@ docs/book.toml  docs/src/**
 | `py:build/lint/test` | `uv sync --locked`, `maturin develop`, `ruff`, `pytest` | `crates/scrape-py` |
 | `node:install/lint/build/test/audit` | `pnpm install --frozen-lockfile`, `biome check`, `pnpm run build`, `pnpm test` | `crates/scrape-node` |
 | `wasm:install/lint/build/check-dts/test` | `pnpm`, `biome`, `wasm-pack build --target web --release`, node script, `wasm-pack test --headless --$BROWSER` | |
-| `docs`, `docs:api`, `test:doc` | `mdbook build docs`; `cargo doc --no-deps --all-features --workspace`; `cargo test --doc --all-features --workspace` | `RUSTDOCFLAGS` |
+| `docs`, `docs:api`, `test:doc` | `mdbook build book`, `docs:links`, `docs:samples`; `cargo doc --no-deps --all-features --workspace`; `cargo test --doc --all-features --workspace` | `RUSTDOCFLAGS` |
 | `semver`, `coverage`, `ci` | see [[spec]] FR-CI-015, 014, 020 | |
 
 ## Testing Strategy
@@ -127,7 +127,7 @@ Least-privilege `permissions`, SHA-pinned actions, checksum-pinned mise, `persis
 
 | Risk | Impact | Mitigation present |
 |------|--------|--------------------|
-| Filters drift from real dependencies (e.g. docs/mdBook, `.claude`, `scripts/`) | Skipped jobs hide regressions | CHANGELOG #333/#336 show past fixes; none automated |
+| Filters drift from real dependencies (e.g. book/mdBook, `.claude`, `scripts/`) | Skipped jobs hide regressions | CHANGELOG #333/#336 show past fixes; none automated |
 | `ci-gate` treats `skipped` as success | A broken `changes` job would skip every filtered job | `ci-gate` needs `changes` and fails unless it succeeded |
 | mise pins not auto-updated | Stale tools | manual documented process |
 | Fuzz targets bit-rot | Panics undetected | fuzz targets run in CI (#398) |

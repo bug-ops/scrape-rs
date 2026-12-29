@@ -91,7 +91,7 @@ graph LR
 **Spec**: [[spec#FR-QRY-029]], [[spec#FR-QRY-032]], [[spec#FR-QRY-033]], [[spec#FR-QRY-034]]
 - [x] Structure derived from parsed components (not string scans)
 - [x] Hints for universal, depth, indexed id, caching, descendant note
-- [x] `explain_with_document` estimated matches (doc example in `querying.md`)
+- [x] `explain_with_document` estimated matches (doc example in `book/src/intermediate/compiled-selectors.md`)
 - [ ] Full output of `format()` asserted (only header lines are)
 **Dependencies**: T-QRY-005. **Files**: `query/explain.rs`. **Complexity**: medium
 
@@ -174,5 +174,20 @@ graph LR
 **Dependencies**: T-QRY-002. **Files**: `query/selector.rs`, `query/error.rs`. **Complexity**: low
 
 ### T-QRY-036: Docs for supported selectors
-- [ ] `query/mod.rs` table and `docs/src` list `:link`, `:any-link`, `:root`, `*-of-type`, `:only-child`, and the unsupported `:is/:where/:has` (docs edits delegated to tech-writer)
-**Dependencies**: T-QRY-030. **Files**: `crates/scrape-core/src/query/mod.rs`, `docs/src/user-guide/querying.md`. **Complexity**: low
+- [ ] `query/mod.rs` table and the book list `:link`, `:any-link`, `:root`, `*-of-type`, `:only-child`, `:is`, `:where` and `:has` (the book does; the `mod.rs` table still lacks `:root`, `*-of-type` and `:only-child`)
+**Dependencies**: T-QRY-030. **Files**: `crates/scrape-core/src/query/mod.rs`, `book/src/intermediate/selectors.md`, `book/src/reference/selector-support.md`. **Complexity**: low
+
+## Change resource-bounds (2026-12-29)
+
+### T-QRY-037: Linear matching of combinators and counting pseudo-classes (#474)
+**Spec reference**: [[spec#FR-QRY-046]]
+**Acceptance criteria**:
+- [x] Step counts grow with the number of elements only (`matcher.rs` tests)
+- [x] The matcher agrees with matching one element at a time (differential test)
+**Files**: `query/{matcher,find,selector}.rs`, `tag.rs`
+
+### T-QRY-038: Limit combinators per selector string (#474)
+**Spec reference**: [[spec#FR-QRY-047]]
+**Acceptance criteria**:
+- [x] 257 combinators are `InvalidSelector`; 256 match on a 1 MiB stack
+**Files**: `query/selector.rs`

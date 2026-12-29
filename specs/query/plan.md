@@ -14,13 +14,13 @@ graph TD
     Soup["soup.rs / tag.rs (soup-api)"] --> Find["query/find.rs"]
     Soup --> Extr["query/extraction.rs"]
     Soup --> Compiled["query/compiled.rs"]
-    Tag --> Closest["Tag::closest -> matches_selector"]
+    Tag --> Closest["Tag::closest -> Matcher"]
     Find --> Fast{"plain #id / .class?"}
     Fast -- yes --> Index["dom/index.rs DocumentIndex"]
     Fast -- no --> Sel["query/selector.rs parse_selector"]
     Compiled --> Sel
     Sel --> SelCrate["selectors 0.44 + cssparser 0.38"]
-    Find --> Match["matches_selector_with_caches"]
+    Find --> Match["query/matcher.rs Matcher"]
     Match --> Wrapper["ElementWrapper (impl selectors::Element)"]
     Wrapper --> Dom["dom::Document arena"]
     Extr --> Find
@@ -42,7 +42,8 @@ graph TD
 | Minimal extension grammar | Only `:link`/`:any-link`; `PseudoElement(!)` uninhabited; `:is/:where/:has` off by trait defaults | Static evaluation without browser state | `selector.rs` |
 | Index fast path | `Lookup::of` recognises exactly `#plain` or `.plain`, for selector strings and once in `CompiledSelector::compile`; everything else is matched element by element | O(1) lookups; correctness guarded by `is_plain_identifier` (#274, #376) | `find.rs`, `dom/index.rs` |
 | Fast path guarded by parity tests | `assert_fast_matches_full` compares with `*#x` / `*.x` | Prevent divergence on duplicates, templates, foster parenting | `tests/acceptance_274.rs` |
-| Shared `SelectorCaches` per search | one cache per `find*` call | avoid per-element allocation | `find.rs`, `selector.rs` |
+| One `Matcher` per search | one selector list, document and `:scope`; holds the `SelectorCaches`, two bits per node and combinator, and sibling positions counted once per group | time linear in the number of elements for combinators and counting pseudo-classes (#474) | `matcher.rs`, `find.rs` |
+| Combinator limit | more than 256 combinators in one selector string are invalid | matching recurses once per combinator | `selector.rs` |
 | Scoped search = descendants of scope, full-tree matching, `:scope` = scope | one matching iterator for all searches | browser `querySelectorAll` semantics | `find.rs` |
 | Errors sanitized | `parse_selector` maps parser error kinds to own wording and records the position | avoid leaking internals | `selector.rs` |
 | Structure via parsed components, not string scans | `Structure::of` iterates `iter_raw_match_order` | #274 F1: attribute values containing spaces/`*` must not look like combinators | `explain.rs`, `tests/acceptance_274.rs` |
@@ -55,6 +56,7 @@ graph TD
 crates/scrape-core/src/query/
   mod.rs          module docs, re-exports
   selector.rs     ScrapeSelector, CssString/CssLocalName, ElementWrapper, parse_selector, matches_selector*
+  matcher.rs      Matcher: memoized matching of many elements
   compiled.rs     CompiledSelector, compile_selector
   find.rs         find*/find_all*/find_within*/find_*_compiled, Lookup, is_plain_identifier
   extraction.rs   select_text(_within), select_attr(_within)
@@ -137,7 +139,7 @@ In `find.rs` the string and compiled functions share the private `scan`, `scan_w
 
 | Item | Preconditions | Postconditions | Undefined / unspecified |
 |------|---------------|----------------|-------------------------|
-| `CompiledSelector::compile(&str)` | any UTF-8 string | `Ok` iff the string is a valid selector list in the supported grammar; `source()` equals input | length/nesting limits |
+| `CompiledSelector::compile(&str)` | any UTF-8 string | `Ok` iff the string is a valid selector list in the supported grammar with at most 256 combinators; `source()` equals input | selector length is not limited |
 | `find`, `find_all` | `doc` is a built `Document` | document-order, duplicate-free, elements only; `Err` only for invalid selector | behavior for `Document` built outside the parser with an unset index (index is rebuilt in `build()`; covered by `test_fast_path_on_manually_built_document`) |
 | `find_within`, `find_all_within` | `scope` should be a node of `doc` | proper descendants only; unknown `scope` yields empty/None | combinators may reference nodes above scope (FR-QRY-019) |
 | `find_*_compiled` | selector compiled by this crate | same results as the string form without fast path; infallible | n/a |

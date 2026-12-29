@@ -7,112 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Security
-
-- Limit attributes per tag and extra nodes in HTML parsing, in all bindings, and stop parsing as soon as a limit is passed (#474)
-- Parse time no longer grows with the number of distinct tag names (#474)
-- Query time no longer grows with the square of the element count for selectors with combinators, outside `:has()` and `of S` (#474)
-- CLI escapes control characters from page content, names and errors on a terminal (#474)
-- CLI formats one match at a time, so memory no longer grows with the total size of nested matches (#474)
-
-### Added
-
-- `SoupConfig::max_attributes` and `max_extra_nodes`, with `ParseError::TooManyAttributes` and `TooManyNodes` (#474)
-
-### Fixed
-
-- U+FEFF inside a document is kept (#474)
+## [0.4.0] - 2026-12-29
 
 ### Breaking Changes
 
-- HTML with more than 1024 attributes on a tag or 100000 extra nodes is rejected by default; `Soup::parse` and `parse_fragment` then return an empty document (#474)
-- Selector strings with more than 256 combinators in total, across the whole list, are invalid (#474)
-- CLI shows control characters, CR included, in escaped form when writing to a terminal (#474)
-- CLI `--strip`/`--separator` with `-o html`, and `--stream` with another `-o`, exit with code 2 instead of 4 (#469)
-- Rust `StreamingSoup::on_end_tag` handlers receive `&mut StreamingEndTag` instead of `&str` (#469)
-- CLI `--url --xml` exits with code 2 on bytes malformed in the page's encoding, which `text/*` responses used to replace (#469)
-- CLI `--url` exits with code 2 on a header charset it cannot decode (#469)
-- CLI `--url` decodes a `text/*` page without a declared charset from `meta` or as windows-1252 when it is not valid UTF-8, instead of reading it as UTF-8 (#469)
-- Streaming handlers reject combinators and positional pseudo-classes, attribute selectors compare decoded values, and UTF-16 streaming input is an error (#460)
-- Node.js and WASM change the message for a stream that is already processing a chunk (#460)
-- `<selectedcontent>` is filled with the selected option, which adds to the text of such a `select` (#460)
-- `StreamingStats` has a new public `passed_through` field (#460)
-- `Namespace` has a new `Xml` variant, selector errors point at the offending token, and CLI `--url` with files exits with code 2 (#460)
-- The `simd` feature and module, the `memchr` dependency and unused public items (error, hint and node-type variants) are removed (#452)
-- `ParseConfig` is removed in favour of `SoupConfig`, and `ParseError` carries a line instead of `span`, `column` and `span_context` (#452)
-- Streaming errors are `Error::Streaming` and `Error::StreamingMemoryLimit`, and streaming memory is limited to 64 MiB by default (#452)
-- `NodeKind::attributes` and `Tag::attrs` return the ordered `Attributes` type and `NodeKind::Element` has a `namespace` field (#440)
-- `Building` document mutators are private, `parse_batch` and `parse_batch_owned` are removed (use `parse_batch_with_config`), and `Soup::from_file` fails on a parse error (#440)
-- Namespaced attributes are keyed by prefix (`xlink:href`), raw text such as `script` is no longer escaped, and `title` ignores SVG titles (#440)
-- CLI `-o json` prints `{file, results}` when a file name is shown and one document per input, `-o csv` adds a `file` column, and named output follows `--select` order (#440)
-- CLI rejects duplicate `--select` names, `-H` with `--no-filename` and `-i` with extraction options; `-a` skips elements without the attribute (#440)
-- Streaming `get_attribute` and `attributes` return decoded values (escape them before inserting as HTML), and `set_attribute` takes unescaped text (#440)
-- Python and Node.js selector errors no longer start with `Invalid CSS selector: ` (#440)
-- WASM and Node.js throw on arguments and config values of the wrong type or range; WASM Rust signatures take `JsValue` (#440)
-- Node.js engines require 22 or later (#440)
-
-### Added
-
-- CLI `--url` detects the encoding from a BOM or `meta` and accepts `--encoding` (#469)
-- Streaming pass-through handler in Rust and all bindings (#469)
-- Streaming `on_end_tag` / `onEndTag` in Python, Node.js and WASM, with content insertion around the end tag (#469)
-- XML parsing: `Soup::parse_xml` behind the `xml` feature, in all bindings, and CLI `--xml` (#460)
-- Streaming encoding label, pass-through at the memory limit, and doctype, comment and document-end handlers (#460)
-- Byte input for fragment and batch parsing in Rust and all bindings (#460)
-- Line editing and history in CLI interactive mode, and `pathlib.Path` in Python `Soup.from_file` (#460)
-- Selectors `:has`, `:is`, `:where`, `of S`, form states, `:lang()` and `:-scrape-contains()` (#452)
-- Byte input with encoding detection and `text` separator/strip options in Rust, all bindings and the CLI (#452)
-- Streaming parser in Python, Node.js and WASM, `--stream` in the CLI, and async parse methods in Node.js (#452)
-- musllinux and Windows arm64 Python wheels, linux-arm64-musl and Windows arm64 Node.js addons (#452)
-- `Tag::matches` and `matches_compiled` in Rust and all bindings, `Tag::equals` in Node.js and WASM (#440)
-- Python `Tag.get` default and `parse_batch` config, WASM `parseBatch` config (#440)
-
-### Changed
-
-- The 10 MiB limit of `--url` counts the body before charset decoding (#469)
-- Streaming attribute value selectors build each start tag once for all registrations (#469)
-- Parsed documents use less memory, and the CLI writes results as inputs finish (#452)
-- The WASM bundle budget is 1,441,792 bytes (#452, #460)
-- User documentation moved from `docs/` to `book/` and rewritten as a progressive mdBook; the docs workflow validates links and Rust samples and publishes `book/build` (#343)
-- Compiled selectors use the id and class index, `Tag` accessors borrow from the document, and CLI output is buffered (#440)
-- Python parsing releases the GIL; `Soup`, `Tag` and `CompiledSelector` are frozen (#440)
-- Linux CLI binaries and gnu Node.js addons are built for glibc 2.28; releases publish only after every build succeeds, and CLI archives carry provenance attestations (#440)
-- CI tests Node.js 26 instead of 25, moves to pnpm 12, runs zizmor and fuzz targets, and `ureq` is updated to 3.6.1 (#440)
-
-### Fixed
-
-- Document that streaming content changes on an element without an end tag can lose or remove content (#473)
-- CLI `--url` and `:url` read the charset of a `Content-Type` header that holds non-ASCII bytes (#473)
-- CLI `--interactive` help no longer mentions a URL in builds without the `url` feature (#473)
-- CLI `--url` and `:url` decode every content type with the declared charset, no longer truncate the body, and reject unsupported charsets (#469)
-- A small streaming `max_memory` no longer leaves nothing to parse with (#469)
-- Streaming value selectors match an attribute value that holds a raw NUL byte (#469)
-- Attribute lookup on HTML elements ignores name case (#460)
-- Text keeps its space after `</body>` when a comment is left out (#460)
-- `--stream` reads UTF-8 input as UTF-8 whatever `meta` declares (#460)
-- CLI errors for oversized `-j`, `--encoding` with `--explain`, and empty `:-scrape-contains`, and one line per match in interactive listings (#460)
-- Node.js `Soup` throws without `new`, and Node.js and WASM `attrs` keep `__proto__` (#460)
-- The published `linux-x64-musl` Node.js addon did not load on Alpine (#452)
-- The release workflow publishes pre-releases to npm under `next` (#452)
-- The serializer no longer drops children of SVG and MathML elements named like void elements (#452)
-- Tag navigation iterators borrow only from the document, and parse errors report their line (#452)
-- CONTRIBUTING release instructions match the release workflow (#452)
-- CLI `--url` and `:url` decode `text/*` responses using the charset in the HTTP `Content-Type` header (#402)
-- Release workflow no longer fails the `linux-aarch64` Python wheel build on a cross-linker warning (#340)
-- Release workflow builds x86_64 macOS artifacts on `macos-latest` because the `macos-14` runner is no longer available (#341)
-- `:nth-child` and `of-type` selectors no longer return wrong results or panic, and `:scope` binds to the queried element (#440)
-- Selector errors report their position without repeating the message, and `explain` specificity is correct (#440)
-- Attribute order is preserved, deep documents serialize without stack overflow, and streaming attributes are decoded, escaped and matched to the right end tag (#440)
-- CLI prints a JSON document for inputs without matches and `-i` loads the given input (#440)
-- Python `Tag` is always truthy, and WASM no longer traps on non-string arguments or moves a config on use (#440)
-- `cargo test --lib --bins` no longer fails on an unused `assert_cmd` dependency (#440)
-- `scrape --url` and `:url` fail with an error when the proxy variable in effect names a SOCKS proxy or cannot be parsed, instead of connecting directly, and do not follow redirects for `NO_PROXY` hosts in that case (#440)
-- `-o html` comments can no longer be closed early by a file or selector name (#440)
-- The CI gate fails when the change-detection job fails (#440)
+- Parsing rejects HTML with more than 1024 attributes on a tag or 100000 extra nodes by default (`Soup::parse` returns an empty document), and selectors with more than 256 combinators are invalid (#474)
+- Removed the `simd` feature, `ParseConfig` (use `SoupConfig`), `parse_batch`, `parse_batch_owned` (use `parse_batch_with_config`), public `Building` mutators and unused public items (#440, #452)
+- Rust types changed: `Tag::attrs` returns ordered `Attributes`, `NodeKind::Element` has `namespace`, `ParseError` carries a line, `StreamingStats` has `passed_through` (#440, #452, #460)
+- Streaming: new error variants, a 64 MiB default memory limit, `on_end_tag` handlers take `&mut StreamingEndTag`, and UTF-16 input is an error (#452, #460, #469)
+- Streaming selectors reject combinators and positional pseudo-classes; attribute values are compared and returned decoded, and `set_attribute` takes unescaped text (#440, #460)
+- Parsed output changed: namespaced attributes are keyed by prefix, `script` text is not escaped, `title` ignores SVG titles and `<selectedcontent>` is filled (#440, #460)
+- CLI: new `-o json` and `-o csv` shapes, stricter option conflicts, `-a` skips elements without the attribute, and control characters are escaped on a terminal (#440, #474)
+- CLI `--url` detects the page encoding (BOM, header, `meta`), exits with code 2 on input it cannot decode, and rejects SOCKS or unparsable proxy settings (#402, #440, #469, #473)
+- Bindings reject arguments of the wrong type or range, selector errors lose the `Invalid CSS selector: ` prefix, and Node.js 22 is the minimum (#440)
 
 ### Security
 
-- Release jobs get least-privilege permissions, Dependabot updates wait out a cooldown with narrower auto-merge, and `SECURITY.md` names a private reporting channel (#440)
+- Parsing, matching and CLI output are bounded against hostile input: new limits, no superlinear parse or query time, one match formatted at a time, terminal escaping (#474)
+- Release jobs get least-privilege permissions, Dependabot waits out a cooldown, and `SECURITY.md` names a private reporting channel (#440)
+
+### Added
+
+- XML parsing: `Soup::parse_xml` behind the `xml` feature, all bindings and CLI `--xml` (#460)
+- Streaming in Python, Node.js, WASM and CLI `--stream`, with end-tag, doctype, comment, document-end and pass-through handlers and an encoding label (#452, #460, #469)
+- Byte input with encoding detection for document, fragment and batch parsing, and CLI `--encoding` (#452, #460, #469)
+- Selectors `:has`, `:is`, `:where`, `of S`, form states, `:lang()` and `:-scrape-contains()` (#452)
+- `SoupConfig::max_attributes` and `max_extra_nodes` (#474)
+- `Tag::matches` and `matches_compiled`, `text` separator and strip options, async parsing in Node.js, `Tag::equals` in Node.js and WASM (#440, #452)
+- Python `Tag.get` default and `pathlib.Path` in `Soup.from_file`, batch parsing config in Python and WASM (#440, #460)
+- CLI line editing and history in interactive mode (#460)
+- musllinux and Windows arm64 Python wheels, linux-arm64-musl and Windows arm64 Node.js addons (#452)
+
+### Changed
+
+- Parsed documents use less memory, selectors use the id and class index, and the CLI writes results as inputs finish (#440, #452)
+- Python parsing releases the GIL; `Soup`, `Tag` and `CompiledSelector` are frozen (#440)
+- Linux CLI binaries and gnu Node.js addons target glibc 2.28, CLI archives carry provenance, and releases publish only after every build succeeds (#440)
+- User documentation is now an mdBook in `book/` (#343)
+
+### Fixed
+
+- `:nth-child`, `of-type` and `:scope` selectors no longer return wrong results or panic, and selector errors and `explain` specificity are correct (#440)
+- Deep documents serialize without stack overflow, attribute order is kept, and SVG and MathML elements named like void elements keep their children (#440, #452)
+- Text keeps U+FEFF and the space after `</body>`, and attribute lookup on HTML elements ignores name case (#460, #474)
+- Parse errors report their line, and tag navigation iterators borrow only from the document (#452)
+- CLI: `-i` loads the given input, JSON is printed for inputs without matches, and `-o html` comments cannot be closed by a file or selector name (#440)
+- Python `Tag` is always truthy, WASM no longer traps on non-string arguments, and Node.js `Soup` throws without `new` (#440, #460)
+- The `linux-x64-musl` Node.js addon loads on Alpine, and npm pre-releases are published under `next` (#452)
+
+### Dependencies
+
+- Update `ureq` to 3.6.1, `napi` to 3.18 and `thiserror`, refresh the Cargo, pnpm and uv lockfiles, and add `rustyline` for the CLI (#345, #346, #347, #440, #460)
 
 ## [0.3.0] - 2026-12-20
 
@@ -141,6 +86,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Release workflow no longer fails the `linux-aarch64` Python wheel build on a cross-linker warning (#340)
+- Release workflow builds x86_64 macOS artifacts on `macos-latest` because the `macos-14` runner is no longer available (#341)
 - Parsing: configured parsing reports parse errors and `max_depth` overflow, fragment and document parsing share the same `max_depth` limit, and a crafted document can no longer overflow the stack (#321, #333, #336)
 - Parser keeps non-breaking spaces, spaces next to character references and line breaks in text; fragment roots have no hidden parent; trailing comments are kept with `include_comments`, and a comment before `<html>` no longer becomes the root (#321, #333)
 - `<template>` contents are serialized by `to_html()` and `inner_html()` (#336)
@@ -549,7 +496,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Zero-copy DOM navigation
 - WASM bundle under 500KB gzipped
 
-[Unreleased]: https://github.com/bug-ops/scrape-rs/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/bug-ops/scrape-rs/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/bug-ops/scrape-rs/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/bug-ops/scrape-rs/compare/v0.2.14...v0.3.0
 [0.2.14]: https://github.com/bug-ops/scrape-rs/compare/v0.2.13...v0.2.14
 [0.2.13]: https://github.com/bug-ops/scrape-rs/compare/v0.2.12...v0.2.13

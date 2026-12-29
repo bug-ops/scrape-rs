@@ -180,7 +180,7 @@ WHEN `max_depth` is `0` THE SYSTEM SHALL fail any non-blank input with `MaxDepth
 ### FR-PARSE-019: Strict mode
 WHEN `strict_mode` is `true` and html5ever reports at least one parse error THE SYSTEM SHALL return `Err(ParseError::MalformedHtml { message, line })` carrying the first reported message and its line.
 **Priority**: must
-**Source**: `parser/sink.rs` (`TreeSink::parse_error`, `SinkInner::check`); CHANGELOG [0.3.0] (#321); `docs/src/user-guide/parsing.md` "Strict Mode"
+**Source**: `parser/sink.rs` (`TreeSink::parse_error`, `SinkInner::check`); CHANGELOG [0.3.0] (#321); `book/src/intermediate/configuration.md` "`strict_mode`: reject malformed input"
 **Verified by**: `crates/scrape-core/tests/accept_362.rs`
 
 ### FR-PARSE-020: Recovery in non-strict mode
@@ -288,7 +288,7 @@ WHEN a document contains very long runs of line breaks or text chunks THE SYSTEM
 ### FR-PARSE-037: UTF-8 input only
 THE SYSTEM SHALL accept `&str` in the `Parser` trait and map any I/O error from html5ever's reader to `ParseError::InternalError`; bytes of other encodings enter through `Soup::parse_bytes` ([[../soup-api/spec]]).
 **Priority**: should
-**Source**: `parser/sink.rs` (`parse_html_document`, `parse_html_fragment`), `docs/src/user-guide/parsing.md`
+**Source**: `parser/sink.rs` (`parse_html_document`, `parse_html_fragment`), `book/src/basics/parsing.md`
 **Verified by**: none found (the error path is practically unreachable for in-memory slices)
 
 ### FR-PARSE-038: XML parsing
@@ -427,13 +427,13 @@ The parser has no platform-specific code and is used unchanged by the Python, No
 ## 9. Open Questions
 
 > [!question] Strict mode and missing doctype: documented, untested
-> `docs/src/user-guide/parsing.md` and CHANGELOG state a document without `<!DOCTYPE html>` is rejected in strict mode. This relies on html5ever emitting a parse error for the initial insertion mode; no test asserts it, and fragments are not subject to it.
+> `book/src/intermediate/configuration.md` and CHANGELOG state a document without `<!DOCTYPE html>` is rejected in strict mode. This relies on html5ever emitting a parse error for the initial insertion mode; no test asserts it, and fragments are not subject to it.
 
 > [!question] Multi-root fragment container is unverified and the in-file test is stale
 > `parser/fragment.rs` `test_parse_fragment_multiple_roots` comments that "the body element is the container" but asserts only that the root name is non-empty. By code reading, `finish_fragment` falls back to html5ever's synthetic root element (named `html`) because body-context fragments are not wrapped in `body`; no test pins the container tag, so `Soup::parse_fragment("<span>A</span><span>B</span>")` has an unspecified root name.
 
 > [!question] `Soup::parse` hides all errors
-> `Soup::parse` and `parse_fragment*` swallow `ParseError` (including `MaxDepthExceeded`) and return an empty document (`soup.rs:172-174`, `279-282`), so a hostile deep document silently yields an empty result. Documented in `docs/src/user-guide/parsing.md`, but a footgun.
+> `Soup::parse` and `parse_fragment*` swallow `ParseError` (including `MaxDepthExceeded`) and return an empty document (`soup.rs:172-174`, `279-282`), so a hostile deep document silently yields an empty result. Documented in `book/src/basics/parsing.md` and `book/src/intermediate/errors.md`, but a footgun.
 
 > [!question] Contract difference `Parser` vs `Soup` for blank input
 > `Html5everParser::parse("")` is `Err(EmptyInput)` while `Soup::parse_with_config("")` is `Ok(empty)`. Both documented, but the strict-mode combination test only covers the `Soup` side.

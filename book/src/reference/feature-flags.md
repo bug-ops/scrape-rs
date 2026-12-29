@@ -17,13 +17,13 @@ All features are off by default: `default = []`.
 ```toml
 [dependencies]
 # the DOM parser and selectors only
-scrape-core = "0.3"
+scrape-core = "0.4"
 
 # with batch parsing and streaming
-scrape-core = { version = "0.3", features = ["parallel", "streaming"] }
+scrape-core = { version = "0.4", features = ["parallel", "streaming"] }
 
 # everything
-scrape-core = { version = "0.3", features = ["full"] }
+scrape-core = { version = "0.4", features = ["full"] }
 ```
 
 Without a feature, the matching items do not exist: `use scrape_core::parallel::parse_batch_with_config;` fails to compile unless `parallel` is on.

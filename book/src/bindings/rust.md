@@ -6,8 +6,8 @@ The Rust crate `scrape-core` is the reference implementation: every other langua
 
 ```toml
 [dependencies]
-scrape-core = "0.3"                                              # DOM parser and selectors
-# scrape-core = { version = "0.3", features = ["parallel"] }     # add features as needed
+scrape-core = "0.4"                                              # DOM parser and selectors
+# scrape-core = { version = "0.4", features = ["parallel"] }     # add features as needed
 ```
 
 Requirements: Rust 1.100 or later, edition 2024. API reference is on [docs.rs](https://docs.rs/scrape-core).
@@ -134,7 +134,7 @@ assert_eq!(escape_attr(r#"say "hi""#), "say &quot;hi&quot;");
 
 ## Stability
 
-The crate is pre-1.0. `SoupConfig` and the error enums are `#[non_exhaustive]`, which lets future releases add fields and variants without breaking you, as long as you use builders and keep a wildcard arm in `match`. Read the [changelog](https://github.com/bug-ops/scrape-rs/blob/main/CHANGELOG.md) before upgrading across minor versions.
+The crate is pre-1.0. `SoupConfig` and the error enums are `#[non_exhaustive]`, which lets future releases add fields and variants without breaking you, as long as you use builders and keep a wildcard arm in `match`. Read the [changelog](https://github.com/bug-ops/scrape-rs/blob/main/CHANGELOG.md) before upgrading across minor versions; for 0.3 users, [Upgrading from 0.3 to 0.4](../migration/upgrading-to-0.4.md) shows what to change.
 
 ## What's Next
 

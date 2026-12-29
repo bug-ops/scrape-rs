@@ -11,13 +11,13 @@ Each requirement is defined in the owning capability spec under the same ID. Sta
 
 | ISO 25010 characteristic | Count |
 |---|---|
-| Performance efficiency | 26 |
-| Security | 23 |
-| Reliability | 20 |
-| Compatibility | 12 |
-| Usability | 10 |
-| Maintainability | 14 |
-| Portability | 11 |
+| Performance efficiency | 25 |
+| Security | 22 |
+| Reliability | 19 |
+| Compatibility | 11 |
+| Usability | 9 |
+| Maintainability | 13 |
+| Portability | 10 |
 
 ## Performance efficiency
 
@@ -47,6 +47,7 @@ Each requirement is defined in the owning capability spec under the same ID. Sta
 | [[../soup-api/spec#NFR-PERF-SOUP-003|NFR-PERF-SOUP-003]] | Linear parsing of long line-break runs | soup-api |
 | [[../streaming/spec#NFR-PERF-STRM-001|NFR-PERF-STRM-001]] | Memory is bounded by nesting depth and unterminated tokens, not constant | streaming |
 | [[../streaming/spec#NFR-PERF-STRM-002|NFR-PERF-STRM-002]] | Throughput benchmarks | streaming |
+| [[../streaming/spec#NFR-PERF-STRM-003|NFR-PERF-STRM-003]] | Cost of decoded-value verification | streaming |
 
 ## Security
 

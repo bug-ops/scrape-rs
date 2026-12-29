@@ -126,3 +126,7 @@ Streaming avoids building a DOM but is not O(1) memory (nesting stack, untermina
 | `StreamingElement::set_attribute` | valid attribute name | `Ok` and attribute set, or `Error::Streaming` | - |
 | Content mutators | inside a handler | queued in rewriter output | Mutating an element after `remove()` is delegated to `lol_html` |
 | `ContentType` | - | `Text` escapes, `Html` raw | - |
+
+## Elements without an end tag (2026-12-29, #465)
+
+`lol_html` does not infer optional end tags, so edits of the end of such an element act on an enclosing end tag or are lost (see [[spec#FR-STRM-037]]). The behaviour is documented and pinned by a test, not corrected.

@@ -57,7 +57,7 @@ flowchart LR
 **Spec reference**: [[spec#FR-CLI-017]], [[spec#FR-CLI-018]], [[spec#FR-CLI-019]], [[spec#FR-CLI-020]], [[spec#FR-CLI-021]]
 **Acceptance criteria**:
 - [x] Per-file failure keeps other output, exit 2 (`test_multi_file_errors_name_the_file_unless_quiet`)
-- [x] `-j` pool (`test_process_files_with_threads`)
+- [x] `-j` pool (`accept_447_cli.rs`)
 - [x] Results keep input order (confirmed by reading `par_iter().collect()`; no ordering test, see T-CLI-019)
 **Dependencies**: T-CLI-002
 **Files**: `crates/scrape-cli/src/batch.rs`, `crates/scrape-cli/src/main.rs`
@@ -68,7 +68,7 @@ flowchart LR
 **Spec reference**: [[spec#FR-CLI-022]], [[spec#FR-CLI-023]], [[spec#FR-CLI-025]], [[spec#FR-CLI-026]], [[spec#FR-CLI-027]], [[spec#FR-CLI-028]], [[spec#FR-CLI-030]]
 **Acceptance criteria**:
 - [x] Unit tests per formatter (`output/*.rs`)
-- [x] JSON object vs string rule (`test_either_kind_of_markup_yields_an_object`)
+- [x] JSON object vs string rule (`test_an_element_is_an_object_and_a_missing_value_is_null`)
 - [x] HTML outer HTML (`test_html_output_stdin_prints_outer_html`)
 - [x] CSV uneven columns (`test_format_named_pads_short_and_missing_cells`)
 - [x] Colour output is tested (FR-CLI-024)
@@ -206,7 +206,7 @@ flowchart LR
 **Acceptance criteria**:
 - [ ] `--timeout 0` rejected or tested
 - [ ] Redirect limit set explicitly or documented
-- [ ] `cargo tree -i ring` and TLS provider PQC status recorded (project policy)
+- [x] `cargo tree -i ring` and TLS provider PQC status recorded (project policy; [[spec#NFR-SEC-CLI-005]], #310)
 **Dependencies**: T-CLI-007
 **Files**: `crates/scrape-cli/src/fetch.rs`, `crates/scrape-cli/src/args.rs`
 **Complexity**: medium
@@ -215,7 +215,7 @@ flowchart LR
 **Context**: strict UTF-8 for files/stdin, lossy for fetched bodies (OQ-CLI-008).
 **Spec reference**: [[spec#FR-CLI-017]]
 **Acceptance criteria**:
-- [ ] Policy decided and tested for both paths
+- [x] Policy decided and tested for both paths (UTF-8 unless `--encoding`; [[spec#FR-CLI-017]], [[spec#FR-CLI-055]])
 **Dependencies**: T-CLI-003
 **Files**: `crates/scrape-cli/src/main.rs`, `crates/scrape-cli/src/batch.rs`
 **Complexity**: low
@@ -225,8 +225,8 @@ flowchart LR
 **Spec reference**: [[spec#FR-CLI-003]], [[spec#FR-CLI-018]], [[spec#FR-CLI-021]], [[spec#FR-CLI-024]], [[spec#FR-CLI-028]]
 **Acceptance criteria**:
 - [x] `-s foo` exit 4
-- [ ] Batch order equals input order with `-j 4` over many files
-- [ ] `-c always` prefix escape codes
+- [x] Batch order equals input order with `-j 4` over many files (`batch.rs` `test_results_are_emitted_in_the_order_of_the_files`, `output_hardening.rs`)
+- [x] `-c always` prefix escape codes (`output_hardening.rs`)
 - [x] HTML `--` comment rewrite for a filename (`output/html.rs` `test_format_single_with_filename`)
 - [ ] `-o json` and `-o csv` on stdin with no match
 - [x] Missing attribute with `-a` yields no value (#407)
@@ -276,3 +276,31 @@ flowchart LR
 **Acceptance criteria**:
 - [x] `--url` with files, `--strip`/`--separator` with `-o html` and `--stream` with another `-o` exit 2
 **Files**: `args.rs`
+
+## Changes resolve-docs-charset-backlog and resource-bounds (2026-12-29)
+
+### T-CLI-025: Read the charset from a non-ASCII `Content-Type` header (#466)
+**Spec reference**: [[spec#FR-CLI-040]]
+**Acceptance criteria**:
+- [x] The charset is read and a non-ASCII charset is not echoed to a terminal (`url_charset_cli.rs`)
+**Files**: `fetch.rs`
+
+### T-CLI-026: No URL in `--interactive` help without the `url` feature
+**Spec reference**: [[spec#FR-CLI-010]]
+**Acceptance criteria**:
+- [x] Help follows the feature (`args.rs` `test_interactive_help_mentions_a_url_only_with_the_url_feature`)
+**Files**: `args.rs`
+
+### T-CLI-027: Escape control characters on a terminal (#474)
+**Spec reference**: [[spec#FR-CLI-060]], [[spec#FR-CLI-010]]
+**Acceptance criteria**:
+- [x] All four formats, the REPL and usage errors show controls as text on a terminal
+- [x] Pipes and files get the bytes unchanged
+**Files**: `terminal.rs`, `output/`, `repl.rs`, `args.rs`, `main.rs`
+
+### T-CLI-028: Bound output memory (#474)
+**Spec reference**: [[spec#FR-CLI-061]]
+**Acceptance criteria**:
+- [x] Matches are rendered one at a time
+- [x] A worker holds at most 4 MiB per file and larger output keeps order and bytes
+**Files**: `extract.rs`, `output/bounded.rs`, `main.rs`

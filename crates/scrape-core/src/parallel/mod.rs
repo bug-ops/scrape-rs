@@ -9,7 +9,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! scrape-core = { version = "0.1", features = ["parallel"] }
+//! scrape-core = { version = "0.4", features = ["parallel"] }
 //! ```
 //!
 //! # Platform Support

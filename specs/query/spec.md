@@ -241,7 +241,7 @@ WHEN `find_by_filter` or `find_first_by_filter` is called, THE SYSTEM SHALL test
 WHEN `explain(selector)` is called, THE SYSTEM SHALL compile the selector and return a `SelectorExplanation { source, specificity, description, performance_notes, hints, estimated_matches: None }`; `explain_with_document` SHALL also set `estimated_matches` to the `find_all_compiled` count; both SHALL return `InvalidSelector` for invalid input (including the empty string).
 **Priority**: must
 **Source**: `query/explain.rs` (`explain`, `explain_with_document`, `SelectorExplanation::analyze*`)
-**Verified by**: `explain.rs::test_explain_invalid_selector`; `tests/phase19_edge_cases.rs::test_empty_selector_error`, `test_explain_*`; docs example in `docs/src/user-guide/querying.md`
+**Verified by**: `explain.rs::test_explain_invalid_selector`; `tests/phase19_edge_cases.rs::test_empty_selector_error`, `test_explain_*`; docs example in `book/src/intermediate/compiled-selectors.md`
 
 ### FR-QRY-030: Specificity computation
 WHEN a selector list is analyzed, THE SYSTEM SHALL report the highest specificity of its selectors as computed by the `selectors` crate (CSS rules: `:not()` counts as its argument, structural pseudo-classes as a class). Each count is clamped at 1023.
@@ -354,7 +354,7 @@ WHEN a selector string has more than 256 combinators in total, counted over all 
 ## 4. Non-Functional Requirements
 
 ### NFR-PERF-QRY-001: Constant-time indexed lookups
-WHEN a plain `#id` or `.class` selector is used, THE SYSTEM SHALL answer in time independent of document size (hash lookup), per `docs/src/user-guide/querying.md` "Use ID selectors when possible (O(1) lookup)". **Verified by**: behavior tests only; no benchmark asserts it in `crates/scrape-core/benches/`.
+WHEN a plain `#id` or `.class` selector is used, THE SYSTEM SHALL answer in time independent of document size (hash lookup), through the document index. **Verified by**: behavior tests only; no benchmark asserts it in `crates/scrape-core/benches/`.
 
 ### NFR-PERF-QRY-002: Selector parse cost avoided on reuse
 `CompiledSelector` SHALL carry the parsed list so repeated matching does not re-parse. **Verified by**: `soup.rs::test_compiled_selector_reuse` (functional only).
@@ -461,4 +461,4 @@ The module SHALL compile warning-free under workspace pedantic and nursery clipp
 - [[plan]], [[tasks]]
 - [[../soup-api/spec]] (`Soup`, `Tag` wrappers, `Error::Query`)
 - [[../product/SRS]]
-- `docs/src/user-guide/querying.md`, `CHANGELOG.md` `[0.3.0]` (#274 follow-ups, #321, #333, #336)
+- `book/src/intermediate/selectors.md`, `CHANGELOG.md` `[0.3.0]` (#274 follow-ups, #321, #333, #336)

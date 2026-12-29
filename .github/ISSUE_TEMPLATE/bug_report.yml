@@ -11,12 +11,13 @@ body:
     id: binding
     attributes:
       label: Binding
-      description: Which binding are you using?
+      description: Which binding or tool are you using?
       options:
         - Rust (scrape-core)
         - Python (scrape-py)
         - Node.js (scrape-node)
         - WASM (scrape-wasm)
+        - Command line (scrape-cli)
     validations:
       required: true
 
@@ -25,7 +26,7 @@ body:
     attributes:
       label: Version
       description: What version are you using?
-      placeholder: "0.1.0"
+      placeholder: "0.4.0"
     validations:
       required: true
 
@@ -44,7 +45,7 @@ body:
       description: Minimal code or steps to reproduce the issue
       placeholder: |
         ```rust
-        let soup = Soup::new(html);
+        let soup = Soup::parse(html);
         // ...
         ```
     validations:

@@ -6,7 +6,7 @@ The streaming parser is built on Cloudflare's `lol_html` and is available in Rus
 
 ```toml
 [dependencies]
-scrape-core = { version = "0.3", features = ["streaming"] }
+scrape-core = { version = "0.4", features = ["streaming"] }
 ```
 
 ## Prerequisites

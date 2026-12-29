@@ -403,7 +403,7 @@ Warning-free under workspace pedantic/nursery clippy; suppression only through `
 | Comment between elements without `include_comments` | dropped | `text.rs::test_text_nodes_skips_comments` (with flag on) |
 | Fragment with excluded comment only | no root | `issue_322` |
 | Attribute with `"` or `&` | escaped in output | `utils.rs` tests |
-| Uppercase element name in HTML | name as stored by parser (lowercase) | `children_by_name_case_insensitive` |
+| Uppercase element name in HTML | name as stored by parser (lowercase) | `tag.rs::test_children_by_name_case_insensitive` |
 
 ## 7. Success Criteria
 
@@ -456,5 +456,5 @@ Warning-free under workspace pedantic/nursery clippy; suppression only through `
 - [[plan]], [[tasks]]
 - [[../query/spec]]
 - [[../product/SRS]]
-- `docs/src/user-guide/parsing.md`, `docs/src/user-guide/querying.md`, `docs/src/getting-started/concepts.md`
+- `book/src/basics/parsing.md`, `book/src/intermediate/selectors.md`, `book/src/getting-started/concepts.md`
 - `CHANGELOG.md` `[0.3.0]` (#321, #333, #336)

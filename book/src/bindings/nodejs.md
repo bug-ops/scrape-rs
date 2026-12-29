@@ -15,7 +15,7 @@ import { Soup, CompiledSelector, parseBatch, version } from '@fast-scrape/node';
 // CommonJS
 const { Soup } = require('@fast-scrape/node');
 
-console.log(version()); // 0.3.0
+console.log(version()); // 0.4.0
 ```
 
 The package ships prebuilt binaries for Linux (x86_64 and aarch64, glibc and musl), macOS (x86_64, aarch64), and Windows (x86_64, arm64), plus TypeScript declarations. Node.js 22 or later is declared; CI tests 22, 24, and 26.
@@ -158,7 +158,7 @@ const soups = parseBatchBytes([bytes, bytes], { encoding: 'windows-1251' });
 
 - **`Tag` identity.** Every getter creates a new wrapper, so `soup.find('li') === soup.find('li')` is `false`. Use `a.equals(b)` to ask whether two wrappers are the same element.
 - **No `compileSelector` function.** Compile with `CompiledSelector.compile(sel)`.
-- **Not available:** `explain`, tree modification, and end-tag handlers in streaming.
+- **Not available:** `explain` and tree modification.
 
 ## What's Next
 

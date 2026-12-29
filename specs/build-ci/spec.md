@@ -220,9 +220,9 @@ WHEN any crate is built THE workspace SHALL use `rust-toolchain.toml` channel `s
 **Verified by**: none found
 
 ### FR-CI-027: Documentation workflow
-WHEN `main` is pushed or a PR targets `main` THE docs workflow SHALL build rustdoc (`docs:api`), run doc-tests (`test:doc`), build the mdBook (`mdbook build docs`), merge it with rustdoc under `public/api`, upload a Pages artifact, and deploy only when `github.ref == refs/heads/main`.
+WHEN `main` is pushed or a PR targets `main` THE docs workflow SHALL build rustdoc (`docs:api`), run doc-tests (`test:doc`), build the mdBook from `book/` (`docs`), check the internal links and anchors of the built book (`docs:links`), compile and run its Rust samples (`docs:samples`), merge `book/build` with rustdoc under `public/api`, upload a Pages artifact, and deploy only when `github.ref == refs/heads/main`. Runs are cancelled per ref by newer ones; only the deploy job uses the `pages` concurrency group.
 **Priority**: should
-**Source**: `.github/workflows/docs.yml`; `docs/book.toml`
+**Source**: `.github/workflows/docs.yml`; `.config/mise/config.toml`; `book/book.toml`, `book/scripts/`
 **Verified by**: none found
 
 ### FR-CI-028: Codecov configuration
@@ -364,14 +364,11 @@ CI and contributors use the same mise tasks; descriptions name the CI job they b
 
 ## 9. Open Questions
 
-> [!question] Documentation inventory (`docs/src`, mdBook, `docs/book.toml`)
-> Seven pages exist: `README.md` (introduction), `getting-started/{installation,quick-start,concepts}.md`, `user-guide/{parsing,querying}.md`, `migration/overview.md`; `SUMMARY.md` lists exactly these. No chapter covers the CLI, streaming, parallel/batch, `CompiledSelector`, error handling reference, or contributor/architecture material. Plus per-crate READMEs (`crates/*/README.md`), root `README.md`, `CONTRIBUTING.md`, `.github/SECURITY.md`.
+> [!note] Documentation inventory (`book/`, mdBook)
+> `book/src/SUMMARY.md` orders the chapters from basics to advanced, with bindings, migration and reference sections (#343). Besides it: per-crate READMEs, root `README.md`, `CONTRIBUTING.md`, `.github/SECURITY.md`.
 
-> [!question] Unverifiable performance claims in the book
-> `docs/src/README.md` and `docs/src/migration/overview.md` state "10-50x faster", a table (parse 1KB 11 µs, `find(".class")` 20 ns, "40,000x"), and "Cheerio 6-20x"; root `README.md` states "8x faster than BeautifulSoup4, 2x faster than Cheerio". The figures disagree with each other, no CI job runs the comparison benches (`benches/compare_python.py`, `compare_node.mjs`, `compare_wasm.html` are manual), and CHANGELOG #333 removed SIMD speedup claims from READMEs but not from the book.
-
-> [!question] CLAUDE.md is stale
-> States Python 3.10-3.14 (CI: 3.11-3.15 and 3.15t, `requires-python >=3.11`), lists feature `mmap` (removed, CHANGELOG #321), says CI "runs in two stages" with a coverage upload as stage 2 (semver and docs workflows are additional), and calls the `url` CLI feature non-default in `.claude/rules/continuous-improvement.md` while `crates/scrape-cli/Cargo.toml` makes `url` a default feature.
+> [!question] Unverifiable performance claims in the READMEs
+> The root `README.md` states "8x faster than BeautifulSoup4, 2x faster than Cheerio" and a "40,000x" table, `crates/scrape-cli/README.md` "10-50x", `crates/scrape-wasm/README.md` "1.5-2x faster than DOMParser". No CI job runs the comparison benches. The book carries no such figures since #343.
 
 > [!question] Branch naming differs between documents
 > `CONTRIBUTING.md`: `feat/`, `fix/`, `docs/`, `refactor/`, `ci/`. `.claude/rules/branching.md`: `feat|fix|hotfix/{issue}-{slug}`. No CI enforcement of either.
@@ -379,14 +376,14 @@ CI and contributors use the same mise tasks; descriptions name the CI job they b
 > [!question] Codecov flags never fed
 > `.github/codecov.yml` defines `python`, `node`, `wasm` flags and components, but `ci.yml` uploads only `lcov.info` with flag `rust`, and the `rust` flag path is `crates/scrape-core/` while coverage runs for the whole workspace.
 
-> [!question] `ring` in Cargo.lock
-> `Cargo.lock` lists `ring 0.17.14` as a dependency of `rustls-webpki`, while `deny.toml` bans it and CI `security` passes. Presumably an inactive optional edge; confirm with `cargo tree -i ring --workspace --all-features --target all` (project PQC policy).
+> [!note] `ring` in Cargo.lock
+> `Cargo.lock` lists `ring 0.17.14` as an optional dependency of `rustls-webpki` that no feature enables: `cargo tree -i ring --workspace --all-features --target all` prints nothing (checked 2026-12-29), and `deny.toml` bans it.
 
 > [!question] SECURITY.md accuracy
-> Claims `#![forbid(unsafe_code)]` "where applicable" (workspace lint is `unsafe_code = "deny"`), lists no private contact address ("email the maintainers"), and supported-version table (`0.2.x`) is edited by hand.
+> Claims `#![forbid(unsafe_code)]` "where applicable" (workspace lint is `unsafe_code = "deny"`), lists no private contact address ("email the maintainers"), and the supported-version table is edited by hand.
 
-> [!question] Docs workflow concurrency
-> `docs.yml` uses `concurrency.group: pages` with `cancel-in-progress: false` for PR and main runs alike, so PR builds queue behind each other and behind deploys; there is no path filter, so every PR builds docs.
+> [!question] Docs workflow path filter
+> `docs.yml` has no path filter, so every PR builds docs.
 
 > [!question] ISSUE_TEMPLATE points to a wiki
 > `.github/ISSUE_TEMPLATE/config.yml` links `https://github.com/bug-ops/scrape-rs/wiki`, while documentation is the mdBook on GitHub Pages.

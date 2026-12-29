@@ -74,6 +74,10 @@ Requires `--select`. The first row holds the names in the order given; row *n* h
 
 Several files make one table with one header, written as the files finish, in input order. When the file name is shown it is the first column, `file`, and no selector may have that name.
 
+## Control characters
+
+On a terminal, control characters other than tab and newline are shown escaped, on standard output and standard error alike: `\x1b` in text, `\u001b` in JSON. Pipes and files receive them unchanged.
+
 ## Exit codes
 
 | Code | Meaning |

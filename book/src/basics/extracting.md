@@ -82,7 +82,7 @@ Ways to deal with it, from simplest to most precise:
 
 1. **Extract the pieces you need** instead of the parent: `li.find("a")` and `li.find(".price")`.
 2. **Use a separator**, as above: `get_text(" ")`.
-3. **Join the pieces yourself.** Rust and Python expose `text_nodes` (method in Rust and Python, property `textNodes` in JavaScript), which returns each descendant text node separately.
+3. **Join the pieces yourself.** `text_nodes()` in Rust and Python (the `textNodes` property in JavaScript) returns each descendant text node separately.
 4. **Keep whitespace-only text** by setting `preserve_whitespace` in the [configuration](../intermediate/configuration.md), then normalize it.
 
 ```rust

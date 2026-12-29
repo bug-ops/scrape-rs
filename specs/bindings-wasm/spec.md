@@ -203,7 +203,7 @@ THE SYSTEM SHALL provide `Soup.parseXml(xml, config?)`, `Soup.parseFragmentBytes
 ## 4. Non-Functional Requirements
 
 ### NFR-PERF-WASM-001: Size budget
-The release bundle SHALL stay under 1,441,792 bytes (1408 KiB; 1,356,797 bytes measured) (checked by `scripts/analyze-size.sh`; README quotes 285 KB minified+gzip, `docs/src/getting-started/installation.md` quotes ~400 KB / ~120 KB gzip).
+The release bundle SHALL stay under 1,441,792 bytes (1408 KiB; 1,356,797 bytes measured) (checked by `scripts/analyze-size.sh`; the crate README and `book/src/bindings/wasm.md` quote about 1.35 MB, 570 KB with gzip).
 
 ### NFR-PERF-WASM-002: Single-threaded
 The module SHALL not use threads or `parallel`; batch parsing is sequential.
@@ -267,10 +267,7 @@ Declarations SHALL accompany the package (FR-WASM-020).
 > `package.json` `types` points to generated `pkg/scrape_wasm.d.ts`; `js/index.d.ts` only participates in `check-dts.mjs`, which compares names, not signatures. Types differ (`attrs: Record<string,string>` hand-written vs `any`/`object` generated).
 
 > [!question] Browser support claims vs build flags
-> README lists Chrome 80+, Firefox 75+, Safari 13+, `installation.md` lists Chrome 57+, Firefox 52+, Safari 11+ and Edge 16+. The release build enables `--enable-bulk-memory` and `--enable-nontrapping-float-to-int`, which older engines (e.g. Safari before 15, Firefox before 79) do not accept, so both tables are likely wrong. Safari is not tested in CI.
-
-> [!question] Installation doc path is wrong
-> `docs/src/getting-started/installation.md` imports `./node_modules/@fast-scrape/wasm/scrape_wasm.js`; the package exposes `./pkg/scrape_wasm.js`.
+> The crate README lists Chrome 80+, Firefox 75+, Safari 13+. The release build enables `--enable-bulk-memory` and `--enable-nontrapping-float-to-int`, which older engines (Safari before 15, Firefox before 79) do not accept. `book/src/bindings/wasm.md` states Chrome 75, Edge 79, Firefox 79, Safari 15 and says the README figures are older. Safari is not tested in CI.
 
 > [!question] Only an ESM `web` target is published
 > `package.json` defines scripts for `bundler` and `nodejs` targets, but the release workflow builds `--target web` and `exports` has an `import` condition only (no `require`/`default`). Node CommonJS consumers cannot `require` the package. Claims like "Deno and Cloudflare Workers" keywords are untested.
@@ -282,7 +279,7 @@ Declarations SHALL accompany the package (FR-WASM-020).
 > `tests/web.rs::test_children_by_name_case_normalized` exercises parser lowercasing, not the ASCII-case-insensitive argument (covered only in `acceptance.rs`).
 
 > [!question] Documentation claims
-> README says "1.5-2x faster than DOMParser" and "Native-comparable"; no benchmark in the repo reproduces it. `docs/src/README.md` claims "Identical API".
+> README says "1.5-2x faster than DOMParser" and "Native-comparable"; no benchmark in the repo reproduces it.
 
 ## 10. See Also
 
