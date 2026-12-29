@@ -35,6 +35,13 @@ Reverse-engineered SDD package for scrape-rs, written at 0.3.0 and synced to 0.4
 | build-ci | mise tasks, CI, fuzz, benches | [[build-ci/spec]] | [[build-ci/plan]] | [[build-ci/tasks]] | 38 |
 | release | Tag-driven multi-registry release | [[release/spec]] | [[release/plan]] | [[release/tasks]] | 27 |
 
+## Drafts
+
+| Draft | Scope | Issue | Documents |
+|---|---|---|---|
+| agent-skill | Agent Skill for consumers of the `scrape` CLI | #480 | [[agent-skill/spec]] |
+| cli: scoped record extraction | Per-record field extraction in the CLI | #481 | [[cli/changes/scoped-record-extraction/spec]], [[cli/changes/scoped-record-extraction/plan]] |
+
 The `simd` capability is retired ([[simd/spec]]).
 
 ## Conventions
