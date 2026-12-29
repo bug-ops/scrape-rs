@@ -36,8 +36,10 @@ graph TD
 | Error unwrapping | `rewriting_error` downcasts `ContentHandlerError` to `scrape_core::Error`, else `Streaming` or `StreamingMemoryLimit` | Handler errors reach the caller unchanged | `parser.rs` |
 | End-tag handler via element hook | Element handler pushes a per-element end-tag closure; shared handler in `Arc<Mutex>` | `lol_html` installs end-tag hooks per element only | `parser.rs:end_tag_handler` |
 | Counters as `Arc<AtomicUsize>` (Relaxed) | Handlers increment; `end()` loads | Counters cross the `Send` closure boundary | `parser.rs` |
-| Buffer preallocation clamp 1 MiB | `buffer_size.min(1<<20).min(max_memory)` | Avoid huge eager allocation from a config value | `parser.rs` |
+| Buffer preallocation clamp 1 MiB | `buffer_size.min(1<<20).min(max_memory / 4)` | Avoid huge eager allocation, and leave room under the limit, which counts the preallocation (#454) | `parser.rs` |
 | Element wrapper | `StreamingElement` delegates 1:1 to `lol_html::send::Element`; `ContentType` mirrors upstream | Stable API independent of upstream | `element.rs` |
+| Shared decoded start tag | `StartTags` behind `Arc<Mutex>`, keyed by source position, freed when `write` returns | One decode per tag for all verifications (#455); a single combined handler would lose the `lol_html` prefilter | `selector.rs` |
+| Pass-through hook | `lol_html` bail-out handler; a handler error goes into a slot beside the sink and is returned by `write`/`end` | The hook has no error path (#459) | `parser.rs`, `document.rs` |
 | Output discarded by default | `start()` = `start_with_output(|_| {})` | Callers that only observe do not pay for buffering | `parser.rs` |
 
 ## Project Structure
@@ -60,7 +62,8 @@ crates/scrape-core/benches/streaming_memory.rs  streaming vs single-shot through
 ```rust
 StreamingSoup::<Idle>::new() / with_config(StreamingConfig)
   .on_element(sel, FnMut(&mut StreamingElement) -> Result<()> + Send + 'static) -> Result<&mut Self>
-  .on_text(sel, FnMut(&str) -> Result<()> ...)      .on_end_tag(sel, FnMut(&str) -> Result<()> ...)
+  .on_text(sel, FnMut(&str) -> Result<()> ...)      .on_end_tag(sel, FnMut(&mut StreamingEndTag) -> Result<()> ...)
+  .on_pass_through(FnOnce(&mut StreamingPassThrough) -> Result<()> ...)
   .start() / .start_with_output(impl FnMut(&[u8]) + Send + 'static) -> StreamingSoup<Processing>
 StreamingSoup::<Processing>::write(&[u8]) / write_all(Iterator<&[u8]>) -> Result<()> ; end(self) -> Result<StreamingSoup<Finished>>
 StreamingSoup::<Finished>::stats(&self) -> &StreamingStats
@@ -108,10 +111,12 @@ Streaming avoids building a DOM but is not O(1) memory (nesting stack, untermina
 | Item | Preconditions | Postconditions | Undefined / unspecified |
 |------|---------------|----------------|-------------------------|
 | `StreamingConfig::new/default` | none | `buffer_size=8192`, `strict_mode=false`, `max_memory=64 MiB` | - |
-| `StreamingConfig::buffer_size(n)` | any `usize` | field set; at most `min(1 MiB, max_memory)` preallocated | Behavior of `0` is whatever `lol_html` does with a 0 preallocation (untested) |
+| `StreamingConfig::buffer_size(n)` | any `usize` | field set; at most `min(1 MiB, max_memory / 4)` preallocated | Behavior of `0` is whatever `lol_html` does with a 0 preallocation (untested) |
 | `StreamingConfig::strict_mode(b)` | none | field set | Which inputs fail is delegated to `lol_html` |
 | `StreamingSoup::new/with_config` | none | `Idle`, zero handlers | - |
 | `on_element/on_text/on_end_tag` | `Idle`; closure `Send + 'static` | `Ok(&mut Self)` and handler appended, or `Error::Streaming` with no registration | Handler order across kinds is registration order; behavior when several handlers match is `lol_html`'s |
+| `on_pass_through` | `Idle`; closure `FnOnce + Send + 'static` | runs at most once, only with `PassThrough`, inside the call reaching the limit; on `Err` that call returns it and the stream is failed | How appended content parses when the switch falls inside a comment, tag or raw text |
+| `StreamingEndTag::before/after` | inside the handler | inserts applied after it returns ([[spec]] FR-STRM-036) | Output if another handler removed or replaced the element |
 | `start` / `start_with_output` | consumes `Idle` | `Processing` with a live rewriter; counters zero | Sink is called on `lol_html`'s output boundaries, which are not guaranteed to align with input chunks |
 | `write(chunk)` | `Processing`, not failed | `Ok` => chunk consumed; `Err` => stream poisoned | Chunk may split any token; non-UTF-8 bytes handled by `lol_html` charset logic |
 | `write_all` | as `write` | stops at first error | - |

@@ -139,8 +139,8 @@ fn test_streaming_rewrite_escapes_and_end_tags_of_mixed_nesting() {
     let mut streaming = scrape_core::StreamingSoup::new();
     streaming.on_element("a", |el| el.set_attribute("data-x", "&#38;lt;")).expect("selector");
     streaming
-        .on_end_tag("p", move |name| {
-            seen.lock().expect("lock").push(name.to_string());
+        .on_end_tag("p", move |end| {
+            seen.lock().expect("lock").push(end.tag_name().to_owned());
             Ok(())
         })
         .expect("selector");

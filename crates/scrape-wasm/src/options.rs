@@ -44,7 +44,10 @@ export interface EncodingReport {
 
 /** Options of a `StreamingSoup`. */
 export interface StreamingOptions {
-    /** Limit of the memory the parser holds, in bytes, 0 to 4294967295. Default: 67108864 */
+    /**
+     * Limit of the memory the parser holds, in bytes, 0 to 4294967295. A limit below about
+     * 4 KiB can be too small even for a short document. Default: 67108864
+     */
     maxMemory?: number;
     /**
      * Label of the encoding of the input, such as the charset of a `Content-Type` header. A byte
@@ -54,8 +57,8 @@ export interface StreamingOptions {
     encoding?: string;
     /**
      * At the memory limit, copy the rest of the input to the output unchanged instead of
-     * failing. No handler runs on the rest, so do not use it with handlers that remove unsafe
-     * content. Default: false
+     * failing. No handler runs on the rest except `onPassThrough`, so do not use it with
+     * handlers that remove unsafe content. Default: false
      */
     passThroughOnMemoryLimit?: boolean;
 }

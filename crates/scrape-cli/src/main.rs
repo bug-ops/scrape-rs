@@ -29,7 +29,7 @@ use args::{Args, ArgsError, ColorMode, OutputFormat};
 use assert_cmd as _;
 use extract::{Capture, Extractor, Matches, Query, Source};
 use output::{CsvOutput, HtmlOutput, JsonOutput, Output, OutputContext, PipeWriter, TextOutput};
-use scrape_core::query::explain;
+use scrape_core::{Soup, query::explain};
 use stream::{Stream, StreamError, Streamed};
 use tracing_subscriber::{EnvFilter, filter::LevelFilter};
 
@@ -41,8 +41,7 @@ fn main() -> ExitCode {
         Err(e) => {
             eprintln!("Error: {e}");
             return ExitCode::from(match e {
-                #[cfg(feature = "url")]
-                ArgsError::UrlWithFiles => 2,
+                ArgsError::Conflict(_) => 2,
                 ArgsError::Invalid(_) => 4,
             });
         }
@@ -146,8 +145,8 @@ fn run_repl(args: &Args) -> anyhow::Result<Status> {
     let repl = repl.with_fetch_config(fetch_config(args));
     let mut repl = repl;
 
-    if let Some(html) = initial_document(args)? {
-        repl.set_document(&html)?;
+    if let Some(soup) = initial_document(args)? {
+        repl.set_document(soup);
     }
 
     if io::stdin().is_terminal() && io::stdout().is_terminal() {
@@ -163,15 +162,18 @@ fn run_repl(args: &Args) -> anyhow::Result<Status> {
 }
 
 /// The document given by `--url` or as a file, for a session to start with.
-fn initial_document(args: &Args) -> anyhow::Result<Option<String>> {
+fn initial_document(args: &Args) -> anyhow::Result<Option<Soup>> {
     #[cfg(feature = "url")]
     if let Some(ref url) = args.url {
-        return Ok(Some(fetch::fetch_url(url, &fetch_config(args))?));
+        return Ok(Some(fetch_document(args, url)?));
     }
 
     args.files
         .first()
-        .map(|path| fs::read_to_string(path).with_context(|| path.display().to_string()))
+        .map(|path| {
+            let text = fs::read_to_string(path).with_context(|| path.display().to_string())?;
+            Ok(args.markup().parse(&text)?)
+        })
         .transpose()
 }
 
@@ -205,12 +207,19 @@ fn fetch_config(args: &Args) -> fetch::FetchConfig {
     }
 }
 
+/// The document at `url`, decoded as `--encoding` says.
+#[cfg(feature = "url")]
+fn fetch_document(args: &Args, url: &str) -> anyhow::Result<Soup> {
+    let page = fetch::fetch_url(url, &fetch_config(args))?;
+    let label = args.encoding.as_ref().and_then(args::InputEncoding::label);
+    Ok(args.markup().parse_page(&page, label)?)
+}
+
 /// What the query finds in the document given by `--url`, or else read from stdin.
 fn extract_single(args: &Args, extractor: &Extractor<'_>) -> anyhow::Result<Matches> {
     #[cfg(feature = "url")]
     if let Some(ref url) = args.url {
-        let fetched = fetch::fetch_url(url, &fetch_config(args))?;
-        return Ok(extractor.extract(args.markup(), &fetched)?);
+        return Ok(extractor.query_document(&fetch_document(args, url)?));
     }
 
     let extracted = args.decoding().extract_reader(extractor, io::stdin().lock())?;

@@ -82,7 +82,10 @@ export interface EncodingReport {
 
 /** Options of a `StreamingSoup`. */
 export interface StreamingOptions {
-	/** Limit of the memory the parser holds, in bytes, 0 to 4294967295. Default: 67108864 */
+	/**
+	 * Limit of the memory the parser holds, in bytes, 0 to 4294967295. A limit below about 4 KiB
+	 * can be too small even for a short document. Default: 67108864
+	 */
 	maxMemory?: number;
 
 	/**
@@ -94,8 +97,8 @@ export interface StreamingOptions {
 
 	/**
 	 * At the memory limit, copy the rest of the input to the output unchanged instead of
-	 * failing. No handler runs on the rest, so do not use it with handlers that remove unsafe
-	 * content. Default: false
+	 * failing. No handler runs on the rest except `onPassThrough`, so do not use it with
+	 * handlers that remove unsafe content. Default: false
 	 */
 	passThroughOnMemoryLimit?: boolean;
 }
@@ -207,6 +210,47 @@ export declare class StreamingDocumentEnd {
 }
 
 /**
+ * The end tag a handler of `StreamingSoup.onEndTag` receives.
+ *
+ * Its edits are applied when the handler returns. Every method throws once the handler has
+ * returned.
+ */
+export declare class StreamingEndTag {
+	private constructor();
+
+	/** Get the tag name, lowercased. */
+	tagName(): string;
+
+	/** Insert content before the end tag. */
+	before(content: string, options?: ContentOptions | null): void;
+
+	/** Insert content after the end tag. */
+	after(content: string, options?: ContentOptions | null): void;
+}
+
+/**
+ * The switch to pass-through, as a handler of `StreamingSoup.onPassThrough` receives it.
+ *
+ * Every method throws once the handler has returned.
+ */
+export declare class StreamingPassThrough {
+	private constructor();
+
+	/**
+	 * Write content before the first unchanged byte.
+	 *
+	 * The switch can fall inside a comment, a tag or raw text such as a script, so appended
+	 * content is not guaranteed to be read as markup, and a marker such as `<!-- cut -->` can end
+	 * a comment early and expose its content. To be certain, use the handler only as a signal and
+	 * append nothing.
+	 *
+	 * Never append untrusted data: escaping does not make it safe there, and inside a script even
+	 * escaped text runs as code.
+	 */
+	append(content: string, options?: ContentOptions | null): void;
+}
+
+/**
  * Parses and rewrites HTML chunk by chunk without building a document.
  *
  * Register the handlers, write the chunks, then call `end`. The bytes that `write` and `end`
@@ -247,6 +291,28 @@ export declare class StreamingSoup {
 	 * @throws Error if the selector is rejected or a chunk has been written already
 	 */
 	onText(selector: string, handler: (text: string) => void): void;
+
+	/**
+	 * Call `handler` at the end tag of every element that matches the selector. Void and
+	 * implicitly closed elements have no end tag.
+	 * @param selector - CSS selector, as for `onElement`
+	 * @param handler - Synchronous; the end tag can be used only until it returns
+	 * @throws Error if the selector is rejected or a chunk has been written already
+	 */
+	onEndTag(selector: string, handler: (end: StreamingEndTag) => void): void;
+
+	/**
+	 * Call `handler` once, inside the `write` or `end` at which the memory limit makes the stream
+	 * pass through; only with `passThroughOnMemoryLimit`.
+	 *
+	 * The switch can fall inside a comment, a tag or raw text such as a script, so appended
+	 * content is not guaranteed to be read as markup, and a marker such as `<!-- cut -->` can end
+	 * a comment early and expose its content. To be certain, use the handler only as a signal and
+	 * append nothing.
+	 * @param handler - Synchronous; the switch can be used only until it returns
+	 * @throws Error if a chunk has been written already
+	 */
+	onPassThrough(handler: (pass: StreamingPassThrough) => void): void;
 
 	/**
 	 * Call `handler` for the doctype declaration.

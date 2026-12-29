@@ -159,7 +159,7 @@ scrape --xml loc sitemap.xml
 scrape --xml 'item > media\:title' feed.rss
 ```
 
-XML files and standard input have to be UTF-8. `--xml` cannot be combined with `--stream`, `--explain` or `--encoding`.
+XML files and standard input have to be UTF-8; a `--url` page is decoded by its byte order mark or `Content-Type` charset, else as UTF-8. `--xml` cannot be combined with `--stream`, `--explain` or `--encoding`.
 
 </details>
 
@@ -210,7 +210,15 @@ scrape -u https://example.com 'title'
 
 # Set a custom request timeout (seconds)
 scrape -u https://example.com --timeout 10 'h1'
+
+# Override a wrong charset
+scrape -u https://example.com --encoding windows-1251 'h1'
 ```
+
+A fetched page is decoded as a browser would: by a byte order mark, else the `Content-Type` charset, else a
+`meta` declaration, else as UTF-8 or windows-1252. `--encoding LABEL` overrides the header and `meta`. A header
+charset that cannot be honored, or XML with bytes that are invalid in its encoding, fails with exit code 2; in
+HTML such bytes become U+FFFD without an error.
 
 `--url` replaces file input, so it cannot be combined with `FILES`. The fetch fails with exit code 2 on an
 HTTP status of 400 or above, when `--timeout` expires, or when the body exceeds 10 MiB.
@@ -281,7 +289,7 @@ A URL fetch logs the host only, never the full URL.
 | `--attribute ATTR` | `-a` | Extract attribute instead of text |
 | `--separator S` | | Put `S` between the pieces of text of a match |
 | `--strip` | | Trim each piece of text and drop empty ones |
-| `--encoding LABEL\|auto` | | Decode files and stdin like a browser |
+| `--encoding LABEL\|auto` | | Decode files and stdin like a browser; override the charset of a `--url` page |
 | `--stream` | | Print attribute values while reading (needs `-a`) |
 | `--xml` | | Read the inputs as XML |
 | `--first` | `-1` | Return only first match |
@@ -313,7 +321,7 @@ Performance improvements:
 |------|---------|
 | 0 | Success, matches found |
 | 1 | No matches found, or no matched element has the `-a` attribute |
-| 2 | Runtime error: an invalid selector, one `--stream` does not support, an input that cannot be read or fetched, or a document nested deeper than 512 elements. Also conflicting options |
+| 2 | Runtime error: an invalid selector, one `--stream` does not support, an input that cannot be read, fetched or decoded, or a document nested deeper than 512 elements. Also conflicting options |
 | 4 | Argument validation error, such as a repeated `--select` name or a tree-dependent selector with `--stream` |
 
 With several files, one that cannot be read or exceeds the nesting limit makes the exit code 2, even if other files

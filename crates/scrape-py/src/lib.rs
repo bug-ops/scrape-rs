@@ -27,7 +27,7 @@ use selector::PyCompiledSelector;
 use soup::PySoup;
 use streaming::{
     PyStreamingComment, PyStreamingDoctype, PyStreamingDocumentEnd, PyStreamingElement,
-    PyStreamingSoup,
+    PyStreamingEndTag, PyStreamingPassThrough, PyStreamingSoup,
 };
 use tag::{PyTag, PyTagIterator};
 
@@ -179,6 +179,8 @@ fn core_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyStreamingDoctype>()?;
     m.add_class::<PyStreamingComment>()?;
     m.add_class::<PyStreamingDocumentEnd>()?;
+    m.add_class::<PyStreamingEndTag>()?;
+    m.add_class::<PyStreamingPassThrough>()?;
     m.add_function(wrap_pyfunction!(parse_batch, m)?)?;
     m.add_function(wrap_pyfunction!(parse_batch_bytes, m)?)?;
     m.add_function(wrap_pyfunction!(compile_selector, m)?)?;

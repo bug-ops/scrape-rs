@@ -64,7 +64,7 @@ See [[BRD]] sections 7-8 and [[constitution]].
 | parser | FR-PARSE-001 .. FR-PARSE-037 | 37 | [[../parser/spec]] |
 | query | FR-QRY-001 .. FR-QRY-044 | 44 | [[../query/spec]] |
 | soup-api | FR-SOUP-001 .. FR-SOUP-045 | 45 | [[../soup-api/spec]] |
-| streaming | FR-STRM-001 .. FR-STRM-028 | 28 | [[../streaming/spec]] |
+| streaming | FR-STRM-001 .. FR-STRM-036 | 36 | [[../streaming/spec]] |
 | parallel | FR-PAR-001 .. FR-PAR-012 | 10 | [[../parallel/spec]] |
 | cli | FR-CLI-001 .. FR-CLI-057 | 57 | [[../cli/spec]] |
 | bindings-python | FR-PY-001 .. FR-PY-033 | 33 | [[../bindings-python/spec]] |
@@ -73,7 +73,7 @@ See [[BRD]] sections 7-8 and [[constitution]].
 | build-ci | FR-CI-001 .. FR-CI-037 | 37 | [[../build-ci/spec]] |
 | release | FR-REL-001 .. FR-REL-027 | 27 | [[../release/spec]] |
 
-Total: 392 functional requirements.
+Total: 400 functional requirements.
 
 ### 3.2 External interfaces
 
@@ -297,6 +297,14 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../streaming/spec#FR-STRM-026|FR-STRM-026]] Feature gating and error variants (must)
 - [[../streaming/spec#FR-STRM-027|FR-STRM-027]] Memory limit (must)
 - [[../streaming/spec#FR-STRM-028|FR-STRM-028]] Detached element (must)
+- [[../streaming/spec#FR-STRM-029|FR-STRM-029]] Stream slot (must)
+- [[../streaming/spec#FR-STRM-030|FR-STRM-030]] Input encoding (must)
+- [[../streaming/spec#FR-STRM-031|FR-STRM-031]] Pass-through at the memory limit (must)
+- [[../streaming/spec#FR-STRM-032|FR-STRM-032]] Document handlers (must)
+- [[../streaming/spec#FR-STRM-033|FR-STRM-033]] Selectors that depend on the tree (must)
+- [[../streaming/spec#FR-STRM-034|FR-STRM-034]] Decoded attribute values in selectors (must)
+- [[../streaming/spec#FR-STRM-035|FR-STRM-035]] Pass-through handler (must)
+- [[../streaming/spec#FR-STRM-036|FR-STRM-036]] End tag view (must)
 
 ### parallel
 
@@ -352,7 +360,7 @@ Coverage of requirements by tests is in [[traceability]]. Defects and documentat
 - [[../cli/spec#FR-CLI-037|FR-CLI-037]] Plain GET with user agent (must)
 - [[../cli/spec#FR-CLI-038|FR-CLI-038]] HTTP status (must)
 - [[../cli/spec#FR-CLI-039|FR-CLI-039]] Global deadline (must)
-- [[../cli/spec#FR-CLI-040|FR-CLI-040]] Response size cap (must)
+- [[../cli/spec#FR-CLI-040|FR-CLI-040]] Response size cap and page decoding (must)
 - [[../cli/spec#FR-CLI-041|FR-CLI-041]] HTTPS stays on HTTPS (must)
 - [[../cli/spec#FR-CLI-042|FR-CLI-042]] No URL material in messages or logs (must)
 - [[../cli/spec#FR-CLI-043|FR-CLI-043]] Session loop (must)

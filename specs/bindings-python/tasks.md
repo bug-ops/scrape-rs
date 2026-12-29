@@ -220,3 +220,12 @@ flowchart TD
 **Dependencies**: none
 **Files**: `crates/scrape-py/tests/test_fragment_and_extraction.py`, `docs/src/README.md`
 **Complexity**: low
+
+## Change url-encoding-streaming-handlers (2026-12-29)
+
+### T-PY-021: Streaming end tag and pass-through handlers (#458, #459)
+**Spec reference**: [[spec#FR-PY-033]], [[spec#FR-PY-035]]
+**Acceptance criteria**:
+- [x] Both handlers work and their objects fail after the handler returns
+- [x] Declarations carry the pass-through limits
+**Files**: `crates/scrape-py/src/`, `python/scrape_rs/`

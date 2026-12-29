@@ -22,6 +22,7 @@ use scrape_core::{
     ContentType, DetachedElement, MemoryLimitAction, SlotRefusal, StreamSlot,
     StreamingComment as CoreStreamingComment, StreamingConfig,
     StreamingDoctype as CoreStreamingDoctype, StreamingDocumentEnd as CoreStreamingDocumentEnd,
+    StreamingEndTag as CoreStreamingEndTag, StreamingPassThrough as CoreStreamingPassThrough,
     StreamingSoup as CoreStreamingSoup, streaming::state::Processing,
 };
 
@@ -159,8 +160,8 @@ fn content_type(options: Option<Unknown<'_>>) -> Result<ContentType> {
 #[napi(object)]
 #[derive(Debug, Clone, Default)]
 pub struct StreamingOptions {
-    /// Limit of the memory the parser holds, in bytes, an integer from 0 to 4294967295.
-    /// Default: 67108864
+    /// Limit of the memory the parser holds, in bytes, an integer from 0 to 4294967295. A limit
+    /// below about 4 KiB can be too small even for a short document. Default: 67108864
     pub max_memory: Option<f64>,
 
     /// Label of the encoding of the input, such as the charset of a `Content-Type` header. A byte
@@ -169,8 +170,8 @@ pub struct StreamingOptions {
     pub encoding: Option<String>,
 
     /// At the memory limit, copy the rest of the input to the output unchanged instead of
-    /// failing. No handler runs on the rest, so do not use it with handlers that remove unsafe
-    /// content. Default: false
+    /// failing. No handler runs on the rest except `onPassThrough`, so do not use it with
+    /// handlers that remove unsafe content. Default: false
     pub pass_through_on_memory_limit: Option<bool>,
 }
 
@@ -300,6 +301,70 @@ impl StreamingSoup {
         self.register_handler(env, &mut this.object, handler, |soup, handler, raised| {
             soup.on_text(&selector, move |text| call_handler(&handler, text.to_owned(), &raised))
                 .map(drop)
+        })
+    }
+
+    /// Call `handler` at the end tag of every element that matches the selector.
+    ///
+    /// Void and implicitly closed elements have no end tag. The handler must be synchronous, as
+    /// for `onElement`.
+    ///
+    /// @param selector - CSS selector, as for `onElement`
+    /// @param handler - Called with the end tag, which can be used only until it returns
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the selector is rejected or a chunk has been written already.
+    #[napi(js_name = "onEndTag")]
+    pub fn on_end_tag(
+        &self,
+        env: Env,
+        mut this: This<'_>,
+        selector: String,
+        #[napi(ts_arg_type = "(end: StreamingEndTag) => void")] handler: Unknown<'_>,
+    ) -> Result<()> {
+        self.register_handler(env, &mut this.object, handler, |soup, handler, raised| {
+            soup.on_end_tag(&selector, move |end_tag| {
+                let wrap = |view| StreamingEndTag { view };
+                if let Some(edited) = lend(end_tag.clone(), wrap, &handler, &raised)? {
+                    *end_tag = edited;
+                }
+                Ok(())
+            })
+            .map(drop)
+        })
+    }
+
+    /// Call `handler` once, when the memory limit makes the stream pass through.
+    ///
+    /// It runs inside the `write` or `end` that reaches the limit, only with
+    /// `passThroughOnMemoryLimit`. The switch can fall inside a comment, a tag or raw text such
+    /// as a script, so appended content is not guaranteed to be read as markup, and a marker such
+    /// as `<!-- cut -->` can end a comment early and expose its content. To be certain, use the
+    /// handler only as a signal and append nothing.
+    ///
+    /// @param handler - Synchronous; called with the switch, which can be used only until it
+    ///   returns
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a chunk has been written already.
+    #[napi(js_name = "onPassThrough")]
+    pub fn on_pass_through(
+        &self,
+        env: Env,
+        mut this: This<'_>,
+        #[napi(ts_arg_type = "(pass: StreamingPassThrough) => void")] handler: Unknown<'_>,
+    ) -> Result<()> {
+        self.register_handler(env, &mut this.object, handler, |soup, handler, raised| {
+            soup.on_pass_through(move |switch| {
+                let wrap = |view| StreamingPassThrough { view };
+                if let Some(edited) = lend(switch.clone(), wrap, &handler, &raised)? {
+                    *switch = edited;
+                }
+                Ok(())
+            });
+            Ok(())
         })
     }
 
@@ -775,5 +840,97 @@ impl StreamingDocumentEnd {
     ) -> Result<()> {
         let content_type = content_type(options)?;
         with_lent(&self.view, "document end", |end| end.append(&content, content_type))
+    }
+}
+
+/// The end tag a handler of `StreamingSoup.onEndTag` receives.
+///
+/// Its edits are applied when the handler returns. Every method throws once the handler has
+/// returned.
+#[napi]
+pub struct StreamingEndTag {
+    view: Lent<CoreStreamingEndTag>,
+}
+
+impl StreamingEndTag {
+    fn with<T>(&self, operate: impl FnOnce(&mut CoreStreamingEndTag) -> T) -> Result<T> {
+        with_lent(&self.view, "end tag", operate)
+    }
+}
+
+#[napi]
+impl StreamingEndTag {
+    /// Get the tag name, lowercased.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error after the handler has returned, as every method of this class does.
+    #[napi(js_name = "tagName")]
+    pub fn tag_name(&self) -> Result<String> {
+        self.with(|end_tag| end_tag.tag_name().to_owned())
+    }
+
+    /// Insert content before the end tag.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the options are rejected or the handler has returned.
+    #[napi]
+    pub fn before(
+        &self,
+        content: String,
+        #[napi(ts_arg_type = "ContentOptions | undefined | null")] options: Option<Unknown<'_>>,
+    ) -> Result<()> {
+        let content_type = content_type(options)?;
+        self.with(|end_tag| end_tag.before(&content, content_type))
+    }
+
+    /// Insert content after the end tag.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the options are rejected or the handler has returned.
+    #[napi]
+    pub fn after(
+        &self,
+        content: String,
+        #[napi(ts_arg_type = "ContentOptions | undefined | null")] options: Option<Unknown<'_>>,
+    ) -> Result<()> {
+        let content_type = content_type(options)?;
+        self.with(|end_tag| end_tag.after(&content, content_type))
+    }
+}
+
+/// The switch to pass-through, as a handler of `StreamingSoup.onPassThrough` receives it.
+///
+/// Every method throws once the handler has returned.
+#[napi]
+pub struct StreamingPassThrough {
+    view: Lent<CoreStreamingPassThrough>,
+}
+
+#[napi]
+impl StreamingPassThrough {
+    /// Write content before the first unchanged byte.
+    ///
+    /// The switch can fall inside a comment, a tag or raw text such as a script, so appended
+    /// content is not guaranteed to be read as markup, and a marker such as `<!-- cut -->` can
+    /// end a comment early and expose its content. To be certain, use the handler only as a
+    /// signal and append nothing.
+    ///
+    /// Never append untrusted data: escaping does not make it safe there, and inside a script
+    /// even escaped text runs as code.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the options are rejected or the handler has returned.
+    #[napi]
+    pub fn append(
+        &self,
+        content: String,
+        #[napi(ts_arg_type = "ContentOptions | undefined | null")] options: Option<Unknown<'_>>,
+    ) -> Result<()> {
+        let content_type = content_type(options)?;
+        with_lent(&self.view, "pass-through", |switch| switch.append(&content, content_type))
     }
 }

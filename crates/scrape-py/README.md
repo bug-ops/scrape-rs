@@ -136,8 +136,8 @@ print(output)  # b'<a href=/x rel="noopener">L</a>'
 
 A handler's element is valid only inside the handler. The stream holds at most 64 MiB (`max_memory`); at the limit it
 fails, or copies the rest through with `pass_through_on_memory_limit=True`. It matches start tags as written, not a
-parsed document, so combinators are rejected. `on_doctype`, `on_comment` and `on_document_end` handle the document
-itself. See the [streaming guide](https://github.com/bug-ops/scrape-rs/blob/main/book/src/advanced/streaming.md).
+parsed document, so combinators are rejected. `on_end_tag`, `on_doctype`, `on_comment`, `on_document_end` and `on_pass_through`
+handle end tags, the document and the switch to pass-through. See the [streaming guide](https://github.com/bug-ops/scrape-rs/blob/main/book/src/advanced/streaming.md).
 
 </details>
 

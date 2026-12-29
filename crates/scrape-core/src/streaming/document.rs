@@ -1,17 +1,21 @@
-//! Views of the parts of a document that no selector reaches: doctype, comments and end.
+//! Views of the parts of a stream that no selector reaches: doctype, comments, the end of the
+//! document and the switch to pass-through.
 //!
 //! Each view owns its data and records edits, which the parser applies after the handler
 //! returns. A binding can therefore hand one to a callback of another language without a
 //! detach step.
 
+use std::sync::{Arc, Mutex, PoisonError};
+
 use lol_html::{
     DocumentContentHandlers,
-    html_content::{Comment, Doctype, DocumentEnd},
+    errors::RewritingError,
+    html_content::{BailOut, Comment, Doctype, DocumentEnd},
     send::SendHandlerTypes,
 };
 
 use super::ContentType;
-use crate::Result;
+use crate::{Error, Result};
 
 /// Callback run for the doctype.
 pub(super) type DoctypeFn = Box<dyn FnMut(&StreamingDoctype) -> Result<()> + Send>;
@@ -19,6 +23,8 @@ pub(super) type DoctypeFn = Box<dyn FnMut(&StreamingDoctype) -> Result<()> + Sen
 pub(super) type CommentFn = Box<dyn FnMut(&mut StreamingComment) -> Result<()> + Send>;
 /// Callback run once at the end of the document.
 pub(super) type DocumentEndFn = Box<dyn FnOnce(&mut StreamingDocumentEnd) -> Result<()> + Send>;
+/// Callback run once at the switch to pass-through.
+pub(super) type PassThroughFn = Box<dyn FnOnce(&mut StreamingPassThrough) -> Result<()> + Send>;
 
 /// The doctype declaration of a streamed document. It cannot be edited.
 ///
@@ -136,6 +142,67 @@ impl StreamingDocumentEnd {
     /// [`ContentType::Text`] is escaped; [`ContentType::Html`] is written as it is.
     pub fn append(&mut self, content: &str, content_type: ContentType) {
         self.appended.push((content.to_owned(), content_type));
+    }
+}
+
+/// The switch of a stream to [pass-through](crate::streaming::MemoryLimitAction::PassThrough),
+/// where content can be appended. See
+/// [`on_pass_through`](crate::StreamingSoup::on_pass_through).
+///
+/// # Examples
+///
+/// ```
+/// use scrape_core::{ContentType, StreamingSoup};
+///
+/// let mut streaming = StreamingSoup::new();
+/// streaming.on_pass_through(|pass| {
+///     pass.append("<!-- not rewritten from here -->", ContentType::Html);
+///     Ok(())
+/// });
+/// ```
+#[derive(Debug, Clone, Default)]
+pub struct StreamingPassThrough {
+    appended: Vec<(String, ContentType)>,
+}
+
+impl StreamingPassThrough {
+    /// Writes `content` after all rewritten output and before the first unchanged byte, after
+    /// earlier appends.
+    ///
+    /// [`ContentType::Text`] is escaped; [`ContentType::Html`] is written as it is.
+    ///
+    /// The switch can fall inside a comment, a tag or raw text such as a script, so appended
+    /// content is not guaranteed to be read as markup, and a marker such as `<!-- cut -->` can
+    /// end a comment early and expose its content. To be certain, use the handler only as a
+    /// signal and append nothing.
+    ///
+    /// Never append untrusted data: escaping does not make it safe there, and inside a script
+    /// [`ContentType::Text`] runs as code.
+    pub fn append(&mut self, content: &str, content_type: ContentType) {
+        self.appended.push((content.to_owned(), content_type));
+    }
+}
+
+/// The bail-out hook of the rewriter, which runs the pass-through handlers in registration order.
+///
+/// The hook cannot fail, so the error of a handler is left in `failure`, and nothing is appended.
+pub(super) fn pass_through_hook(
+    mut handlers: Vec<PassThroughFn>,
+    failure: Arc<Mutex<Option<Error>>>,
+) -> impl FnMut(&RewritingError, &mut BailOut<'_>) + Send + 'static {
+    move |_, bail_out| {
+        let mut view = StreamingPassThrough::default();
+        let mut handlers = std::mem::take(&mut handlers).into_iter();
+        match handlers.try_for_each(|handler| handler(&mut view)) {
+            Ok(()) => {
+                for (content, content_type) in view.appended {
+                    bail_out.append(&content, content_type.into());
+                }
+            }
+            Err(error) => {
+                *failure.lock().unwrap_or_else(PoisonError::into_inner) = Some(error);
+            }
+        }
     }
 }
 

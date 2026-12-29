@@ -43,9 +43,7 @@ fn assert_usage_error(args: &[&str]) {
 }
 
 #[test]
-fn test_encoding_is_rejected_with_url_and_interactive() {
-    #[cfg(feature = "url")]
-    assert_usage_error(&["--encoding", "auto", "-u", "http://127.0.0.1:1/", "a"]);
+fn test_encoding_is_rejected_with_interactive() {
     assert_usage_error(&["--encoding", "auto", "-i", "a.html"]);
 }
 

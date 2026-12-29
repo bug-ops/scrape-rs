@@ -64,9 +64,9 @@ console.log(output.toString()); // <p><a href=/one rel="noopener">One</a></p>
 
 In WebAssembly the code is the same after `await init()`, with `Uint8Array` in and out (`new TextEncoder().encode(...)`).
 
-`on_text(selector, handler)` (`onText`) receives the text inside matching elements, as written in the source and possibly in several pieces. `on_doctype`, `on_comment` and `on_document_end` (`onDoctype`, `onComment`, `onDocumentEnd`) are the [document handlers](#doctype-comments-and-the-end-of-the-document): a comment has `text()`, `remove()` and `replace(content)`, and the end has `append(content)`. Their content takes `html=True` or `{ html: true }` as in the element methods.
+`on_text(selector, handler)` (`onText`) receives the text inside matching elements, as written in the source and possibly in several pieces. `on_end_tag(selector, handler)` (`onEndTag`) receives the [end tag](#text-and-end-tags) of a matching element, with `tag_name()` (`tagName()`), `before(content)` and `after(content)`; `on_pass_through(handler)` (`onPassThrough`) runs at the switch to [pass-through](#pass-through-at-the-limit) and gets an `append(content)`. `on_doctype`, `on_comment` and `on_document_end` (`onDoctype`, `onComment`, `onDocumentEnd`) are the [document handlers](#doctype-comments-and-the-end-of-the-document): a comment has `text()`, `remove()` and `replace(content)`, and the end has `append(content)`. All content takes `html=True` or `{ html: true }` as in the element methods, and each of these objects, like an element, can be used only inside its handler.
 
-Two options mirror the Rust configuration: `encoding` for the [label of the input](#encoding), and `pass_through_on_memory_limit` (`passThroughOnMemoryLimit`) to [pass the rest through](#pass-through-at-the-limit), after which `passed_through` (`passedThrough`) is true. The flag is false before the first `write`, is updated by every call and stays true once set; inside a handler it shows the value from before the current call. [End-tag handlers](#text-and-end-tags) exist in Rust only.
+Two options mirror the Rust configuration: `encoding` for the [label of the input](#encoding), and `pass_through_on_memory_limit` (`passThroughOnMemoryLimit`) to [pass the rest through](#pass-through-at-the-limit), after which `passed_through` (`passedThrough`) is true. The flag is false before the first `write`, is updated by every call and stays true once set; inside a handler it shows the value from before the current call.
 
 The element methods are those of the [Rust table](#rewrite-html), in the casing of the language (`getAttribute`, `setInnerContent`). Four things differ:
 
@@ -164,7 +164,33 @@ assert_eq!(*text.lock().expect("lock"), "Hello &amp; worldtwo");
 # Ok::<(), scrape_core::Error>(())
 ```
 
-`on_end_tag(selector, |name| ...)` runs when a matching element's end tag is seen. Void elements such as `<br>` and implicitly closed elements, such as an `<li>` ended by the next one, have no end tag and never reach it.
+`on_end_tag` runs when a matching element's end tag is seen. Void elements such as `<br>` and implicitly closed elements, such as an `<li>` ended by the next one, have no end tag and never reach it.
+
+The handler gets a `StreamingEndTag`: `tag_name()` is the lowercase name, `before(content, kind)` inserts at the end of the element's content and `after(content, kind)` right after the element. Several `before` calls appear in call order; a later `after` call lands closer to the end tag. What happens to these insertions when another handler removes or replaces the element is undefined.
+
+```rust
+use std::sync::mpsc;
+
+use scrape_core::{ContentType, StreamingSoup};
+
+let (sender, receiver) = mpsc::channel();
+let mut streaming = StreamingSoup::new();
+streaming.on_end_tag("p", |end| {
+    end.before(" (end)", ContentType::Text);
+    end.after("<hr>", ContentType::Html);
+    Ok(())
+})?;
+
+let mut processor = streaming.start_with_output(move |bytes| {
+    sender.send(bytes.to_vec()).expect("receiver alive");
+});
+processor.write(b"<p>a</p>")?;
+processor.end()?;
+
+let output = String::from_utf8(receiver.iter().flatten().collect())?;
+assert_eq!(output, "<p>a (end)</p><hr>");
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 ## Rewrite HTML
 
@@ -317,7 +343,7 @@ Two things count against the limit:
 - every element that has not had its own end tag so far, up to 128 bytes each, whether or not a selector matches it;
 - an unfinished token that a handler has to see whole, held across chunks: a tag that a selector can match, or a comment inside an element with a text handler. With `on_comment` every comment is held, and with `on_doctype` every doctype.
 
-The length of the document alone does not count. HTML that omits optional end tags does: about 524,000 open elements reach the default, for example that many `<li>x` in one list. A very large tag, such as one with a huge inline `data:` URL, can reach it too. Raise the limit for such input:
+The length of the document alone does not count. HTML that omits optional end tags does: about 524,000 open elements reach the default, for example that many `<li>x` in one list. A very large tag, such as one with a huge inline `data:` URL, can reach it too when it arrives in more than one chunk. At most a quarter of the limit is preallocated for the parsing buffer, so a limit below about 4 KiB can be too small for any input. Raise the limit for such input:
 
 ```rust
 use scrape_core::{StreamingConfig, StreamingSoup};
@@ -328,7 +354,40 @@ let _streaming = StreamingSoup::with_config(config);
 
 ### Pass through at the limit
 
-With `on_memory_limit(MemoryLimitAction::PassThrough)`, everything accepted and not yet written goes to the output unchanged at the limit, later chunks go straight through, `write` and `end` succeed, and no handler runs again, `on_document_end` included. `stats().passed_through` tells that it happened.
+With `on_memory_limit(MemoryLimitAction::PassThrough)`, everything accepted and not yet written goes to the output unchanged at the limit, later chunks go straight through, `write` and `end` succeed, and no element, text or document handler runs again, `on_document_end` included. `stats().passed_through` tells that it happened.
+
+To act at the switch itself, register `on_pass_through`. It runs once, inside the `write` or `end` that reaches the limit, and only with this option; several handlers run in registration order. If it returns an error, that call fails with it and the stream is unusable. In Rust the held input has by then reached the sink; in Python, Node.js and WebAssembly the failing call raises and returns no output.
+
+```rust
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+use scrape_core::{MemoryLimitAction, StreamingConfig, StreamingSoup};
+
+let switched = Arc::new(AtomicBool::new(false));
+let config =
+    StreamingConfig::new().max_memory(4096).on_memory_limit(MemoryLimitAction::PassThrough);
+let mut streaming = StreamingSoup::with_config(config);
+streaming.on_element("a", |_| Ok(()))?;
+let flag = Arc::clone(&switched);
+streaming.on_pass_through(move |_| {
+    flag.store(true, Ordering::Relaxed);
+    Ok(())
+});
+
+let mut processor = streaming.start();
+processor.write(b"<a>1</a><a title='")?;
+assert!(!switched.load(Ordering::Relaxed));
+processor.write(&[b'x'; 8192])?;
+assert!(switched.load(Ordering::Relaxed));
+# Ok::<(), scrape_core::Error>(())
+```
+
+The handler's argument can `append(content, kind)`, which writes before the first unchanged byte. The switch can fall inside a comment, a tag or raw text such as a script, so appended content is not guaranteed to be read as markup, and a marker such as `<!-- cut -->` can end a comment early and expose its content. To be certain, use the handler only as a signal and append nothing.
+
+**Warning:** never append untrusted data: escaping does not make it safe there, and inside a script `ContentType::Text` runs as code.
 
 Without edits the output equals the input, except for text that a text handler reads: it is decoded and encoded again, so bytes that are malformed in the encoding, or are not the usual spelling of their character there, are not preserved. What is emitted of an element that a handler was removing or replacing at that moment is undefined.
 

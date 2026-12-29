@@ -180,3 +180,12 @@ flowchart TD
 **Dependencies**: T-NODE-003
 **Files**: `crates/scrape-node/tests/acceptance.test.js`
 **Complexity**: low
+
+## Change url-encoding-streaming-handlers (2026-12-29)
+
+### T-NODE-018: Streaming end tag and pass-through handlers (#458, #459)
+**Spec reference**: [[spec#FR-NODE-027]]
+**Acceptance criteria**:
+- [x] Both handlers work and their objects fail after the handler returns
+- [x] Declarations carry the pass-through limits
+**Files**: `crates/scrape-node/src/`, `index.d.ts`, `index.js`

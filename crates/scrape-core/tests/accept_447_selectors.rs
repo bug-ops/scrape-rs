@@ -122,8 +122,8 @@ fn test_on_end_tag_runs_only_for_verified_elements() {
     let sink = Arc::clone(&names);
     let mut streaming = StreamingSoup::new();
     streaming
-        .on_end_tag(r#"[title="A & B"]"#, move |name| {
-            sink.lock().expect("lock").push(name.to_owned());
+        .on_end_tag(r#"[title="A & B"]"#, move |end| {
+            sink.lock().expect("lock").push(end.tag_name().to_owned());
             Ok(())
         })
         .expect("selector");

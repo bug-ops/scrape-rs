@@ -94,6 +94,8 @@ mod selector;
 mod specificity;
 mod text;
 
+#[cfg(feature = "streaming")]
+pub(crate) use compiled::Comparison;
 pub use compiled::{CompiledSelector, compile_selector};
 pub use error::{QueryError, QueryResult};
 pub use explain::{OptimizationHint, SelectorExplanation, explain, explain_with_document};

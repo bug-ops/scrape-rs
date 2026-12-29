@@ -20,10 +20,11 @@ use crate::{
     Error, Result,
     streaming::{
         MemoryLimitAction, StreamingComment, StreamingConfig, StreamingDoctype,
-        StreamingDocumentEnd, StreamingElement, StreamingFailure,
-        document::DocumentHandlers,
+        StreamingDocumentEnd, StreamingElement, StreamingEndTag, StreamingFailure,
+        StreamingPassThrough,
+        document::{DocumentHandlers, PassThroughFn, pass_through_hook},
         handlers::{Handler, Registration},
-        selector::{StreamingSelector, Verification},
+        selector::{StartTags, StreamingSelector, Verification},
     },
 };
 
@@ -68,6 +69,14 @@ const MAX_PREALLOCATED_BUFFER: usize = 1 << 20;
 type Sink = Box<dyn FnMut(&[u8]) + Send>;
 type Rewriter = HtmlRewriter<'static, Sink>;
 type SharedSink = Arc<Mutex<Sink>>;
+
+/// What a stream that passes through at the memory limit keeps beside its rewriter.
+struct Bypass {
+    /// The output, which takes over from the rewriter.
+    sink: SharedSink,
+    /// What a pass-through handler returned; the rewriter's hook gives it no way back.
+    failure: Arc<Mutex<Option<Error>>>,
+}
 type ContentHandlers = ElementContentHandlers<'static, SendHandlerTypes>;
 
 /// Everything registered before the first write.
@@ -75,6 +84,7 @@ type ContentHandlers = ElementContentHandlers<'static, SendHandlerTypes>;
 struct Handlers {
     elements: Vec<Registration>,
     document: DocumentHandlers,
+    pass_through: Vec<PassThroughFn>,
 }
 
 /// Data owned while handlers are being registered.
@@ -124,9 +134,10 @@ enum Stage {
     Unbuilt(Box<Unbuilt>),
     Rewriting {
         rewriter: Box<Rewriter>,
-        /// The output, kept beside the rewriter if it takes over at the memory limit.
-        bypass: Option<SharedSink>,
+        /// Present if the output takes over at the memory limit.
+        bypass: Option<Bypass>,
         max_memory: usize,
+        start_tags: Arc<Mutex<StartTags>>,
     },
     /// The memory limit was reached and the rest of the input is copied to the output.
     PassingThrough(SharedSink),
@@ -172,11 +183,11 @@ impl Unbuilt {
     fn build(self, head: &[u8]) -> Result<Stage> {
         let Self { config, handlers, counters, sink, .. } = self;
         let encoding = declared_encoding(head, config.encoding.as_deref())?;
-        let (sink, bypass): (Sink, Option<SharedSink>) = match config.on_memory_limit {
+        let (sink, bypass): (Sink, Option<Bypass>) = match config.on_memory_limit {
             MemoryLimitAction::Fail => (sink, None),
             MemoryLimitAction::PassThrough => {
                 let shared = Arc::new(Mutex::new(sink));
-                let bypass = Arc::clone(&shared);
+                let bypass = Bypass { sink: Arc::clone(&shared), failure: Arc::default() };
                 (Box::new(move |bytes: &[u8]| emit(&shared, bytes)), Some(bypass))
             }
         };
@@ -185,9 +196,10 @@ impl Unbuilt {
             .with_strict(config.strict_mode)
             .with_memory_settings(
                 MemorySettings::new()
-                    // `lol_html` asserts that the preallocation fits in the limit.
+                    // `lol_html` counts the preallocation against the limit and asserts that it
+                    // fits, so it gets a share that leaves room for the rest.
                     .with_preallocated_parsing_buffer_size(
-                        config.buffer_size.min(MAX_PREALLOCATED_BUFFER).min(config.max_memory),
+                        config.buffer_size.min(MAX_PREALLOCATED_BUFFER).min(config.max_memory / 4),
                     )
                     .with_max_allowed_memory_usage(config.max_memory)
                     .with_graceful_bail_out_on_memory_limit_exceeded(bypass.is_some()),
@@ -198,12 +210,16 @@ impl Unbuilt {
         }
         // Every verification is registered before every handler, so that it sees the element
         // as the input has it, before any handler edits it.
+        let verifications =
+            handlers.elements.iter().filter_map(|(selector, _)| selector.verification.as_ref());
+        let start_tags = Arc::new(Mutex::new(StartTags::new(verifications)));
         let mut registrations = Vec::with_capacity(handlers.elements.len());
         for (StreamingSelector { matched, verification }, handler) in handlers.elements {
             let verdict = verification.as_ref().map(|_| Verdict::default());
             if let Some((verification, verdict)) = verification.zip(verdict.clone()) {
                 let count_open = matches!(handler, Handler::Text(_));
-                let verifying = verifying_handler(verification, verdict, count_open);
+                let verifying =
+                    verifying_handler(verification, Arc::clone(&start_tags), verdict, count_open);
                 settings = settings
                     .append_element_content_handler((Cow::Owned(matched.clone()), verifying));
             }
@@ -225,11 +241,16 @@ impl Unbuilt {
         if let Some(document_handlers) = handlers.document.into_content_handlers() {
             settings = settings.append_document_content_handler(document_handlers);
         }
+        if let Some(bypass) = &bypass {
+            let hook = pass_through_hook(handlers.pass_through, Arc::clone(&bypass.failure));
+            settings = settings.append_bail_out_handler(hook);
+        }
 
         Ok(Stage::Rewriting {
             rewriter: Box::new(Rewriter::new(settings, sink)),
             bypass,
             max_memory: config.max_memory,
+            start_tags,
         })
     }
 }
@@ -251,16 +272,17 @@ impl Stage {
                     unbuilt.build(&head)?.write(&head)
                 }
             }
-            Self::Rewriting { mut rewriter, bypass, max_memory } => match rewriter.write(chunk) {
-                Ok(()) => Ok(Self::Rewriting { rewriter, bypass, max_memory }),
-                // The rewriter has already flushed what it held to the output.
-                Err(error) => match (error, bypass) {
-                    (RewritingError::MemoryLimitExceeded(_), Some(sink)) => {
-                        Ok(Self::PassingThrough(sink))
+            Self::Rewriting { mut rewriter, bypass, max_memory, start_tags } => {
+                match rewriter.write(chunk) {
+                    Ok(()) => {
+                        start_tags.lock().unwrap_or_else(PoisonError::into_inner).forget();
+                        Ok(Self::Rewriting { rewriter, bypass, max_memory, start_tags })
                     }
-                    (error, _) => Err(rewriting_error(error, max_memory)),
-                },
-            },
+                    Err(error) => {
+                        pass_through_after(error, bypass, max_memory).map(Self::PassingThrough)
+                    }
+                }
+            }
             Self::PassingThrough(sink) => {
                 emit(&sink, chunk);
                 Ok(Self::PassingThrough(sink))
@@ -276,10 +298,9 @@ impl Stage {
                 let stage = unbuilt.build(&head)?;
                 if head.is_empty() { stage.end() } else { stage.write(&head)?.end() }
             }
-            Self::Rewriting { rewriter, bypass, max_memory } => match rewriter.end() {
+            Self::Rewriting { rewriter, bypass, max_memory, .. } => match rewriter.end() {
                 Ok(()) => Ok(false),
-                Err(RewritingError::MemoryLimitExceeded(_)) if bypass.is_some() => Ok(true),
-                Err(error) => Err(rewriting_error(error, max_memory)),
+                Err(error) => pass_through_after(error, bypass, max_memory).map(|_| true),
             },
             Self::PassingThrough(_) => Ok(true),
         }
@@ -422,8 +443,10 @@ impl StreamingSoup<state::Idle> {
 
     /// Registers a handler for the end tags of elements matching the given selector.
     ///
-    /// Void and implicitly closed elements have no end tag and never reach the handler.
-    /// Selectors are matched as for [`on_element`](Self::on_element).
+    /// The handler runs once per matching element, with its own end tag, and can
+    /// [insert](StreamingEndTag) content around it. Void and implicitly closed elements have no
+    /// end tag and never reach the handler. Selectors are matched as for
+    /// [`on_element`](Self::on_element).
     ///
     /// # Errors
     ///
@@ -435,15 +458,15 @@ impl StreamingSoup<state::Idle> {
     /// use scrape_core::StreamingSoup;
     ///
     /// let mut streaming = StreamingSoup::new();
-    /// streaming.on_end_tag("div", |name| {
-    ///     println!("{name}");
+    /// streaming.on_end_tag("div", |end| {
+    ///     println!("{}", end.tag_name());
     ///     Ok(())
     /// })?;
     /// # Ok::<(), scrape_core::Error>(())
     /// ```
     pub fn on_end_tag<F>(&mut self, selector: &str, handler: F) -> Result<&mut Self>
     where
-        F: FnMut(&str) -> Result<()> + Send + 'static,
+        F: FnMut(&mut StreamingEndTag) -> Result<()> + Send + 'static,
     {
         self.register(selector, Handler::EndTag(Box::new(handler)))
     }
@@ -519,6 +542,57 @@ impl StreamingSoup<state::Idle> {
         self
     }
 
+    /// Registers a handler that runs once, at the switch to
+    /// [pass-through](MemoryLimitAction::PassThrough), inside the
+    /// [`write`](StreamingSoup::write) or [`end`](StreamingSoup::end) that reaches the memory
+    /// limit. No other handler runs after it.
+    ///
+    /// It never runs with [`MemoryLimitAction::Fail`]. Several handlers run in registration
+    /// order. If one returns an error, the call returns it, nothing is appended, and the stream
+    /// is unusable; the input held so far has still reached the output.
+    ///
+    /// The switch can fall inside a comment, a tag or raw text such as a script, so
+    /// [appended](StreamingPassThrough::append) content is not guaranteed to be read as markup,
+    /// and a marker such as `<!-- cut -->` can end a comment early and expose its content. To be
+    /// certain, use the handler only as a signal and append nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::{
+    ///     Arc,
+    ///     atomic::{AtomicBool, Ordering},
+    /// };
+    ///
+    /// use scrape_core::{StreamingConfig, StreamingSoup, streaming::MemoryLimitAction};
+    ///
+    /// let config =
+    ///     StreamingConfig::new().max_memory(4096).on_memory_limit(MemoryLimitAction::PassThrough);
+    /// let mut streaming = StreamingSoup::with_config(config);
+    /// streaming.on_element("a", |el| el.set_attribute("rel", "noopener"))?;
+    ///
+    /// let incomplete = Arc::new(AtomicBool::new(false));
+    /// let flag = Arc::clone(&incomplete);
+    /// streaming.on_pass_through(move |_| {
+    ///     flag.store(true, Ordering::Relaxed);
+    ///     Ok(())
+    /// });
+    ///
+    /// let mut processor = streaming.start();
+    /// processor.write(b"<a>1</a><a title='")?;
+    /// assert!(!incomplete.load(Ordering::Relaxed));
+    /// processor.write("y".repeat(8192).as_bytes())?;
+    /// assert!(incomplete.load(Ordering::Relaxed));
+    /// # Ok::<(), scrape_core::Error>(())
+    /// ```
+    pub fn on_pass_through<F>(&mut self, handler: F) -> &mut Self
+    where
+        F: FnOnce(&mut StreamingPassThrough) -> Result<()> + Send + 'static,
+    {
+        self.data.handlers.pass_through.push(Box::new(handler));
+        self
+    }
+
     /// Starts the streaming parser, discarding the rewritten output.
     #[must_use]
     pub fn start(self) -> StreamingSoup<state::Processing> {
@@ -573,11 +647,12 @@ impl StreamingSoup<state::Idle> {
 
 fn verifying_handler(
     verification: Verification,
+    start_tags: Arc<Mutex<StartTags>>,
     verdict: Verdict,
     count_open: bool,
 ) -> ContentHandlers {
     ContentHandlers::default().element(move |el: &mut Element<'_, '_>| {
-        let holds = verification.holds(el);
+        let holds = verification.matches(el, &start_tags);
         verdict.current.store(holds, Ordering::Relaxed);
         // Elements without content have no end tag handlers, and no text to count them for.
         if holds
@@ -646,13 +721,31 @@ fn end_tag_handler(
                 let name = end_tag.name();
                 // `lol_html` also runs this on the end tag of an ancestor that closes the element.
                 if name == element_name {
-                    (handler.lock().unwrap_or_else(PoisonError::into_inner))(&name)?;
+                    let mut view = StreamingEndTag::new(name);
+                    (handler.lock().unwrap_or_else(PoisonError::into_inner))(&mut view)?;
+                    view.apply(end_tag);
                 }
                 Ok(())
             }));
         }
         Ok(())
     })
+}
+
+/// The output of a stream that goes on unchanged after `error` of its rewriter, or why it fails.
+fn pass_through_after(
+    error: RewritingError,
+    bypass: Option<Bypass>,
+    max_memory: usize,
+) -> Result<SharedSink> {
+    match (error, bypass) {
+        // The rewriter has already run the hook and flushed what it held to the output.
+        (RewritingError::MemoryLimitExceeded(_), Some(Bypass { sink, failure })) => {
+            let failure = failure.lock().unwrap_or_else(PoisonError::into_inner).take();
+            failure.map_or(Ok(sink), Err)
+        }
+        (error, _) => Err(rewriting_error(error, max_memory)),
+    }
 }
 
 /// Returns a handler's own error unchanged and wraps everything else.
@@ -702,7 +795,8 @@ impl StreamingSoup<state::Processing> {
     ///
     /// From then on no handler runs, so a caller that depends on its handlers can stop feeding
     /// the stream here instead of learning it from [`StreamingStats::passed_through`] after
-    /// [`end`](Self::end).
+    /// [`end`](Self::end). [`on_pass_through`](Self::on_pass_through) reports the switch from
+    /// inside the call that makes it.
     ///
     /// # Examples
     ///
@@ -710,13 +804,14 @@ impl StreamingSoup<state::Processing> {
     /// use scrape_core::{StreamingConfig, StreamingSoup, streaming::MemoryLimitAction};
     ///
     /// let config =
-    ///     StreamingConfig::new().max_memory(1024).on_memory_limit(MemoryLimitAction::PassThrough);
+    ///     StreamingConfig::new().max_memory(4096).on_memory_limit(MemoryLimitAction::PassThrough);
     /// let mut streaming = StreamingSoup::with_config(config);
     /// streaming.on_element("a", |_| Ok(()))?;
     /// let mut processor = streaming.start();
     /// assert!(!processor.passed_through());
     ///
-    /// processor.write(format!("<a title='{}", "x".repeat(4096)).as_bytes())?;
+    /// processor.write(b"<a title='")?;
+    /// processor.write("x".repeat(8192).as_bytes())?;
     /// assert!(processor.passed_through());
     /// # Ok::<(), scrape_core::Error>(())
     /// ```
@@ -786,6 +881,21 @@ mod tests {
         let config = StreamingConfig::new().buffer_size(16384);
         let streaming = StreamingSoup::with_config(config);
         assert_eq!(streaming.data.config.buffer_size, 16384);
+    }
+
+    #[test]
+    fn test_decoded_start_tag_is_dropped_when_write_returns() {
+        let mut streaming = StreamingSoup::new();
+        streaming.on_element(r#"[title="&"]"#, |_| Ok(())).unwrap();
+        let mut processor = streaming.start();
+
+        processor.write(br#"<p title="&amp;">"#).unwrap();
+
+        assert_eq!(processor.data.counters.elements.load(Ordering::Relaxed), 1);
+        let Some(Stage::Rewriting { start_tags, .. }) = &processor.data.stage else {
+            panic!("the stream is rewriting");
+        };
+        assert!(start_tags.lock().unwrap().is_empty());
     }
 
     #[test]

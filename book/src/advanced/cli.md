@@ -162,11 +162,11 @@ scrape --encoding windows-1251 h1 russian.html
 
 With `auto`, a byte order mark or a `meta` declaration decides; otherwise the input is read as UTF-8 if valid and as windows-1252 if not. A label wins over `meta` and loses to a byte order mark, and an unknown label is ignored. Standard output never mentions the encoding; to see it, set `RUST_LOG=scrape=debug` and read standard error.
 
-`--encoding` cannot be combined with `--url`, `-i`, `--explain` or `--xml`.
+A page fetched with `--url` is decoded this way [without the option](#step-6-fetch-from-a-url). `--encoding` cannot be combined with `-i`, `--stream`, `--explain` or `--xml`.
 
 ## XML input
 
-`--xml` reads the inputs as XML, for feeds and sitemaps. Files and standard input have to be UTF-8; a `text/*` response fetched with `--url` is first decoded by the `charset` in its `Content-Type` header.
+`--xml` reads the inputs as XML, for feeds and sitemaps. Files and standard input have to be UTF-8. A page fetched with `--url` is decoded by its byte order mark or the `charset` in its `Content-Type` header, else as UTF-8; its XML declaration is not read.
 
 ```bash
 curl -s https://example.com/sitemap.xml | scrape --xml loc
@@ -209,7 +209,10 @@ Compared with the normal mode:
 ```bash
 scrape -u https://example.com title
 scrape -u https://example.com --timeout 10 'h1'
+scrape -u https://example.com --encoding windows-1251 'h1'
 ```
+
+The page is decoded as a browser would: by a byte order mark, else the `charset` in the `Content-Type` header, else a `<meta charset>` declaration, else as UTF-8 if valid and as windows-1252 if not. `--encoding` with a label overrides the header and `meta`, for a server that declares the wrong charset. A header charset that cannot be honored, and XML with bytes that are invalid in its encoding, fail with exit code `2`. In HTML such bytes become U+FFFD and the run goes on. The [exact rules](../reference/cli-options.md#fetching-urls) are in the reference.
 
 `--url` replaces file input, so combining it with files is an error. The fetch fails (exit code `2`) when the server answers with status 400 or above, the timeout expires, or the body is larger than 10 MiB. `--timeout` is in seconds (default 30, at most 86400). A redirect from `https` to plain `http` is refused. URL support is the `url` feature of `scrape-cli`, enabled by default.
 

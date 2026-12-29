@@ -1,9 +1,12 @@
 //! Interactive REPL mode for the CLI.
 
-use std::io::{self, BufRead, Write};
+use std::{
+    fmt::Display,
+    io::{self, BufRead, Write},
+};
 
 use rustyline::{DefaultEditor, error::ReadlineError};
-use scrape_core::{ParseError, Soup, Tag, query::explain};
+use scrape_core::{Soup, Tag, query::explain};
 
 #[cfg(feature = "url")]
 use crate::fetch::{FetchConfig, fetch_url};
@@ -57,14 +60,9 @@ impl Repl {
         self
     }
 
-    /// Parses `text` and makes it the current document.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`ParseError`] if the text exceeds the parser limits; the document is kept.
-    pub fn set_document(&mut self, text: &str) -> Result<(), ParseError> {
-        self.soup = Some(self.markup.parse(text)?);
-        Ok(())
+    /// Makes `soup` the current document.
+    pub fn set_document(&mut self, soup: Soup) {
+        self.soup = Some(soup);
     }
 
     /// Loads a document into the REPL.
@@ -75,9 +73,23 @@ impl Repl {
     ///
     /// Returns an I/O error if writing the confirmation fails.
     pub fn load(&mut self, text: &str, out: &mut impl Write) -> io::Result<()> {
+        let parsed = self.markup.parse(text);
+        self.adopt(parsed, text.len(), out)
+    }
+
+    /// Takes over a document parsed from `bytes` bytes, or reports why there is none.
+    fn adopt<E: Display>(
+        &mut self,
+        parsed: Result<Soup, E>,
+        bytes: usize,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
         let language = self.markup.name();
-        match self.set_document(text) {
-            Ok(()) => writeln!(out, "Loaded {} bytes of {language}", text.len()),
+        match parsed {
+            Ok(soup) => {
+                self.set_document(soup);
+                writeln!(out, "Loaded {bytes} bytes of {language}")
+            }
             Err(e) => writeln!(out, "Error parsing {language}: {e}"),
         }
     }
@@ -203,7 +215,10 @@ impl Repl {
             return writeln!(out, "Usage: :url <url>");
         }
         match fetch_url(url, &self.fetch) {
-            Ok(html) => self.load(&html, out),
+            Ok(page) => {
+                let parsed = self.markup.parse_page(&page, None);
+                self.adopt(parsed, page.body.len(), out)
+            }
             Err(e) => writeln!(out, "Error fetching URL: {e}"),
         }
     }

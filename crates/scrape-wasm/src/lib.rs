@@ -36,7 +36,8 @@ pub use config::SoupConfig;
 pub use selector::CompiledSelector;
 pub use soup::Soup;
 pub use streaming::{
-    StreamingComment, StreamingDoctype, StreamingDocumentEnd, StreamingElement, StreamingSoup,
+    StreamingComment, StreamingDoctype, StreamingDocumentEnd, StreamingElement, StreamingEndTag,
+    StreamingPassThrough, StreamingSoup,
 };
 pub use tag::Tag;
 

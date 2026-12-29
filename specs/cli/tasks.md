@@ -260,3 +260,19 @@ flowchart LR
 **Dependencies**: T-CLI-003
 **Files**: `crates/scrape-cli/src/main.rs`
 **Complexity**: low
+
+## Change url-encoding-streaming-handlers (2026-12-29)
+
+### T-CLI-023: Fetch raw bytes and decode by the page's encoding (#461-#464)
+**Spec reference**: [[spec#FR-CLI-040]], [[spec#FR-CLI-047]], [[spec#FR-CLI-055]]
+**Acceptance criteria**:
+- [x] An unsupported header charset exits 2
+- [x] `meta`, BOM, `--encoding` and header charset decide in the order of FR-CLI-040 for any content type
+- [x] A transcoded body keeps its last character
+**Files**: `fetch.rs`, `input.rs`, `repl.rs`, `Cargo.toml`
+
+### T-CLI-024: Exit 2 for every option conflict (#453)
+**Spec reference**: [[spec#FR-CLI-032]]
+**Acceptance criteria**:
+- [x] `--url` with files, `--strip`/`--separator` with `-o html` and `--stream` with another `-o` exit 2
+**Files**: `args.rs`

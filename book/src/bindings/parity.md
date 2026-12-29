@@ -27,7 +27,7 @@ All four libraries wrap the same Rust core, so they find the same elements and r
 | Parse a batch of bytes | `parallel::parse_batch_bytes(&docs, &options, &config)` | `parse_batch_bytes(docs, encoding=None, *, fallback=None, n_threads=None, config=None)` | `parseBatchBytes(docs, options?, config?)` | `parseBatchBytes(docs, options?, config?)` (sequential) |
 | Parse XML | `Soup::parse_xml(xml, config)` (feature `xml`) | `Soup.parse_xml(xml, config=None)` | `Soup.parseXml(xml, config?)` | `Soup.parseXml(xml, config?)` |
 | Stream | `StreamingSoup` (feature `streaming`) | `StreamingSoup` | `StreamingSoup` | `StreamingSoup` |
-| Stream handlers | `on_element`, `on_text`, `on_end_tag`, `on_doctype`, `on_comment`, `on_document_end` | same, without `on_end_tag` | `onElement`, `onText`, `onDoctype`, `onComment`, `onDocumentEnd` | same as Node.js |
+| Stream handlers | `on_element`, `on_text`, `on_end_tag`, `on_doctype`, `on_comment`, `on_document_end`, `on_pass_through` | same | `onElement`, `onText`, `onEndTag`, `onDoctype`, `onComment`, `onDocumentEnd`, `onPassThrough` | same as Node.js |
 | Stream encoding and pass-through | `StreamingConfig::encoding`, `on_memory_limit`, `stats().passed_through` | `encoding=`, `pass_through_on_memory_limit=`, `passed_through` | `encoding`, `passThroughOnMemoryLimit`, `passedThrough` | same as Node.js |
 | Async parse | n/a | n/a | `Soup.parseAsync`, `Soup.fromFileAsync`, `parseBatchAsync` | not available |
 | Version | n/a | `scrape_rs.__version__` | `version()` | `version()` |

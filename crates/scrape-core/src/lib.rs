@@ -146,8 +146,8 @@ pub use soup::Soup;
 #[cfg(feature = "streaming")]
 pub use streaming::{
     ContentType, DetachedElement, MemoryLimitAction, SlotRefusal, StreamSlot, StreamingComment,
-    StreamingConfig, StreamingDoctype, StreamingDocumentEnd, StreamingElement, StreamingFailure,
-    StreamingSoup, StreamingStats, state,
+    StreamingConfig, StreamingDoctype, StreamingDocumentEnd, StreamingElement, StreamingEndTag,
+    StreamingFailure, StreamingPassThrough, StreamingSoup, StreamingStats, state,
 };
 pub use tag::Tag;
 pub use text::TextOptions;

@@ -500,6 +500,63 @@ export declare class StreamingElement {
 }
 
 /**
+ * The end tag a handler of `StreamingSoup.onEndTag` receives.
+ *
+ * Its edits are applied when the handler returns. Every method throws once the handler has
+ * returned.
+ */
+export declare class StreamingEndTag {
+  /**
+   * Get the tag name, lowercased.
+   *
+   * # Errors
+   *
+   * Returns an error after the handler has returned, as every method of this class does.
+   */
+  tagName(): string
+  /**
+   * Insert content before the end tag.
+   *
+   * # Errors
+   *
+   * Returns an error if the options are rejected or the handler has returned.
+   */
+  before(content: string, options?: ContentOptions | undefined | null): void
+  /**
+   * Insert content after the end tag.
+   *
+   * # Errors
+   *
+   * Returns an error if the options are rejected or the handler has returned.
+   */
+  after(content: string, options?: ContentOptions | undefined | null): void
+}
+
+/**
+ * The switch to pass-through, as a handler of `StreamingSoup.onPassThrough` receives it.
+ *
+ * Every method throws once the handler has returned.
+ */
+export declare class StreamingPassThrough {
+  /**
+   * Write content before the first unchanged byte.
+   *
+   * The switch can fall inside a comment, a tag or raw text such as a script, so appended
+   * content is not guaranteed to be read as markup, and a marker such as `<!-- cut -->` can
+   * end a comment early and expose its content. To be certain, use the handler only as a
+   * signal and append nothing.
+   *
+   * Never append untrusted data: escaping does not make it safe there, and inside a script
+   * even escaped text runs as code.
+   *
+   * # Errors
+   *
+   * Returns an error if the options are rejected or the handler has returned.
+   */
+  append(content: string, options?: ContentOptions | undefined | null): void
+}
+
+/**
  * Parses and rewrites HTML chunk by chunk without building a document.
  *
  * Register the handlers, write the chunks, then call `end`. The bytes that `write` and `end`
@@ -562,6 +619,37 @@ export declare class StreamingSoup {
    * Returns an error if the selector is rejected or a chunk has been written already.
    */
   onText(selector: string, handler: (text: string) => void): void
+  /**
+   * Call `handler` at the end tag of every element that matches the selector.
+   *
+   * Void and implicitly closed elements have no end tag. The handler must be synchronous, as
+   * for `onElement`.
+   *
+   * @param selector - CSS selector, as for `onElement`
+   * @param handler - Called with the end tag, which can be used only until it returns
+   *
+   * # Errors
+   *
+   * Returns an error if the selector is rejected or a chunk has been written already.
+   */
+  onEndTag(selector: string, handler: (end: StreamingEndTag) => void): void
+  /**
+   * Call `handler` once, when the memory limit makes the stream pass through.
+   *
+   * It runs inside the `write` or `end` that reaches the limit, only with
+   * `passThroughOnMemoryLimit`. The switch can fall inside a comment, a tag or raw text such
+   * as a script, so appended content is not guaranteed to be read as markup, and a marker such
+   * as `<!-- cut -->` can end a comment early and expose its content. To be certain, use the
+   * handler only as a signal and append nothing.
+   *
+   * @param handler - Synchronous; called with the switch, which can be used only until it
+   *   returns
+   *
+   * # Errors
+   *
+   * Returns an error if a chunk has been written already.
+   */
+  onPassThrough(handler: (pass: StreamingPassThrough) => void): void
   /**
    * Call `handler` for the doctype declaration.
    *
@@ -1004,8 +1092,8 @@ export interface SoupConfig {
 /** Options of a `StreamingSoup`. */
 export interface StreamingOptions {
   /**
-   * Limit of the memory the parser holds, in bytes, an integer from 0 to 4294967295.
-   * Default: 67108864
+   * Limit of the memory the parser holds, in bytes, an integer from 0 to 4294967295. A limit
+   * below about 4 KiB can be too small even for a short document. Default: 67108864
    */
   maxMemory?: number
   /**
@@ -1016,8 +1104,8 @@ export interface StreamingOptions {
   encoding?: string
   /**
    * At the memory limit, copy the rest of the input to the output unchanged instead of
-   * failing. No handler runs on the rest, so do not use it with handlers that remove unsafe
-   * content. Default: false
+   * failing. No handler runs on the rest except `onPassThrough`, so do not use it with
+   * handlers that remove unsafe content. Default: false
    */
   passThroughOnMemoryLimit?: boolean
 }

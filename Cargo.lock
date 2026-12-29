@@ -1539,6 +1539,7 @@ dependencies = [
  "assert_cmd",
  "clap",
  "csv",
+ "encoding_rs",
  "predicates",
  "rayon",
  "rustyline",
@@ -2001,7 +2002,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b019e091c7f0b7d69ff216293c10bfaffc2073516b55ee4bb38e897fbed17559"
 dependencies = [
  "base64",
- "encoding_rs",
  "flate2",
  "log",
  "percent-encoding",

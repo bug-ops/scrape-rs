@@ -247,6 +247,35 @@ fn bench_value_selectors(c: &mut Criterion) {
     group.finish();
 }
 
+/// Many selectors on distinct attributes: the cost of a start tag must not grow with them.
+#[cfg(feature = "streaming")]
+fn bench_many_registrations(c: &mut Criterion) {
+    let mut group = c.benchmark_group("streaming_many_registrations");
+
+    for count in [16, 64] {
+        let selectors: Vec<String> = (0..count).map(|i| format!(r#"[data-k{i}="v"]"#)).collect();
+        for (fixture, value) in [("plain", "v"), ("ampersand", "v&amp;")] {
+            let records: Vec<String> =
+                (0..1024).map(|i| format!(r#"<p data-k{}="{value}">x</p>"#, i % count)).collect();
+            let input = records.concat();
+            group.throughput(Throughput::Bytes(input.len() as u64));
+            group.bench_with_input(BenchmarkId::new(fixture, count), &input, |b, input| {
+                b.iter(|| {
+                    let mut streaming = StreamingSoup::new();
+                    for selector in &selectors {
+                        streaming.on_element(selector, |_el| Ok(())).unwrap();
+                    }
+                    let mut processor = streaming.start();
+                    processor.write(black_box(input.as_bytes())).unwrap();
+                    black_box(processor.end().unwrap());
+                });
+            });
+        }
+    }
+
+    group.finish();
+}
+
 #[cfg(feature = "streaming")]
 criterion_group!(
     benches,
@@ -256,6 +285,7 @@ criterion_group!(
     bench_write_operations,
     bench_memory_overhead,
     bench_value_selectors,
+    bench_many_registrations,
 );
 
 #[cfg(not(feature = "streaming"))]

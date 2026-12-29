@@ -182,3 +182,44 @@ graph LR
 **Dependencies**: T-STRM-007
 **Files**: `streaming/config.rs`, `streaming/element.rs`
 **Complexity**: low
+
+## Change url-encoding-streaming-handlers (2026-12-29)
+
+### T-STRM-016: Keep room under a small memory limit (#454)
+**Spec reference**: [[spec#FR-STRM-004]], [[spec#FR-STRM-027]]
+**Acceptance criteria**:
+- [x] A short document fits a 4096-byte limit
+**Files**: `streaming/{parser,config}.rs`
+
+### T-STRM-017: Share the decoded start tag (#455)
+**Spec reference**: [[spec#FR-STRM-034]]
+**Acceptance criteria**:
+- [x] More registrations do not decode the element again
+- [x] No regression against main in the perf probes
+**Files**: `streaming/selector.rs`, `benches/streaming.rs`
+
+### T-STRM-018: Match raw NUL values (#456)
+**Spec reference**: [[spec#FR-STRM-034]]
+**Acceptance criteria**:
+- [x] Stream agrees with `Soup` for operands with U+FFFD
+**Files**: `streaming/selector.rs`, `query/compiled.rs`
+
+### T-STRM-019: Fuzz streaming setups (#457)
+**Spec reference**: [[spec#FR-STRM-031]]
+**Acceptance criteria**:
+- [x] Byte 1 selects the setup; output and pass-through assertions hold in a local run without a crash
+**Files**: `fuzz/fuzz_targets/streaming.rs`, `fuzz/seeds/streaming_fuzzer/`
+
+### T-STRM-020: End tag view (#458)
+**Spec reference**: [[spec#FR-STRM-036]]
+**Acceptance criteria**:
+- [x] `before` and `after` insert in the documented order
+- [x] Void and implicitly closed elements never reach the handler
+**Files**: `streaming/{element,parser}.rs`
+
+### T-STRM-021: Pass-through handler (#459)
+**Spec reference**: [[spec#FR-STRM-035]]
+**Acceptance criteria**:
+- [x] Runs once at the switch and appends between rewritten and unchanged output
+- [x] A handler error fails the call and the stream
+**Files**: `streaming/{document,parser}.rs`
