@@ -22,6 +22,7 @@ scrape-core = { version = "0.3", features = ["encoding", "parallel", "streaming"
 | `parallel` | `scrape_core::parallel::parse_batch*` for multi-core batch parsing |
 | `streaming` | `StreamingSoup`, a callback-based parser that builds no DOM |
 | `encoding` | `Soup::parse_bytes`, parsing of bytes in any encoding |
+| `xml` | `Soup::parse_xml` for feeds, sitemaps and other XML |
 | `full` | All of the above |
 
 See [Feature Flags](../reference/feature-flags.md) for details.

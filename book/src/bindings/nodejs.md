@@ -52,7 +52,7 @@ console.log(products);
 | `find`, `findAll`, `select` | method | `parent`, `children`, `nextSibling`, `prevSibling` | getter |
 | `findCompiled`, `selectCompiled` | method | `descendants`, `ancestors`, `parents`, `siblings`, `nextSiblings`, `prevSiblings`, `textNodes` | getter |
 | `selectText`, `selectAttr`, `toHtml()`, `getText(options?)` | method | `get(name)`, `attr(name)`, `hasAttr(name)`, `hasClass(name)`, `closest(sel)`, `matches(sel)`, `matchesCompiled(sel)`, `equals(other)` | method |
-| `Soup.fromFile(path, config?)`, `Soup.parseFragment(html, context?, config?)`, `Soup.fromBytes(data, options?, config?)` | static method | `find`, `findAll`, `select`, `selectText`, `selectAttr`, `getText`, `childrenByName`, `childrenByClass` | method |
+| `Soup.fromFile(path, config?)`, `Soup.parseFragment(html, context?, config?)`, `Soup.fromBytes(data, options?, config?)`, `Soup.parseFragmentBytes(data, options?, context?, config?)`, `Soup.parseXml(xml, config?)` | static method | `find`, `findAll`, `select`, `selectText`, `selectAttr`, `getText`, `childrenByName`, `childrenByClass` | method |
 | `encoding` | getter | | |
 
 `innerHTML` and `outerHTML` use the browser spelling, with capital `HTML`. `get` and `attr` are the same method, so you can use either.
@@ -75,7 +75,7 @@ try {
   soup.find('li:hover');
 } catch (error) {
   console.log(error.code);    // 'InvalidArg'
-  console.log(error.message); // 'invalid selector at line 1, column 9: unsupported pseudo-class or pseudo-element'
+  console.log(error.message); // 'invalid selector at line 1, column 4: unsupported pseudo-class or pseudo-element'
 }
 ```
 
@@ -137,9 +137,19 @@ const controller = new AbortController();
 const soup = await Soup.parseAsync(html, undefined, controller.signal);
 ```
 
-## Bytes and streaming
+## Bytes, XML and streaming
 
-`Soup.fromBytes(buffer, options?, config?)` detects the encoding and `soup.encoding` reports it; see [Parse bytes](../basics/parsing.md#parse-bytes). `StreamingSoup` rewrites or scans HTML chunk by chunk; see [Streaming Parser](../advanced/streaming.md#python-nodejs-and-webassembly).
+`Soup.fromBytes(buffer, options?, config?)` detects the encoding and `soup.encoding` reports it; see [Parse bytes](../basics/parsing.md#parse-bytes). `Soup.parseFragmentBytes` does the same for a fragment and `parseBatchBytes` for many documents, each decided on its own.
+
+```javascript
+import { Soup, parseBatchBytes } from '@fast-scrape/node';
+
+const bytes = Buffer.from([0x3c, 0x74, 0x64, 0x3e, 0xcf]); // <td> and one windows-1251 letter
+const cell = Soup.parseFragmentBytes(bytes, { encoding: 'windows-1251' }, 'tr');
+const soups = parseBatchBytes([bytes, bytes], { encoding: 'windows-1251' });
+```
+
+`Soup.parseXml(xml, config?)` reads [XML](../basics/parsing.md#parse-xml) with the names kept as written. `StreamingSoup` rewrites or scans HTML chunk by chunk; see [Streaming Parser](../advanced/streaming.md#python-nodejs-and-webassembly).
 
 ## Things to know
 

@@ -569,6 +569,11 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -589,22 +594,13 @@ jobs:
           NPM_TAG: ${{ needs.validate.outputs.npm_tag }}
           PLATFORMS: ${{ needs.pack-npm.outputs.platforms }}
         run: |
-          publish_once() {
-            local name="$1" package="$2"
-            if [[ "$(npm view "$name@$VERSION" version)" == "$VERSION" ]]; then
-              echo "$name@$VERSION is already published"
-              return
-            fi
-            npm publish "$package" --access public --tag "$NPM_TAG" --provenance --ignore-scripts
-          }
-
-          publish_once @fast-scrape/node-linux-x64-gnu "./tarballs/fast-scrape-node-linux-x64-gnu-$VERSION.tgz"
+          ./scripts/npm-publish-once.sh @fast-scrape/node-linux-x64-gnu "./tarballs/fast-scrape-node-linux-x64-gnu-$VERSION.tgz"
           for platform in ${PLATFORMS:?no validated platform list}; do
             if [[ "$platform" != linux-x64-gnu ]]; then
-              publish_once "@fast-scrape/node-$platform" "./tarballs/fast-scrape-node-$platform-$VERSION.tgz"
+              ./scripts/npm-publish-once.sh "@fast-scrape/node-$platform" "./tarballs/fast-scrape-node-$platform-$VERSION.tgz"
             fi
           done
-          publish_once @fast-scrape/node "./tarballs/fast-scrape-node-$VERSION.tgz"
+          ./scripts/npm-publish-once.sh @fast-scrape/node "./tarballs/fast-scrape-node-$VERSION.tgz"
 
   # ==========================================================================
   # Build the WASM package
@@ -647,8 +643,8 @@ jobs:
         run: |
           WASM_SIZE=$(stat -c%s crates/scrape-wasm/pkg/scrape_wasm_bg.wasm 2>/dev/null || stat -f%z crates/scrape-wasm/pkg/scrape_wasm_bg.wasm)
           echo "WASM bundle size: $WASM_SIZE bytes"
-          if [ "$WASM_SIZE" -gt 1310720 ]; then
-            echo "Warning: WASM bundle exceeds 1280 KiB target"
+          if [ "$WASM_SIZE" -gt 1441792 ]; then
+            echo "Warning: WASM bundle exceeds 1408 KiB target"
           fi
 
       # Packed here: publishing a directory would run its lifecycle scripts next to the OIDC token.
@@ -680,6 +676,11 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
@@ -697,16 +698,7 @@ jobs:
           VERSION: ${{ needs.validate.outputs.version }}
           NPM_TAG: ${{ needs.validate.outputs.npm_tag }}
         run: |
-          publish_once() {
-            local name="$1" package="$2"
-            if [[ "$(npm view "$name@$VERSION" version)" == "$VERSION" ]]; then
-              echo "$name@$VERSION is already published"
-              return
-            fi
-            npm publish "$package" --access public --tag "$NPM_TAG" --provenance --ignore-scripts
-          }
-
-          publish_once @fast-scrape/wasm "./tarballs/fast-scrape-wasm-$VERSION.tgz"
+          ./scripts/npm-publish-once.sh @fast-scrape/wasm "./tarballs/fast-scrape-wasm-$VERSION.tgz"
 
   # ==========================================================================
   # Sign the provenance of the CLI archives

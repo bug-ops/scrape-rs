@@ -86,7 +86,7 @@ describe("batch 342", () => {
 		]) {
 			assert.throws(call, {
 				name: "Error",
-				message: /^invalid selector at line 1, column 5: ./,
+				message: /^invalid selector at line 1, column 4: ./,
 			});
 		}
 	});

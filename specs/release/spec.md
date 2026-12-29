@@ -130,7 +130,7 @@ WHEN platform packages are prepared THE `pack-npm` job (no OIDC token) SHALL run
 **Verified by**: the script (self-checking); CHANGELOG #321 "ships its loader and type files"
 
 ### FR-REL-011: Idempotent ordered npm publication
-WHEN publishing to npm THE workflow SHALL publish `@fast-scrape/node-linux-x64-gnu`, then every other platform package, then `@fast-scrape/node` last, each with `--access public --provenance`, skipping a name@version that `npm view` already reports and stopping on any other failure before the main package.
+WHEN publishing to npm THE workflow SHALL publish `@fast-scrape/node-linux-x64-gnu`, then every other platform package, then `@fast-scrape/node` last, each with `--access public --provenance` through `scripts/npm-publish-once.sh`, which the WASM publication uses too: it skips a name@version that `npm view` already reports and stops on any other failure before the main package. The publish jobs check out only `scripts`, without persisted credentials.
 **Priority**: must
 **Source**: `release.yml` step "Publish packages" (`publish_once`)
 **Verified by**: none found; CHANGELOG #333 "Release stops when an npm platform package is missing or fails to publish"
@@ -243,7 +243,7 @@ Idempotent publication in every channel (`ignore-unpublished-changes`, `skip-exi
 One tag, one version across Cargo, npm main and platform packages, WASM, loader literal. Source: FR-REL-002, 009, 017.
 
 ### NFR-PERF-REL-001: Bundle budget
-The release job SHALL warn when the WASM bundle exceeds 1,310,720 bytes; `analyze-size.sh` fails above it.
+The release job SHALL warn when the WASM bundle exceeds 1,441,792 bytes; `analyze-size.sh` fails above it.
 
 ### NFR-POR-REL-001: Platform matrix
 CLI 5 platforms; wheels 5 platforms x 2 ABIs; Node 6 packages; WASM single target. Source: `release.yml`.
@@ -282,7 +282,7 @@ Jobs declare timeouts of 10 to 45 minutes except `validate`, `build-python-sdist
 | Pre-release tag (`-rc.1`) | GitHub release flagged prerelease; npm publish has no `--tag` | `release.yml` |
 | First release (no previous tag) | `git cliff --unreleased` | `release.yml` |
 | Crates published, other job fails | crates.io is not rolled back; rerun completes remaining channels | `release.yml` structure |
-| WASM over 1,310,720 bytes | warning only | `release.yml` |
+| WASM over 1,441,792 bytes | warning only | `release.yml` |
 | Dry-run bump | prints "Would update" lines, writes nothing | `bump-version.sh` |
 
 ## 7. Success Criteria

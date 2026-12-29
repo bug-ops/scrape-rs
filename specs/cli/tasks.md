@@ -154,7 +154,7 @@ flowchart LR
 **Context**: all `cfg(feature = "url")` sites compile both ways.
 **Acceptance criteria**:
 - [x] Default build covered by CI nextest
-- [ ] A CI job builds and tests with `--no-default-features` (the `not(url)` REPL test only runs then)
+- [x] A CI job builds and tests with `--no-default-features` (the `not(url)` REPL test only runs then)
 **Dependencies**: T-CLI-007
 **Files**: `crates/scrape-cli/Cargo.toml`, `.github/workflows/ci.yml`
 **Complexity**: low
@@ -184,7 +184,7 @@ flowchart LR
 **Context**: clap conflict exits 2, manual conflict exits 4 (OQ-CLI-004).
 **Spec reference**: [[spec#FR-CLI-007]]
 **Acceptance criteria**:
-- [ ] One documented code for both paths
+- [x] One documented code for both paths
 - [ ] `test_url_conflicts_with_files` asserts the code
 **Dependencies**: T-CLI-001
 **Files**: `crates/scrape-cli/src/args.rs`, `crates/scrape-cli/tests/acceptance_272.rs`

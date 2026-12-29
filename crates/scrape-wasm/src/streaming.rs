@@ -1,22 +1,24 @@
 //! Chunked parsing and rewriting with JavaScript handlers.
 //!
-//! The core runs its handlers while a chunk is written. A handler edits an owned copy of the
-//! element, which is applied when it returns.
+//! The core runs its handlers while a chunk is written. A handler edits an owned copy of what it
+//! was called for, which is applied when it returns.
 //!
 //! The JavaScript stream object is the only strong holder of its handlers, and Rust reads them
 //! through `WeakRef`. A value held by Rust is a root of the garbage collector, and a handler that
 //! refers to its stream would keep an abandoned stream alive.
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     rc::Rc,
     sync::{Arc, Mutex, PoisonError},
 };
 
 use js_sys::{Array, Function, Object, WeakRef};
 use scrape_core::{
-    ContentType, DetachedElement, StreamingConfig, StreamingSoup as CoreStreamingSoup,
-    streaming::state::Processing,
+    ContentType, DetachedElement, MemoryLimitAction, SlotRefusal, StreamSlot,
+    StreamingComment as CoreStreamingComment, StreamingConfig,
+    StreamingDoctype as CoreStreamingDoctype, StreamingDocumentEnd as CoreStreamingDocumentEnd,
+    StreamingSoup as CoreStreamingSoup, streaming::state::Processing,
 };
 use wasm_bindgen::{JsCast, prelude::*};
 
@@ -53,12 +55,19 @@ export function holdHandlers(prototype) {
             },
         }[name];
     };
-    for (const name of ['onElement', 'onText']) {
+    // The position of the handler among the arguments.
+    for (const [name, position] of [
+        ['onElement', 1],
+        ['onText', 1],
+        ['onDoctype', 0],
+        ['onComment', 0],
+        ['onDocumentEnd', 0],
+    ]) {
         wrap(name, (stream, register, args) => {
             // Created first: a stream that cannot hold a handler must not register one.
             const held = (stream[handlers] ||= []);
             register.apply(stream, args);
-            held.push(args[1]);
+            held.push(args[position]);
         });
     }
     for (const name of ['write', 'end']) {
@@ -110,27 +119,41 @@ fn weak_handler(handler: JsValue) -> Result<WeakRef<Function>, JsValue> {
     Ok(WeakRef::new(&handler))
 }
 
-/// Where the core parser is. It is taken out for every `write` and `end`, so that a handler which
-/// calls back into the stream gets an error.
-enum Slot {
-    Idle(Box<CoreStreamingSoup>),
-    Running(Box<CoreStreamingSoup<Processing>>),
-    Busy,
-    Ended,
-    Failed,
+fn refused(refusal: SlotRefusal) -> JsValue {
+    js_error(refusal)
 }
 
-impl Slot {
-    const fn refusal(&self) -> &'static str {
-        match self {
-            Self::Idle(_) | Self::Running(_) => {
-                "handlers must be registered before the first write"
-            }
-            Self::Busy => "the stream cannot be used from its own handler",
-            Self::Ended => "the stream has ended",
-            Self::Failed => "the stream failed on an earlier call",
-        }
-    }
+/// A value lent to a handler: the object the handler gets is empty once it has returned.
+type Lent<T> = Rc<RefCell<Option<T>>>;
+
+/// Calls a handler with a wrapper of `value` and returns the value with the edits of the handler.
+/// The wrapper cannot be used afterwards, also if the handler threw.
+fn lend<T, W: Into<JsValue>>(
+    value: T,
+    wrap: impl FnOnce(Lent<T>) -> W,
+    handler: &WeakRef<Function>,
+    raised: &Raised,
+) -> scrape_core::Result<Option<T>> {
+    let lent = Rc::new(RefCell::new(Some(value)));
+    let outcome = call_handler(handler, &wrap(Rc::clone(&lent)).into(), raised);
+    let value = lent.borrow_mut().take();
+    outcome.map(|()| value)
+}
+
+fn with_lent<T, R>(
+    lent: &Lent<T>,
+    name: &str,
+    operate: impl FnOnce(&mut T) -> R,
+) -> Result<R, JsValue> {
+    lent.borrow_mut()
+        .as_mut()
+        .map(operate)
+        .ok_or_else(|| js_error(format_args!("the {name} can only be used inside its handler")))
+}
+
+fn content_type(options: JsValue) -> Result<ContentType, JsValue> {
+    let html = Options::from_arg(options, "options")?.flag("html")?.unwrap_or_default();
+    Ok(if html { ContentType::Html } else { ContentType::Text })
 }
 
 /// Parses and rewrites HTML chunk by chunk without building a document.
@@ -139,7 +162,9 @@ impl Slot {
 /// return, put together, are the rewritten document. A handler that throws ends the stream, and
 /// `write` or `end` throws what the handler threw.
 ///
-/// Attribute selectors compare values as written in the source, and text arrives undecoded.
+/// Selectors are matched from the start tag alone, so combinators and pseudo-classes that depend
+/// on other elements, such as `:first-child`, are rejected. Character references in attribute
+/// values are decoded before the comparison. Text arrives undecoded.
 ///
 /// @example
 /// ```javascript
@@ -149,9 +174,10 @@ impl Slot {
 /// ```
 #[wasm_bindgen]
 pub struct StreamingSoup {
-    slot: RefCell<Slot>,
+    slot: RefCell<StreamSlot>,
     output: Arc<Mutex<Vec<u8>>>,
     raised: Raised,
+    passed_through: Cell<bool>,
 }
 
 #[wasm_bindgen]
@@ -159,7 +185,7 @@ pub struct StreamingSoup {
 impl StreamingSoup {
     /// Creates a stream.
     ///
-    /// @param options - Optional memory limit
+    /// @param options - Optional memory limit and encoding
     ///
     /// # Errors
     ///
@@ -173,7 +199,20 @@ impl StreamingSoup {
         if let Some(limit) = options.integer("maxMemory")? {
             config = config.max_memory(limit as usize);
         }
+        if let Some(label) = options.string("encoding")? {
+            config = config.encoding(label);
+        }
+        if options.flag("passThroughOnMemoryLimit")?.unwrap_or_default() {
+            config = config.on_memory_limit(MemoryLimitAction::PassThrough);
+        }
         Ok(Self::with_config(config))
+    }
+
+    /// Whether the memory limit was reached and input is copied to the output unchanged. Inside
+    /// a handler, the value from before the current call.
+    #[wasm_bindgen(getter, js_name = "passedThrough")]
+    pub fn passed_through(&self) -> bool {
+        self.passed_through.get()
     }
 
     /// Call `handler` for every element that matches the selector.
@@ -181,8 +220,8 @@ impl StreamingSoup {
     /// The element can be used only until the handler returns, so the handler must be synchronous:
     /// a promise it returns makes `write` or `end` throw a `TypeError`.
     ///
-    /// @param selector - CSS selector; sibling combinators and pseudo-classes that need later
-    ///   input, such as `:last-child`, are rejected
+    /// @param selector - CSS selector, matched from the start tag alone; combinators and
+    ///   pseudo-classes that depend on other elements, such as `:first-child`, are rejected
     /// @param handler - Called with the element
     ///
     /// # Errors
@@ -199,12 +238,8 @@ impl StreamingSoup {
         let raised = Arc::clone(&self.raised);
         self.register(|soup| {
             soup.on_element(&selector, move |element| {
-                let detached = Rc::new(RefCell::new(Some(element.detach())));
-                let handle = StreamingElement { detached: Rc::clone(&detached) };
-                let outcome = call_handler(&handler, &handle.into(), &raised);
-                // Taken even after a throw, so that a kept element cannot be used.
-                let detached = detached.borrow_mut().take();
-                outcome?;
+                let wrap = |detached| StreamingElement { detached };
+                let detached = lend(element.detach(), wrap, &handler, &raised)?;
                 detached.map_or(Ok(()), |detached| element.apply(detached))
             })
             .map(drop)
@@ -239,6 +274,87 @@ impl StreamingSoup {
         })
     }
 
+    /// Call `handler` for the doctype declaration.
+    ///
+    /// @param handler - Synchronous; called with the doctype
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an argument is rejected or a chunk has been written already.
+    #[wasm_bindgen(js_name = "onDoctype")]
+    pub fn on_doctype(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "(doctype: StreamingDoctype) => void")]
+        handler: JsValue,
+    ) -> Result<(), JsValue> {
+        let handler = weak_handler(handler)?;
+        let raised = Arc::clone(&self.raised);
+        self.register(|soup| {
+            soup.on_doctype(move |doctype| {
+                let doctype = StreamingDoctype { inner: doctype.clone() };
+                call_handler(&handler, &doctype.into(), &raised)
+            });
+            Ok(())
+        })
+    }
+
+    /// Call `handler` for every comment of the document.
+    ///
+    /// @param handler - Synchronous; called with the comment, which can be used only until it
+    ///   returns
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an argument is rejected or a chunk has been written already.
+    #[wasm_bindgen(js_name = "onComment")]
+    pub fn on_comment(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "(comment: StreamingComment) => void")]
+        handler: JsValue,
+    ) -> Result<(), JsValue> {
+        let handler = weak_handler(handler)?;
+        let raised = Arc::clone(&self.raised);
+        self.register(|soup| {
+            soup.on_comment(move |comment| {
+                let wrap = |view| StreamingComment { view };
+                if let Some(edited) = lend(comment.clone(), wrap, &handler, &raised)? {
+                    *comment = edited;
+                }
+                Ok(())
+            });
+            Ok(())
+        })
+    }
+
+    /// Call `handler` once, inside `end`, where content can be appended.
+    ///
+    /// It does not run if the stream passed the input through.
+    ///
+    /// @param handler - Synchronous; called with the end of the document
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an argument is rejected or a chunk has been written already.
+    #[wasm_bindgen(js_name = "onDocumentEnd")]
+    pub fn on_document_end(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "(end: StreamingDocumentEnd) => void")]
+        handler: JsValue,
+    ) -> Result<(), JsValue> {
+        let handler = weak_handler(handler)?;
+        let raised = Arc::clone(&self.raised);
+        self.register(|soup| {
+            soup.on_document_end(move |end| {
+                let wrap = |view| StreamingDocumentEnd { view };
+                if let Some(edited) = lend(end.clone(), wrap, &handler, &raised)? {
+                    *end = edited;
+                }
+                Ok(())
+            });
+            Ok(())
+        })
+    }
+
     /// Process a chunk of the document. Tags and text may be split anywhere between chunks.
     ///
     /// @param chunk - Bytes of the document
@@ -256,7 +372,8 @@ impl StreamingSoup {
         let mut processor = self.take_processor()?;
         match processor.write(&chunk) {
             Ok(()) => {
-                self.slot.replace(Slot::Running(processor));
+                self.passed_through.set(processor.passed_through());
+                drop(self.slot.borrow_mut().restore(processor));
                 Ok(self.take_output())
             }
             Err(error) => Err(self.fail(&error)),
@@ -273,8 +390,9 @@ impl StreamingSoup {
     pub fn end(&self) -> Result<Vec<u8>, JsValue> {
         let processor = self.take_processor()?;
         match processor.end() {
-            Ok(_) => {
-                self.slot.replace(Slot::Ended);
+            Ok(finished) => {
+                self.passed_through.set(finished.stats().passed_through);
+                drop(self.slot.borrow_mut().finish());
                 Ok(self.take_output())
             }
             Err(error) => Err(self.fail(&error)),
@@ -285,9 +403,10 @@ impl StreamingSoup {
 impl StreamingSoup {
     fn with_config(config: StreamingConfig) -> Self {
         Self {
-            slot: RefCell::new(Slot::Idle(Box::new(CoreStreamingSoup::with_config(config)))),
+            slot: RefCell::new(StreamSlot::new(CoreStreamingSoup::with_config(config))),
             output: Arc::default(),
             raised: Arc::default(),
+            passed_through: Cell::new(false),
         }
     }
 
@@ -295,28 +414,20 @@ impl StreamingSoup {
         &self,
         add: impl FnOnce(&mut CoreStreamingSoup) -> scrape_core::Result<()>,
     ) -> Result<(), JsValue> {
-        match &mut *self.slot.borrow_mut() {
-            Slot::Idle(soup) => add(soup).map_err(|error| stream_error(&error)),
-            other => Err(js_error(other.refusal())),
-        }
+        self.slot.borrow_mut().register(add).map_err(refused)?.map_err(|error| stream_error(&error))
     }
 
     /// Takes the parser out for one call, starting it on the first one.
-    fn take_processor(&self) -> Result<Box<CoreStreamingSoup<Processing>>, JsValue> {
-        match self.slot.replace(Slot::Busy) {
-            Slot::Idle(soup) => {
-                let output = Arc::clone(&self.output);
-                Ok(Box::new(soup.start_with_output(move |bytes| {
+    fn take_processor(&self) -> Result<CoreStreamingSoup<Processing>, JsValue> {
+        let output = Arc::clone(&self.output);
+        self.slot
+            .borrow_mut()
+            .take(|soup| {
+                soup.start_with_output(move |bytes| {
                     output.lock().unwrap_or_else(PoisonError::into_inner).extend_from_slice(bytes);
-                })))
-            }
-            Slot::Running(processor) => Ok(processor),
-            other => {
-                let error = js_error(other.refusal());
-                self.slot.replace(other);
-                Err(error)
-            }
-        }
+                })
+            })
+            .map_err(refused)
     }
 
     fn take_output(&self) -> Vec<u8> {
@@ -324,7 +435,7 @@ impl StreamingSoup {
     }
 
     fn fail(&self, error: &scrape_core::Error) -> JsValue {
-        self.slot.replace(Slot::Failed);
+        drop(self.slot.borrow_mut().fail());
         self.raised
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -339,16 +450,12 @@ impl StreamingSoup {
 /// throws once the handler has returned.
 #[wasm_bindgen]
 pub struct StreamingElement {
-    detached: Rc<RefCell<Option<DetachedElement>>>,
+    detached: Lent<DetachedElement>,
 }
 
 impl StreamingElement {
     fn with<T>(&self, operate: impl FnOnce(&mut DetachedElement) -> T) -> Result<T, JsValue> {
-        self.detached
-            .borrow_mut()
-            .as_mut()
-            .map(operate)
-            .ok_or_else(|| js_error("the element can only be used inside its handler"))
+        with_lent(&self.detached, "element", operate)
     }
 
     fn insert(
@@ -358,8 +465,7 @@ impl StreamingElement {
         place: fn(&mut DetachedElement, &str, ContentType),
     ) -> Result<(), JsValue> {
         let content = string_arg(content, "content")?;
-        let html = Options::from_arg(options, "options")?.flag("html")?.unwrap_or_default();
-        let content_type = if html { ContentType::Html } else { ContentType::Text };
+        let content_type = content_type(options)?;
         self.with(|element| place(element, &content, content_type))
     }
 }
@@ -547,5 +653,110 @@ impl StreamingElement {
     #[wasm_bindgen(js_name = "removeAndKeepContent")]
     pub fn remove_and_keep_content(&self) -> Result<(), JsValue> {
         self.with(DetachedElement::remove_and_keep_content)
+    }
+}
+
+/// The doctype declaration a handler of `StreamingSoup.onDoctype` receives.
+#[wasm_bindgen]
+pub struct StreamingDoctype {
+    inner: CoreStreamingDoctype,
+}
+
+#[wasm_bindgen]
+impl StreamingDoctype {
+    /// Get the name, lowercased, or undefined.
+    pub fn name(&self) -> Option<String> {
+        self.inner.name().map(String::from)
+    }
+
+    /// Get the public identifier, or undefined.
+    #[wasm_bindgen(js_name = "publicId")]
+    pub fn public_id(&self) -> Option<String> {
+        self.inner.public_id().map(String::from)
+    }
+
+    /// Get the system identifier, or undefined.
+    #[wasm_bindgen(js_name = "systemId")]
+    pub fn system_id(&self) -> Option<String> {
+        self.inner.system_id().map(String::from)
+    }
+}
+
+/// The comment a handler of `StreamingSoup.onComment` receives.
+///
+/// Its edits are applied when the handler returns. Every method throws once the handler has
+/// returned.
+#[wasm_bindgen]
+pub struct StreamingComment {
+    view: Lent<CoreStreamingComment>,
+}
+
+impl StreamingComment {
+    fn with<T>(&self, operate: impl FnOnce(&mut CoreStreamingComment) -> T) -> Result<T, JsValue> {
+        with_lent(&self.view, "comment", operate)
+    }
+}
+
+#[wasm_bindgen]
+#[expect(clippy::needless_pass_by_value, reason = "wasm-bindgen passes arguments by value")]
+impl StreamingComment {
+    /// Get the text between `<!--` and `-->`, as written in the source.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error after the handler has returned, as every method of this class does.
+    pub fn text(&self) -> Result<String, JsValue> {
+        self.with(|comment| comment.text().to_owned())
+    }
+
+    /// Remove the comment from the output.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error after the handler has returned.
+    pub fn remove(&self) -> Result<(), JsValue> {
+        self.with(CoreStreamingComment::remove)
+    }
+
+    /// Replace the whole comment, delimiters included.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an argument is rejected or the handler has returned.
+    pub fn replace(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] content: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "ContentOptions")] options: JsValue,
+    ) -> Result<(), JsValue> {
+        let content = string_arg(&content, "content")?;
+        let content_type = content_type(options)?;
+        self.with(|comment| comment.replace(&content, content_type))
+    }
+}
+
+/// The end of the document, as a handler of `StreamingSoup.onDocumentEnd` receives it.
+///
+/// Every method throws once the handler has returned.
+#[wasm_bindgen]
+pub struct StreamingDocumentEnd {
+    view: Lent<CoreStreamingDocumentEnd>,
+}
+
+#[wasm_bindgen]
+#[expect(clippy::needless_pass_by_value, reason = "wasm-bindgen passes arguments by value")]
+impl StreamingDocumentEnd {
+    /// Append content after everything the input produced.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if an argument is rejected or the handler has returned.
+    pub fn append(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "string")] content: JsValue,
+        #[wasm_bindgen(unchecked_optional_param_type = "ContentOptions")] options: JsValue,
+    ) -> Result<(), JsValue> {
+        let content = string_arg(&content, "content")?;
+        let content_type = content_type(options)?;
+        with_lent(&self.view, "document end", |end| end.append(&content, content_type))
     }
 }

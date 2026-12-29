@@ -33,6 +33,9 @@ confidence-threshold = 0.8
 exceptions = [
     # Only the fuzz workspace links it; it is not distributed.
     { allow = ["NCSA"], crate = "libfuzzer-sys" },
+    # Windows-only dependencies of rustyline, used by the CLI REPL.
+    { allow = ["BSL-1.0"], crate = "clipboard-win" },
+    { allow = ["BSL-1.0"], crate = "error-code" },
 ]
 
 [bans]

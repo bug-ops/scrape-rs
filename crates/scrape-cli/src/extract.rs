@@ -1,10 +1,13 @@
 //! HTML extraction logic.
 
 use anyhow::{Context, Result};
-use scrape_core::{Attributes, CompiledSelector, ParseError, Soup, SoupConfig, Tag, TextOptions};
+use scrape_core::{Attributes, CompiledSelector, ParseError, Soup, Tag, TextOptions};
 use serde::{Serialize, Serializer};
 
-use crate::args::{NamedSelector, OutputFormat};
+use crate::{
+    args::{NamedSelector, OutputFormat},
+    input::Markup,
+};
 
 /// The attributes of an element, serialized as a map in source order.
 #[derive(Debug, Clone, Default)]
@@ -154,13 +157,13 @@ pub struct Extractor<'a> {
 }
 
 impl Extractor<'_> {
-    /// Parses `html` and runs the query over it.
+    /// Parses `text` as `markup` and runs the query over it.
     ///
     /// # Errors
     ///
     /// Returns a [`ParseError`] if the document exceeds the parser limits.
-    pub fn extract(&self, html: &str) -> Result<Matches, ParseError> {
-        Ok(self.query_document(&Soup::parse_with_config(html, SoupConfig::default())?))
+    pub fn extract(&self, markup: Markup, text: &str) -> Result<Matches, ParseError> {
+        Ok(self.query_document(&markup.parse(text)?))
     }
 
     /// Runs the query over a parsed document.
@@ -216,6 +219,8 @@ impl Extractor<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     fn extract(
@@ -227,7 +232,7 @@ mod tests {
     ) -> Result<Vec<Extraction>> {
         let source = attribute.map_or_else(|| Source::Text(TextOptions::new()), Source::Attribute);
         let extractor = Extractor { query: Query::single(selector)?, source, first_only, capture };
-        match extractor.extract(html)? {
+        match extractor.extract(Markup::Html, html)? {
             Matches::Single(results) => Ok(results),
             Matches::Named(_) => unreachable!("a single query yields single matches"),
         }
@@ -303,7 +308,8 @@ mod tests {
             first_only: false,
             capture: Capture::Value,
         };
-        let matches = extractor.extract("<h1>Title</h1><a href=\"/\">Link</a>").unwrap();
+        let matches =
+            extractor.extract(Markup::Html, "<h1>Title</h1><a href=\"/\">Link</a>").unwrap();
 
         let Matches::Named(results) = matches else { panic!("expected named matches") };
         let found: Vec<_> =
@@ -338,9 +344,9 @@ mod tests {
             capture: Capture::Value,
         };
 
-        let error = extractor.extract(&"<div>".repeat(600)).unwrap_err();
+        let error = extractor.extract(Markup::Html, &"<div>".repeat(600)).unwrap_err();
 
-        assert!(matches!(error, ParseError::MaxDepthExceeded { .. }), "{error:?}");
+        assert_matches!(error, ParseError::MaxDepthExceeded { .. }, "{error:?}");
     }
 
     #[test]

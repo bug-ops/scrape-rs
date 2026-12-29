@@ -12,6 +12,9 @@
 //! - **No DOM**: Process large documents without loading them into RAM
 //! - **Callback-based**: Register handlers for elements, text, and end tags
 //! - **HTML rewriting**: Modify HTML content on-the-fly during streaming
+//! - **Document handlers**: See the doctype, every comment and the end of the document
+//! - **Byte input**: A byte order mark, a label or a `meta` declaration chooses the encoding
+//! - **Memory limit**: Fail at the limit, or copy the rest of the input to the output unchanged
 //! - **Typestate safety**: Compile-time enforcement of valid state transitions
 //!
 //! # Example
@@ -37,13 +40,18 @@
 mod attribute_value;
 pub mod config;
 mod detached;
+mod document;
 pub mod element;
 mod failure;
 pub(crate) mod handlers;
 pub mod parser;
+mod selector;
+mod slot;
 
-pub use config::StreamingConfig;
+pub use config::{MemoryLimitAction, StreamingConfig};
 pub use detached::DetachedElement;
+pub use document::{StreamingComment, StreamingDoctype, StreamingDocumentEnd};
 pub use element::{ContentType, StreamingElement};
 pub use failure::StreamingFailure;
 pub use parser::{StreamingSoup, StreamingStats, state};
+pub use slot::{SlotRefusal, StreamSlot};

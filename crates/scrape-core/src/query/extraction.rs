@@ -2,7 +2,7 @@
 
 use super::{QueryResult, find_all, find_all_within};
 use crate::{
-    dom::{Document, NodeId, NodeKind},
+    dom::{Document, NodeId},
     serialize::collect_text,
 };
 
@@ -98,13 +98,7 @@ fn extract_text(doc: &Document, root: NodeId) -> String {
 
 /// Extracts an attribute value from an element.
 fn extract_attr(doc: &Document, node_id: NodeId, attr: &str) -> Option<String> {
-    let node = doc.get(node_id)?;
-
-    if let NodeKind::Element { attributes, .. } = &node.kind {
-        attributes.get(attr).map(str::to_owned)
-    } else {
-        None
-    }
+    doc.get(node_id)?.kind.attribute(attr).map(str::to_owned)
 }
 
 #[cfg(test)]

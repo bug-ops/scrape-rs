@@ -22,6 +22,7 @@ anyhow.workspace = true
 clap = { workspace = true, features = ["derive", "env", "wrap_help"] }
 csv.workspace = true
 rayon.workspace = true
+rustyline.workspace = true
 scrape-core = { workspace = true, features = ["full"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true

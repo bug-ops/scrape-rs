@@ -1,5 +1,7 @@
 //! Acceptance tests for #274 and follow-up F1: indexed fast path, class tokenization, `explain`.
 
+use std::assert_matches;
+
 use scrape_core::{NodeId, OptimizationHint, QueryError, Soup, explain};
 
 fn ids(soup: &Soup, selector: &str) -> Vec<NodeId> {
@@ -23,12 +25,14 @@ fn test_find_invalid_identifier_is_an_error() {
     let soup = Soup::parse("<div id=\"123\" class=\"123\">x</div>");
 
     for selector in ["#123", ".123"] {
-        assert!(
-            matches!(soup.find(selector), Err(QueryError::InvalidSelector { .. })),
+        assert_matches!(
+            soup.find(selector),
+            Err(QueryError::InvalidSelector { .. }),
             "find({selector})"
         );
-        assert!(
-            matches!(soup.find_all(selector), Err(QueryError::InvalidSelector { .. })),
+        assert_matches!(
+            soup.find_all(selector),
+            Err(QueryError::InvalidSelector { .. }),
             "find_all({selector})"
         );
     }

@@ -135,7 +135,13 @@ impl Tag {
     pub fn attrs<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
         let mut object = Object::new(env)?;
         for (name, value) in self.as_core().attrs().into_iter().flatten() {
-            object.set(name, value)?;
+            // Assigning `__proto__` would set the prototype instead of creating a key.
+            if name == "__proto__" {
+                let property = Property::new().with_utf8_name(name)?.with_napi_value(env, value)?;
+                object.define_properties(&[property])?;
+            } else {
+                object.set(name, value)?;
+            }
         }
         Ok(object)
     }

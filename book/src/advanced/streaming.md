@@ -64,7 +64,9 @@ console.log(output.toString()); // <p><a href=/one rel="noopener">One</a></p>
 
 In WebAssembly the code is the same after `await init()`, with `Uint8Array` in and out (`new TextEncoder().encode(...)`).
 
-`on_text(selector, handler)` (`onText`) receives the text inside matching elements, as written in the source and possibly in several pieces.
+`on_text(selector, handler)` (`onText`) receives the text inside matching elements, as written in the source and possibly in several pieces. `on_doctype`, `on_comment` and `on_document_end` (`onDoctype`, `onComment`, `onDocumentEnd`) are the [document handlers](#doctype-comments-and-the-end-of-the-document): a comment has `text()`, `remove()` and `replace(content)`, and the end has `append(content)`. Their content takes `html=True` or `{ html: true }` as in the element methods.
+
+Two options mirror the Rust configuration: `encoding` for the [label of the input](#encoding), and `pass_through_on_memory_limit` (`passThroughOnMemoryLimit`) to [pass the rest through](#pass-through-at-the-limit), after which `passed_through` (`passedThrough`) is true. The flag is false before the first `write`, is updated by every call and stays true once set; inside a handler it shows the value from before the current call. [End-tag handlers](#text-and-end-tags) exist in Rust only.
 
 The element methods are those of the [Rust table](#rewrite-html), in the casing of the language (`getAttribute`, `setInnerContent`). Four things differ:
 
@@ -85,7 +87,8 @@ Errors behave the same way in all three:
 | A handler throws | That exception, unchanged, from `write` or `end`. The stream is then unusable |
 | A handler returns a promise or another awaitable | `TypeError` from `write` or `end`; the stream is then unusable |
 | A handler registered after the first `write` | An error |
-| `write` or `end` after `end` or after a failure, or from inside a handler | An error |
+| `write` or `end` after `end` or after a failure | An error |
+| Any use of the stream from inside a handler | An error: "the stream cannot be used while it processes a chunk" |
 | The memory limit is exceeded | An error; the stream is then unusable |
 
 The rest of this chapter uses Rust. The sections on [selectors](#selectors-in-streaming-mode) and [limits](#errors-and-limits) apply to every language.
@@ -241,26 +244,22 @@ assert_eq!(processor.end()?.stats().elements_count, 3);
 
 ## Selectors in streaming mode
 
-Handler selectors use `lol_html`'s matcher, a **smaller** language than the one `Soup` accepts. These work: type, `*`, `.class`, `#id`, attribute selectors including `^=`, `$=`, `*=` and the `i` flag, descendant and `>` combinators, `:not(...)`, and selector lists. These are rejected when you register the handler (in Rust with `Error::Streaming`, whose source chain names the problem):
+An element is matched **from its start tag alone**, so a handler selector is a smaller language than the one `Soup` accepts. These work: type, `*`, `.class`, `#id`, attribute selectors including `^=`, `$=`, `*=` and the `i` flag, `:not(...)` of those, and selector lists. These are rejected when you register the handler (in Rust with `Error::Streaming`, whose source chain names the problem):
 
-- sibling combinators `+` and `~`
-- pseudo-classes that need later input, such as `:empty` and `:last-child`
+- combinators (descendant, `>`, `+`, `~`) and positional pseudo-classes such as `:first-child` and `:nth-child()`
 - `:has()`, `:is()`, form states such as `:checked`, and `:-scrape-contains()`
 - pseudo-elements and empty selectors
 
-Selectors compare an attribute value as it is written in the source, while `get_attribute` returns it decoded ([#438](https://github.com/bug-ops/scrape-rs/issues/438)). For `<a href="?a=1&amp;b=2">`, the selector `a[href="?a=1&amp;b=2"]` matches and `a[href="?a=1&b=2"]` does not. The same applies to `.class` and `#id`.
+Character references in attribute, class and ID values are decoded before the comparison, as in `Soup`: for `<a href="?a=1&amp;b=2">`, the selector `a[href="?a=1&b=2"]` matches.
+
+Two limits apply:
+
+- A non-ASCII value in a selector matches reliably only when the page is UTF-8, or the encoding comes from the [`encoding`](#encoding) option or a byte order mark. With an encoding declared in `meta` alone it can miss or match wrongly.
+- A class, ID or attribute selector without a tag name, such as `.row`, makes the attributes of every tag count against the memory limit.
 
 ### The stream sees tags, not a tree
 
-No document is built, so the elements that HTML implies do not exist. An `<li>` without `</li>` stays open as far as the stream knows, and a `<tbody>` that is not written is not there. Descendant, child, and positional selectors can therefore match differently from `Soup`. On `<ul><li>a<li>b<li>c</ul>`:
-
-| Selector | `Soup` | Stream |
-|----------|--------|--------|
-| `li li` | 0 | 2 |
-| `ul > li` | 3 | 1 |
-| `li:first-child` | 1 | 3 |
-
-Selectors on a single tag (type, class, ID, attribute, `:not()` of those) do not depend on this, except that tags inside `<template>` match too and misnested or repeated tags count as written.
+No document is built, so the elements that HTML implies do not exist: a `<tbody>` that is not written is not there, tags inside `<template>` match too, and misnested or repeated tags count as written. An `<li>` without `</li>` stays open as far as the stream knows, so `on_text("li", ..)` keeps receiving the text after it.
 
 Registration returns the error, so an unsupported selector shows up at start-up:
 
@@ -268,20 +267,55 @@ Registration returns the error, so an unsupported selector shows up at start-up:
 use scrape_core::{Error, StreamingSoup};
 
 let mut streaming = StreamingSoup::new();
-let rejected = streaming.on_element("h1 + p", |_| Ok(()));
+let rejected = streaming.on_element("ul > li", |_| Ok(()));
 assert!(matches!(rejected, Err(Error::Streaming(_))));
 ```
+
+## Doctype, comments and the end of the document
+
+Three handlers look at the document rather than at elements. Register them before the first write. `on_doctype` reads the name and the public and system identifiers, `on_comment` sees every comment and can `remove()` or `replace()` it, and `on_document_end` can `append()` after everything else.
+
+```rust
+use std::sync::mpsc;
+
+use scrape_core::{ContentType, StreamingSoup};
+
+let (sender, receiver) = mpsc::channel();
+let mut streaming = StreamingSoup::new();
+streaming.on_comment(|comment| {
+    comment.remove();
+    Ok(())
+});
+streaming.on_document_end(|end| {
+    end.append("<!-- cleaned -->", ContentType::Html);
+    Ok(())
+});
+
+let mut processor = streaming.start_with_output(move |bytes| {
+    sender.send(bytes.to_vec()).expect("receiver alive");
+});
+processor.write(b"<p>a<!-- secret -->b</p>")?;
+processor.end()?;
+
+let output = String::from_utf8(receiver.iter().flatten().collect())?;
+assert_eq!(output, "<p>ab</p><!-- cleaned -->");
+# Ok::<(), Box<dyn std::error::Error>>(())
+```
+
+## Encoding
+
+The input is read as UTF-8 unless a byte order mark or a `meta` declaration says otherwise. `StreamingConfig::new().encoding("windows-1251")` passes a label such as the charset of a `Content-Type` header: it wins over `meta` and loses to a byte order mark, and an unknown label is ignored. An encoding that is not ASCII-compatible, such as UTF-16, is an error.
 
 ## Errors and limits
 
 - A handler that returns `Err` stops the stream. The failing `write` returns that error, and every later call fails with `Error::InvalidStreamingState`, because the underlying rewriter cannot be reused after a failure.
 - `StreamingConfig::new().buffer_size(n)` sets the initial parsing buffer (default 8 KiB, at most 1 MiB is preallocated); the buffer still grows when the input needs it. `strict_mode(true)` asks the parser to fail on malformed input instead of recovering.
-- Memory is **not constant**, but it is capped: 64 MiB by default. Past the limit, `write` or `end` returns `Error::StreamingMemoryLimit`, and later calls return `Error::InvalidStreamingState`.
+- Memory is **not constant**, but it is capped: 64 MiB by default. Past the limit, `write` or `end` returns `Error::StreamingMemoryLimit`, and later calls return `Error::InvalidStreamingState`. To keep the data flowing instead, see [pass through](#pass-through-at-the-limit).
 
 Two things count against the limit:
 
 - every element that has not had its own end tag so far, up to 128 bytes each, whether or not a selector matches it;
-- an unfinished token that a handler has to see whole, held across chunks: a tag that a selector can match, or a comment inside an element with a text handler.
+- an unfinished token that a handler has to see whole, held across chunks: a tag that a selector can match, or a comment inside an element with a text handler. With `on_comment` every comment is held, and with `on_doctype` every doctype.
 
 The length of the document alone does not count. HTML that omits optional end tags does: about 524,000 open elements reach the default, for example that many `<li>x` in one list. A very large tag, such as one with a huge inline `data:` URL, can reach it too. Raise the limit for such input:
 
@@ -291,6 +325,14 @@ use scrape_core::{StreamingConfig, StreamingSoup};
 let config = StreamingConfig::new().max_memory(256 * 1024 * 1024);
 let _streaming = StreamingSoup::with_config(config);
 ```
+
+### Pass through at the limit
+
+With `on_memory_limit(MemoryLimitAction::PassThrough)`, everything accepted and not yet written goes to the output unchanged at the limit, later chunks go straight through, `write` and `end` succeed, and no handler runs again, `on_document_end` included. `stats().passed_through` tells that it happened.
+
+Without edits the output equals the input, except for text that a text handler reads: it is decoded and encoded again, so bytes that are malformed in the encoding, or are not the usual spelling of their character there, are not preserved. What is emitted of an element that a handler was removing or replacing at that moment is undefined.
+
+**Warning:** do not use this with handlers that remove unsafe content: the rest of the document is not filtered, and whoever wrote the input can force the limit.
 
 ## Choosing between `Soup` and streaming
 

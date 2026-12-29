@@ -5,11 +5,26 @@ use std::{collections::HashSet, path::PathBuf};
 use clap::{Parser, ValueEnum};
 use scrape_core::{CompiledSelector, DecodeOptions, TextOptions};
 
-use crate::input::Decoding;
+use crate::input::{Decoding, Markup};
 
 /// One day. Far larger values overflow the deadline arithmetic of the HTTP client.
 #[cfg(feature = "url")]
 const MAX_TIMEOUT_SECS: u64 = 86_400;
+
+/// Most threads `--parallel` accepts; far more fail to start with an unhelpful OS error.
+const MAX_THREADS: u64 = 1024;
+
+/// Why parsed arguments cannot be run.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum ArgsError {
+    /// A conflict that clap reports itself in other argument orders, so it exits the same way.
+    #[cfg(feature = "url")]
+    #[error("--url cannot be used with FILES")]
+    UrlWithFiles,
+    /// Any other combination of arguments that clap cannot reject.
+    #[error("{0}")]
+    Invalid(String),
+}
 
 /// High-performance HTML extraction tool.
 ///
@@ -74,8 +89,15 @@ pub struct Args {
     /// UTF-8 if valid and as windows-1252 otherwise. A label, such as windows-1251, wins over
     /// `meta` and loses to a byte order mark; an unknown label is ignored. Without this option the
     /// input has to be UTF-8. `RUST_LOG=scrape=debug` reports the encoding used.
-    #[arg(long, value_name = "LABEL|auto", conflicts_with = "interactive")]
+    #[arg(long, value_name = "LABEL|auto", conflicts_with_all = ["interactive", "explain"])]
     pub encoding: Option<InputEncoding>,
+
+    /// Read the inputs as XML, which has to be UTF-8.
+    ///
+    /// Names keep their case and selectors match them ignoring ASCII case. A prefix is part of
+    /// the name and is written escaped, as in `media\:title`.
+    #[arg(long, conflicts_with_all = ["encoding", "stream", "explain"])]
+    pub xml: bool,
 
     /// Print an attribute of each matching tag while the input is read.
     ///
@@ -109,8 +131,13 @@ pub struct Args {
     #[arg(short = 'q', long)]
     pub quiet: bool,
 
-    /// Number of parallel threads for batch processing.
-    #[arg(short = 'j', long, value_name = "N")]
+    /// Number of parallel threads for batch processing, at most 1024; 0 means one per core.
+    #[arg(
+        short = 'j',
+        long,
+        value_name = "N",
+        value_parser = clap::builder::RangedU64ValueParser::<usize>::new().range(..=MAX_THREADS)
+    )]
     pub parallel: Option<usize>,
 
     /// Include filename prefix in output for multiple files.
@@ -227,8 +254,8 @@ impl Args {
     ///
     /// # Errors
     ///
-    /// Returns an error if arguments are invalid or conflicting.
-    pub fn parse_and_validate() -> Result<Self, String> {
+    /// Returns an [`ArgsError`] if arguments are invalid or conflicting.
+    pub fn parse_and_validate() -> Result<Self, ArgsError> {
         let mut args = Self::parse();
 
         // clap fills SELECTOR first, but with --select or --interactive it is the first input file.
@@ -241,19 +268,21 @@ impl Args {
         // clap cannot see a conflict for the input that was parsed as a selector.
         #[cfg(feature = "url")]
         if args.url.is_some() && !args.files.is_empty() {
-            return Err("--url cannot be used with FILES".into());
+            return Err(ArgsError::UrlWithFiles);
         }
 
         if args.interactive && args.files.len() > 1 {
-            return Err("--interactive loads at most one file".into());
+            return Err(ArgsError::Invalid("--interactive loads at most one file".into()));
         }
 
         // clap cannot express a conflict with one value of an option.
         if (args.strip || args.separator.is_some()) && args.output == OutputFormat::Html {
-            return Err("--separator and --strip cannot be used with -o html".into());
+            return Err(ArgsError::Invalid(
+                "--separator and --strip cannot be used with -o html".into(),
+            ));
         }
         if args.stream && args.output != OutputFormat::Text {
-            return Err("--stream prints plain text only".into());
+            return Err(ArgsError::Invalid("--stream prints plain text only".into()));
         }
 
         // Interactive and explain modes don't need selectors
@@ -262,24 +291,26 @@ impl Args {
         }
 
         if args.selector.is_none() && args.selects.is_empty() {
-            return Err("Either <SELECTOR> or --select must be provided".into());
+            return Err(ArgsError::Invalid(
+                "Either <SELECTOR> or --select must be provided".into(),
+            ));
         }
 
         if args.output == OutputFormat::Csv && args.selects.is_empty() {
-            return Err("CSV output requires --select for column names".into());
+            return Err(ArgsError::Invalid("CSV output requires --select for column names".into()));
         }
 
-        args.named = parse_named(&args.selects)?;
+        args.named = parse_named(&args.selects).map_err(ArgsError::Invalid)?;
 
         // An invalid selector is left to the run, which reports it like any other.
         if args.stream
             && let Some(selector) = &args.selector
             && CompiledSelector::compile(selector).is_ok_and(|s| s.depends_on_tree())
         {
-            return Err(format!(
+            return Err(ArgsError::Invalid(format!(
                 "--stream cannot use the selector '{selector}': combinators and pseudo-classes \
                  such as :first-child depend on the document tree, which --stream does not build"
-            ));
+            )));
         }
 
         if args.output == OutputFormat::Csv
@@ -287,9 +318,11 @@ impl Args {
             && args.show_filename()
             && args.named.iter().any(|named| named.name == "file")
         {
-            return Err("CSV output uses the column `file` for the file name; rename that \
-                        --select or pass --no-filename"
-                .into());
+            return Err(ArgsError::Invalid(
+                "CSV output uses the column `file` for the file name; rename that --select or \
+                 pass --no-filename"
+                    .into(),
+            ));
         }
 
         Ok(args)
@@ -309,11 +342,17 @@ impl Args {
             .strip(self.strip)
     }
 
-    /// How files and stdin are turned into text.
+    /// The markup language of the inputs.
+    #[must_use]
+    pub const fn markup(&self) -> Markup {
+        if self.xml { Markup::Xml } else { Markup::Html }
+    }
+
+    /// How files and stdin are turned into documents.
     #[must_use]
     pub fn decoding(&self) -> Decoding<'_> {
         match &self.encoding {
-            None => Decoding::Utf8,
+            None => Decoding::Utf8(self.markup()),
             Some(InputEncoding::Auto) => Decoding::Detect(DecodeOptions::new()),
             Some(InputEncoding::Label(label)) => {
                 Decoding::Detect(DecodeOptions::new().label(label))

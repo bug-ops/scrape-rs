@@ -2,7 +2,10 @@
 //!
 //! Maps scrape_core errors to napi errors.
 
-use napi::{Error, Status};
+use napi::{
+    Env, Error, Status,
+    bindgen_prelude::{JavaScriptClassExt, Result, This},
+};
 use scrape_core::{ParseError, QueryError};
 
 /// Convert query errors to napi errors.
@@ -43,4 +46,14 @@ impl IntoNapiError for std::io::Error {
     fn into_napi_error(self) -> Error {
         Error::new(Status::GenericFailure, format!("I/O error: {self}"))
     }
+}
+
+/// Refuses a call of a class constructor without `new`, which would otherwise return `this`.
+pub fn require_new<T: JavaScriptClassExt>(env: Env, this: &This<'_>, class: &str) -> Result<()> {
+    if T::instance_of(&env, &this.object)? {
+        return Ok(());
+    }
+    let message = format!("Class constructor {class} cannot be invoked without 'new'");
+    env.throw_type_error(&message, None)?;
+    Err(Error::from_status(Status::PendingException))
 }

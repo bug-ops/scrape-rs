@@ -15,7 +15,7 @@ crate-type = ["cdylib"]
 [dependencies]
 napi = { workspace = true, features = ["napi9"] }
 napi-derive.workspace = true
-scrape-core = { workspace = true, features = ["encoding", "parallel", "streaming"] }
+scrape-core = { workspace = true, features = ["encoding", "parallel", "streaming", "xml"] }
 
 [build-dependencies]
 napi-build.workspace = true

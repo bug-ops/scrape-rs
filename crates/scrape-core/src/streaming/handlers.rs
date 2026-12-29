@@ -1,8 +1,9 @@
 //! Registered streaming handlers, stored until the rewriter is built.
 
-use lol_html::Selector;
-
-use crate::{Result, streaming::element::StreamingElement};
+use crate::{
+    Result,
+    streaming::{element::StreamingElement, selector::StreamingSelector},
+};
 
 /// Callback run for each matched element.
 pub type ElementFn = Box<dyn FnMut(&mut StreamingElement<'_, '_, '_>) -> Result<()> + Send>;
@@ -19,4 +20,4 @@ pub enum Handler {
 }
 
 /// A handler together with the selector it was registered for.
-pub type Registration = (Selector, Handler);
+pub type Registration = (StreamingSelector, Handler);

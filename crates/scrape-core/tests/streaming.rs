@@ -2,9 +2,12 @@
 
 #![cfg(feature = "streaming")]
 
-use std::sync::{Arc, Mutex};
+use std::{
+    assert_matches,
+    sync::{Arc, Mutex},
+};
 
-use scrape_core::{ContentType, Result, StreamingElement, StreamingSoup};
+use scrape_core::{ContentType, Error, Result, StreamingConfig, StreamingElement, StreamingSoup};
 
 #[test]
 fn test_streaming_element_handler() -> Result<()> {
@@ -249,4 +252,45 @@ fn test_streaming_stats_accumulation() -> Result<()> {
     assert_eq!(finished.stats().bytes_processed, 36); // 3 * 12 bytes
 
     Ok(())
+}
+
+#[test]
+fn test_document_handlers_are_not_counted_as_elements() -> Result<()> {
+    let mut streaming = StreamingSoup::new();
+    streaming
+        .on_element("p", |_el| Ok(()))?
+        .on_doctype(|_doctype| Ok(()))
+        .on_comment(|_comment| Ok(()))
+        .on_document_end(|_end| Ok(()));
+
+    let mut processor = streaming.start();
+    processor.write(b"<!DOCTYPE html><!-- c --><p>x</p>")?;
+
+    assert_eq!(processor.end()?.stats().elements_count, 1);
+    Ok(())
+}
+
+#[test]
+fn test_document_end_handler_error_is_returned_by_end() -> Result<()> {
+    let mut streaming = StreamingSoup::new();
+    streaming.on_document_end(|_end| Err(Error::handler_error("no trailer")));
+
+    let mut processor = streaming.start();
+    processor.write(b"<p>x</p>")?;
+
+    assert_matches!(
+        processor.end().map(drop),
+        Err(Error::HandlerError { message }) if message == "no trailer"
+    );
+    Ok(())
+}
+
+#[test]
+fn test_labels_that_are_not_ascii_compatible_are_rejected() {
+    for label in ["iso-2022-jp", "iso-2022-kr", "hz-gb-2312", "replacement"] {
+        let config = StreamingConfig::new().encoding(label);
+        let mut processor = StreamingSoup::with_config(config).start();
+
+        assert_matches!(processor.write(b"<p>x</p>"), Err(Error::Streaming(_)), "{label}");
+    }
 }

@@ -2,10 +2,12 @@
 
 use std::io::{self, BufRead, Write};
 
-use scrape_core::{ParseError, Soup, SoupConfig, Tag, query::explain};
+use rustyline::{DefaultEditor, error::ReadlineError};
+use scrape_core::{ParseError, Soup, Tag, query::explain};
 
 #[cfg(feature = "url")]
 use crate::fetch::{FetchConfig, fetch_url};
+use crate::input::Markup;
 
 /// Most element lines `:tree` prints.
 const TREE_LINES: usize = 100;
@@ -21,6 +23,8 @@ enum Flow {
 pub struct Repl {
     soup: Option<Soup>,
     history: Vec<String>,
+    /// What `:load`, `:url` and the starting document are parsed as.
+    markup: Markup,
     #[cfg(feature = "url")]
     fetch: FetchConfig,
 }
@@ -32,9 +36,17 @@ impl Repl {
         Self {
             soup: None,
             history: Vec::new(),
+            markup: Markup::Html,
             #[cfg(feature = "url")]
             fetch: FetchConfig::default(),
         }
+    }
+
+    /// Replaces the markup language documents are parsed as, HTML by default.
+    #[must_use]
+    pub const fn with_markup(mut self, markup: Markup) -> Self {
+        self.markup = markup;
+        self
     }
 
     /// Replaces the limits `:url` fetches under.
@@ -45,27 +57,28 @@ impl Repl {
         self
     }
 
-    /// Parses `html` and makes it the current document.
+    /// Parses `text` and makes it the current document.
     ///
     /// # Errors
     ///
-    /// Returns a [`ParseError`] if the HTML exceeds the parser limits; the document is kept.
-    pub fn set_document(&mut self, html: &str) -> Result<(), ParseError> {
-        self.soup = Some(Soup::parse_with_config(html, SoupConfig::default())?);
+    /// Returns a [`ParseError`] if the text exceeds the parser limits; the document is kept.
+    pub fn set_document(&mut self, text: &str) -> Result<(), ParseError> {
+        self.soup = Some(self.markup.parse(text)?);
         Ok(())
     }
 
-    /// Loads HTML into the REPL.
+    /// Loads a document into the REPL.
     ///
-    /// HTML that exceeds the parser limits is reported on `out` and the document is kept.
+    /// A document that exceeds the parser limits is reported on `out` and the old one is kept.
     ///
     /// # Errors
     ///
     /// Returns an I/O error if writing the confirmation fails.
-    pub fn load(&mut self, html: &str, out: &mut impl Write) -> io::Result<()> {
-        match self.set_document(html) {
-            Ok(()) => writeln!(out, "Loaded {} bytes of HTML", html.len()),
-            Err(e) => writeln!(out, "Error parsing HTML: {e}"),
+    pub fn load(&mut self, text: &str, out: &mut impl Write) -> io::Result<()> {
+        let language = self.markup.name();
+        match self.set_document(text) {
+            Ok(()) => writeln!(out, "Loaded {} bytes of {language}", text.len()),
+            Err(e) => writeln!(out, "Error parsing {language}: {e}"),
         }
     }
 
@@ -75,12 +88,7 @@ impl Repl {
     ///
     /// Returns an I/O error if reading `input` or writing `out` fails.
     pub fn run<R: BufRead, W: Write>(&mut self, input: R, out: &mut W) -> io::Result<()> {
-        writeln!(out, "scrape-rs interactive mode")?;
-        writeln!(
-            out,
-            "Commands: :load <file>, :url <url>, :explain <selector>, :history, :help, :quit"
-        )?;
-        writeln!(out)?;
+        print_banner(out)?;
 
         let mut lines = input.lines();
         loop {
@@ -88,23 +96,71 @@ impl Repl {
             out.flush()?;
 
             let Some(line) = lines.next().transpose()? else { break };
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-
-            self.history.push(line.to_string());
-
-            if line.starts_with(':') {
-                if self.handle_command(line, out)? == Flow::Quit {
-                    break;
-                }
-            } else {
-                self.execute_selector(line, out)?;
+            if self.submit(&line, out)? == Flow::Quit {
+                break;
             }
         }
 
         out.flush()
+    }
+
+    /// Like [`run`](Self::run), but with line editing and recall of the lines of this session.
+    ///
+    /// The lines are read from the terminal; nothing is written to disk. Ctrl-C drops the line
+    /// being edited and Ctrl-D ends the session.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`ReadlineError`] if the terminal cannot be read or writing `out` fails.
+    pub fn run_terminal(&mut self, out: &mut impl Write) -> Result<(), ReadlineError> {
+        let mut editor = DefaultEditor::new()?;
+        print_banner(out)?;
+
+        loop {
+            out.flush()?;
+            match editor.readline("> ") {
+                Ok(entry) => {
+                    for line in entry.lines() {
+                        editor.add_history_entry(line)?;
+                    }
+                    if self.submit(&entry, out)? == Flow::Quit {
+                        break;
+                    }
+                }
+                Err(ReadlineError::Interrupted) => {}
+                Err(ReadlineError::Eof) => break,
+                Err(e) => return Err(e),
+            }
+        }
+
+        out.flush()?;
+        Ok(())
+    }
+
+    /// Runs an entry, which holds several lines after a paste, until one of them quits.
+    fn submit(&mut self, entry: &str, out: &mut impl Write) -> io::Result<Flow> {
+        for line in entry.lines() {
+            if self.submit_line(line, out)? == Flow::Quit {
+                return Ok(Flow::Quit);
+            }
+        }
+        Ok(Flow::Continue)
+    }
+
+    /// Runs one line: a command, or else a selector.
+    fn submit_line(&mut self, line: &str, out: &mut impl Write) -> io::Result<Flow> {
+        let line = line.trim();
+        if line.is_empty() {
+            return Ok(Flow::Continue);
+        }
+
+        self.history.push(line.to_string());
+
+        if line.starts_with(':') {
+            return self.handle_command(line, out);
+        }
+        self.execute_selector(line, out)?;
+        Ok(Flow::Continue)
     }
 
     fn handle_command(&mut self, line: &str, out: &mut impl Write) -> io::Result<Flow> {
@@ -212,7 +268,13 @@ impl Repl {
             Ok(tags) => {
                 for (i, tag) in tags.iter().enumerate().take(10) {
                     let name = tag.name().unwrap_or("?");
-                    writeln!(out, "[{}] <{}> {}", i + 1, name, truncate(tag.text(), 60))?;
+                    writeln!(
+                        out,
+                        "[{}] <{}> {}",
+                        i + 1,
+                        name,
+                        truncate(one_line(&tag.text()), 60)
+                    )?;
                 }
                 if tags.len() > 10 {
                     writeln!(out, "... and {} more", tags.len() - 10)?;
@@ -228,6 +290,15 @@ impl Default for Repl {
     fn default() -> Self {
         Self::new()
     }
+}
+
+fn print_banner(out: &mut impl Write) -> io::Result<()> {
+    writeln!(out, "scrape-rs interactive mode")?;
+    writeln!(
+        out,
+        "Commands: :load <file>, :url <url>, :explain <selector>, :history, :help, :quit"
+    )?;
+    writeln!(out)
 }
 
 fn print_help(out: &mut impl Write) -> io::Result<()> {
@@ -269,6 +340,18 @@ fn label(tag: &Tag<'_>) -> String {
         label.push_str(class);
     }
     label
+}
+
+/// `s` with each run of whitespace as one space and none at either end.
+fn one_line(s: &str) -> String {
+    let mut line = String::with_capacity(s.len());
+    for word in s.split_whitespace() {
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    line
 }
 
 fn truncate(s: String, max_len: usize) -> String {
@@ -374,6 +457,19 @@ mod tests {
     }
 
     #[test]
+    fn test_pasted_block_runs_line_by_line() {
+        let mut repl = Repl::new();
+        repl.load("<p>x</p>", &mut io::sink()).unwrap();
+        let mut out = Vec::new();
+
+        let flow = repl.submit("p\n\n:count p\n:quit\n:tree", &mut out).unwrap();
+
+        assert_eq!(flow, Flow::Quit);
+        assert_eq!(String::from_utf8(out).unwrap(), "[1] <p> x\n1 matches\n");
+        assert_eq!(repl.history, ["p", ":count p", ":quit"]);
+    }
+
+    #[test]
     fn test_help_lists_the_commands() {
         for command in [":help", ":h"] {
             assert!(session(command).contains("  :count <sel>      Count matches for selector"));
@@ -433,10 +529,34 @@ mod tests {
     }
 
     #[test]
+    fn test_one_line_collapses_and_trims_whitespace() {
+        assert_eq!(one_line("  spaced\n   text  "), "spaced text");
+        assert_eq!(one_line("a\r\n\tb\u{2028}c"), "a b c");
+        assert_eq!(one_line(" \n "), "");
+    }
+
+    #[test]
+    fn test_selector_output_is_one_line_per_match_truncated_after_collapsing() {
+        let html = format!("<p>  a\n{}b  </p>", " ".repeat(100));
+        assert!(loaded_session(&html, "p").contains("[1] <p> a b\n"));
+    }
+
+    #[test]
     fn test_tree_counts_only_the_elements_past_the_cap() {
         // html, head and body come on top of the paragraphs.
         assert!(!loaded_session(&"<p></p>".repeat(97), ":tree").contains("more elements"));
         assert!(loaded_session(&"<p></p>".repeat(98), ":tree").contains("... 1 more elements"));
+    }
+
+    #[test]
+    fn test_xml_documents_keep_the_case_of_names() {
+        let mut repl = Repl::new().with_markup(Markup::Xml);
+        let mut out = Vec::new();
+
+        repl.load("<r><Loc>x</Loc></r>", &mut out).unwrap();
+        repl.execute_selector("loc", &mut out).unwrap();
+
+        assert_eq!(String::from_utf8(out).unwrap(), "Loaded 19 bytes of XML\n[1] <Loc> x\n");
     }
 
     #[test]

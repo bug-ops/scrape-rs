@@ -308,3 +308,82 @@ fn test_id_and_class_from_repeated_tags_are_queryable() {
         }
     }
 }
+
+/// Parses a `select` with the given attributes, `selectedcontent` children and options.
+fn parse_select(attributes: &str, content: &str, options: &str) -> crate::Soup {
+    crate::Soup::parse(&format!(
+        "<select{attributes}><button><selectedcontent>{content}</selectedcontent></\
+         button>{options}</select>"
+    ))
+}
+
+fn selected_content(soup: &crate::Soup) -> String {
+    soup.find("selectedcontent").unwrap().expect("the select has one").inner_html()
+}
+
+#[test]
+fn test_selected_content_of_options_without_end_tags() {
+    let soup = parse_select("", "", "<option selected>A<option>B");
+
+    assert_eq!(selected_content(&soup), "A");
+}
+
+#[test]
+fn test_selected_content_takes_a_first_option_only_in_a_drop_down() {
+    for (size, expected) in [
+        ("0", "A"),
+        ("1", "A"),
+        ("x", "A"),
+        ("-4", "A"),
+        ("2", ""),
+        (" +4px", ""),
+        ("99999999999999999999", ""),
+    ] {
+        let soup = parse_select(&format!(" size='{size}'"), "", "<option>A<option>B");
+
+        assert_eq!(selected_content(&soup), expected, "{size}");
+    }
+}
+
+#[test]
+fn test_selected_content_is_emptied_without_a_selected_option() {
+    for (attributes, options) in [("", ""), (" size=4", "<option>A"), ("", "<option disabled>A")] {
+        let soup = parse_select(attributes, "<b>old</b>", options);
+
+        assert_eq!(selected_content(&soup), "", "{attributes} {options}");
+        assert!(soup.find("b").unwrap().is_none(), "{attributes} {options}");
+    }
+}
+
+#[test]
+fn test_selected_content_leaves_out_scripts_and_embedded_content() {
+    let option = "<option><b>B<script>1</script><template><iframe></iframe><i>t</i></template></\
+                  b><svg><script>2</script><g></g></svg><embed><object><p>o</p></object><iframe></\
+                  iframe>";
+    let soup = parse_select("", "", option);
+
+    assert_eq!(selected_content(&soup), "<b>B<template><i>t</i></template></b><svg><g></g></svg>");
+    let original = soup.find("option").unwrap().unwrap().inner_html();
+    for name in ["<script>1", "<script>2", "<embed", "<object>", "<iframe>"] {
+        assert!(original.contains(name), "{name}: {original}");
+    }
+}
+
+#[test]
+fn test_selected_content_copy_past_max_depth_is_not_made() {
+    let html = "<select><button><selectedcontent></selectedcontent></button><option><b><i>x</i></\
+                b></option></select>";
+    let parse = |html: &str, max_depth| {
+        let config = crate::SoupConfig::builder().max_depth(max_depth).build();
+        crate::Soup::parse_with_config(html, config)
+    };
+    let limit = (1..20)
+        .find(|&limit| parse(&html.replace("selectedcontent", "span"), limit).is_ok())
+        .expect("a small limit suffices");
+
+    for (max_depth, expected) in [(limit, ""), (limit + 1, "<b><i>x</i></b>")] {
+        let soup = parse(html, max_depth).expect("the copy never fails the parse");
+
+        assert_eq!(selected_content(&soup), expected, "{max_depth}");
+    }
+}

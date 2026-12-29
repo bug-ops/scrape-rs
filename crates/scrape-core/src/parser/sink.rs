@@ -59,7 +59,7 @@ impl SinkHandle {
 }
 
 /// Place in the tree where a run of character data lands.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum TextSlot {
     LastChildOf(NodeId),
     Before(NodeId),
@@ -108,6 +108,10 @@ struct SinkInner {
     /// Whitespace held back until more text shows whether it belongs to a longer run; html5ever
     /// splits one run into chunks at line breaks and character references.
     pending_blank: Option<(TextSlot, StrTendril)>,
+    /// Places where a comment was left out of the tree: blank text there is not merged into the
+    /// text before it, so that text parses the same as when the comment is kept. A held run of
+    /// another place stays, as it does when the comment is kept.
+    skipped_comments: HashSet<TextSlot>,
     /// Held runs that a table took the place of: foster-parented text lands before the table and
     /// continues them.
     blank_before_table: NodeTable<Option<StrTendril>>,
@@ -124,6 +128,8 @@ struct SinkInner {
     /// Attribute names of the elements that repeated tags add to; scanning them per name would be
     /// quadratic over a document full of repeated `<body>` tags.
     merged_names: NodeTable<Option<HashSet<String>>>,
+    /// Whether a `selectedcontent` element was created, which needs filling after the parse.
+    has_selected_content: bool,
 }
 
 impl SinkInner {
@@ -134,6 +140,7 @@ impl SinkInner {
             depth_map: NodeTable::with_capacity(capacity),
             root_depth: 1,
             pending_blank: None,
+            skipped_comments: HashSet::new(),
             blank_before_table: NodeTable::default(),
             leading_comments: Vec::new(),
             line: 1,
@@ -141,6 +148,7 @@ impl SinkInner {
             first_error: None,
             mathml_annotation_integration_points: HashSet::new(),
             merged_names: NodeTable::default(),
+            has_selected_content: false,
         }
     }
 
@@ -195,13 +203,17 @@ impl SinkInner {
                 TextSlot::LastChildOf(_) => None,
             });
         if !self.config.preserve_whitespace && is_html_whitespace(text) {
-            if held.is_some() || !self.merge_text(slot, text) {
+            if held.is_some()
+                || self.skipped_comments.contains(&slot)
+                || !self.merge_text(slot, text)
+            {
                 let mut run = held.unwrap_or_default();
                 run.push_tendril(text);
                 self.pending_blank = Some((slot, run));
             }
             return;
         }
+        self.skipped_comments.remove(&slot);
 
         let content = held.map_or_else(
             || text.clone(),
@@ -236,10 +248,10 @@ impl SinkInner {
         }
     }
 
-    /// Ends the run at a comment left out of the tree, so that text parses the same as when the
-    /// comment is kept: blank text after it is not merged into the text before it.
+    /// Ends the run at a comment left out of the tree, as the comment node would.
     fn skip_comment(&mut self, slot: TextSlot) {
-        self.pending_blank = Some((slot, StrTendril::new()));
+        self.end_text_run(slot);
+        self.skipped_comments.insert(slot);
     }
 
     /// Drops held whitespace once a node takes its place, which ends the text run.
@@ -338,6 +350,161 @@ impl SinkInner {
         }
     }
 
+    /// Fills the first `selectedcontent` of every single-choice `select` with a copy of the
+    /// content of its selected option: the last one marked `selected`, else, in a drop-down, the
+    /// first enabled one. It is emptied when no option is selected.
+    ///
+    /// A copy that would nest deeper than `max_depth` is not made, and the `selectedcontent`
+    /// stays as written.
+    ///
+    /// Unlike the HTML standard, a `select multiple` is left alone, as copies of all its options
+    /// would be found twice, and only the first `selectedcontent` is filled, as filling every one
+    /// gives output quadratic in the input.
+    ///
+    /// This runs after the parse because html5ever reports an option only for an explicit
+    /// `</option>`, so options closed by the next tag would be missed.
+    fn fill_selected_content(&mut self) {
+        if !self.has_selected_content {
+            return;
+        }
+        for select in self.selects() {
+            let Some(content) = select.content else { continue };
+            let option = select.selected.or(select.first_enabled);
+            if option.is_some_and(|option| {
+                self.depth(content) + self.height(option) > self.config.max_depth
+            }) {
+                continue;
+            }
+            while let Some(child) = self.document.first_child(content) {
+                self.document.remove_from_parent(child);
+            }
+            if let Some(option) = option {
+                self.copy_children(option, content);
+            }
+        }
+    }
+
+    /// The single-choice `select` elements of the tree with what fills their `selectedcontent`.
+    /// The traversal does not enter an option or a `selectedcontent`.
+    fn selects(&self) -> Vec<Select> {
+        let mut selects: Vec<Select> = Vec::new();
+        let mut stack: Vec<(NodeId, Option<usize>)> =
+            self.document.root().map(|root| (root, None)).into_iter().collect();
+        while let Some((id, mut owner)) = stack.pop() {
+            match self.html_name(id) {
+                Some("select") => {
+                    owner = (!self.has_attribute(id, "multiple")).then(|| {
+                        selects
+                            .push(Select { drop_down: self.is_drop_down(id), ..Select::default() });
+                        selects.len() - 1
+                    });
+                }
+                Some("option") => {
+                    if let Some(select) = owner.and_then(|index| selects.get_mut(index)) {
+                        if self.has_attribute(id, "selected") {
+                            select.selected = Some(id);
+                        } else if select.drop_down
+                            && select.first_enabled.is_none()
+                            && !self.is_disabled_option(id)
+                        {
+                            select.first_enabled = Some(id);
+                        }
+                    }
+                    continue;
+                }
+                Some("selectedcontent") => {
+                    if let Some(select) = owner.and_then(|index| selects.get_mut(index)) {
+                        select.content.get_or_insert(id);
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+            // Pushed last to first, so that they are visited in document order.
+            let mut child = self.document.last_child(id);
+            while let Some(child_id) = child {
+                stack.push((child_id, owner));
+                child = self.document.prev_sibling(child_id);
+            }
+        }
+        selects
+    }
+
+    fn html_name(&self, id: NodeId) -> Option<&str> {
+        match &self.document.get(id)?.kind {
+            NodeKind::Element { name, namespace: Namespace::Html, .. } => Some(name),
+            _ => None,
+        }
+    }
+
+    fn has_attribute(&self, id: NodeId, attribute: &str) -> bool {
+        self.document.get(id).is_some_and(|node| node.kind.attribute(attribute).is_some())
+    }
+
+    /// Whether the `select` shows one row, so that it selects an option on its own.
+    fn is_drop_down(&self, select: NodeId) -> bool {
+        let size = self.document.get(select).and_then(|node| node.kind.attribute("size"));
+        // HTML reads the number at the start of the value; no number and 0 both mean 1.
+        let size = size.unwrap_or_default().trim_ascii_start().trim_prefix('+');
+        let digits = size.split(|c: char| !c.is_ascii_digit()).next().unwrap_or_default();
+        matches!(digits.trim_start_matches('0'), "" | "1")
+    }
+
+    fn is_disabled_option(&self, option: NodeId) -> bool {
+        self.has_attribute(option, "disabled")
+            || self.document.parent(option).is_some_and(|parent| {
+                self.html_name(parent) == Some("optgroup") && self.has_attribute(parent, "disabled")
+            })
+    }
+
+    /// The number of levels below `node`, template contents included, which share the depth of
+    /// their template.
+    fn height(&self, node: NodeId) -> usize {
+        let mut height = 0;
+        let mut pending = vec![(node, 0)];
+        while let Some((id, level)) = pending.pop() {
+            height = height.max(level);
+            pending.extend(self.document.children(id).map(|child| (child, level + 1)));
+            pending.extend(self.document.template_contents(id).map(|contents| (contents, level)));
+        }
+        height
+    }
+
+    /// Appends a deep copy of the children of `source` to `target`.
+    fn copy_children(&mut self, source: NodeId, target: NodeId) {
+        let mut pending = vec![(source, target)];
+        while let Some((source, target)) = pending.pop() {
+            let depth = self.depth(target) + 1;
+            let mut child = self.document.first_child(source);
+            while let Some(child_id) = child {
+                child = self.document.next_sibling(child_id);
+                let Some(kind) = self.document.get(child_id).map(|node| node.kind.clone()) else {
+                    continue;
+                };
+                let copy = match kind {
+                    NodeKind::Element { name, namespace, attributes, .. } => {
+                        if is_left_out_of_copy(namespace, &name) {
+                            continue;
+                        }
+                        self.document.create_element_in(namespace, name, attributes)
+                    }
+                    NodeKind::Text { content } => self.document.create_text(content),
+                    NodeKind::Comment { content } => self.document.create_comment(content),
+                };
+                self.set_depth(copy, depth);
+                self.document.append_child(target, copy);
+                pending.push((child_id, copy));
+                if let Some(contents) = self.document.template_contents(child_id) {
+                    let copied =
+                        self.document.create_element("template-contents", Attributes::default());
+                    self.document.set_template_contents(copy, copied);
+                    self.set_depth(copied, depth);
+                    pending.push((contents, copied));
+                }
+            }
+        }
+    }
+
     /// Applies the error policy: the depth limit always fails, html5ever
     /// diagnostics only fail in strict mode.
     fn check(&mut self) -> ParseResult<()> {
@@ -379,6 +546,7 @@ impl SinkInner {
         qual_names: &RefCell<NodeTable<Option<QualName>>>,
     ) -> SinkHandle {
         let tag_name = name.local.to_string();
+        self.has_selected_content |= tag_name == "selectedcontent";
         // The tokenizer drops repeated names, so every key is new.
         let mut attributes = Attributes::with_capacity(attrs.len());
         for attr in attrs {
@@ -421,6 +589,24 @@ fn namespace_of(name: &QualName) -> Namespace {
     }
 }
 
+/// Elements that are not copied into `selectedcontent`, with all they contain.
+fn is_left_out_of_copy(namespace: Namespace, name: &str) -> bool {
+    match namespace {
+        Namespace::Html => matches!(name, "script" | "frame" | "iframe" | "embed" | "object"),
+        Namespace::Svg => name == "script",
+        Namespace::MathMl | Namespace::Xml => false,
+    }
+}
+
+/// What a single-choice `select` shows in its `selectedcontent`.
+#[derive(Debug, Default)]
+struct Select {
+    drop_down: bool,
+    content: Option<NodeId>,
+    selected: Option<NodeId>,
+    first_enabled: Option<NodeId>,
+}
+
 // ── Public sink ───────────────────────────────────────────────────────────────
 
 /// A `TreeSink` that builds a `DocumentImpl<Building>` directly.
@@ -454,6 +640,7 @@ impl DocBuilderSink {
     /// `MalformedHtml` if it is malformed and `config.strict_mode` is set.
     pub(crate) fn finish_document(self) -> ParseResult<crate::dom::Document> {
         let mut inner = self.inner.into_inner();
+        inner.fill_selected_content();
         inner.check()?;
         Ok(inner.document.build())
     }
@@ -682,6 +869,7 @@ pub fn parse_html_fragment(
 /// html5ever adds around fragment content, then building the final `Document`.
 fn finish_fragment(sink: DocBuilderSink) -> ParseResult<crate::dom::Document> {
     let mut inner = sink.inner.into_inner();
+    inner.fill_selected_content();
     inner.check()?;
     let SinkInner { document: mut doc, config, .. } = inner;
 

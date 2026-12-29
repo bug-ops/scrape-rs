@@ -86,10 +86,10 @@ THE SYSTEM SHALL identify nodes by `NodeId`, a `Copy + Eq + Hash` newtype over `
 **Verified by**: `dom/node.rs` test `node_id_equality`; out-of-range ids tolerated by `Tag::new` in `tests/acceptance_275.rs` `test_tag_new_out_of_range_id_yields_nothing`
 
 ### FR-DOM-004: Node kinds
-THE SYSTEM SHALL represent every node as one of `NodeKind::Element { tag_id, name, namespace, attributes }` (`namespace` is `Namespace::{Html, Svg, MathMl}`, `attributes` is `Attributes`: unique names in source order, the first occurrence wins), `NodeKind::Text { content }` or `NodeKind::Comment { content }`.
+THE SYSTEM SHALL represent every node as one of `NodeKind::Element { tag_id, name, namespace, attributes }` (`namespace` is `Namespace::{Html, Svg, MathMl, Xml}`, every element of an XML document being in `Xml`; `attributes` is `Attributes`: unique names in source order, the first occurrence wins), `NodeKind::Text { content }` or `NodeKind::Comment { content }`.
 **Priority**: must
 **Source**: `dom/node.rs` (`NodeKind`)
-**Verified by**: `dom/node.rs` tests `node_kind_element`, `node_kind_text`, `node_kind_comment`
+**Verified by**: `dom/node.rs` tests `node_kind_element`, `node_kind_text`, `node_kind_comment`, `crates/scrape-core/tests/accept_447_xml.rs`
 
 ### FR-DOM-005: Node kind accessors
 WHEN an accessor (`tag_id`, `tag_name`, `attributes`, `is_tag`, `as_text`, `as_comment`, `is_element`, `is_text`, `is_comment`) is called on a kind that does not match THE SYSTEM SHALL return `None`/`false`.

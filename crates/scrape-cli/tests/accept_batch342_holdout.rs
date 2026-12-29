@@ -5,6 +5,7 @@
 use std::{fs, time::Duration};
 
 use assert_cmd::Command;
+#[cfg(feature = "url")]
 use predicates::prelude::*;
 use tempfile::TempDir;
 
@@ -63,6 +64,7 @@ fn test_interactive_load_over_max_depth_exits_2() {
     scrape(&dir).args(["-i", "deep.html"]).write_stdin("div\n").assert().code(2);
 }
 
+#[cfg(feature = "url")]
 #[test]
 fn test_interactive_accepts_timeout_and_loads() {
     scrape(&dir())

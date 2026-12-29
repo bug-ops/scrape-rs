@@ -51,6 +51,18 @@ parseBatch(pages, { maxDepth: 64 }); // the optional second argument is a SoupCo
 
 The call blocks until every document is parsed. The returned `Soup` values are ordinary documents that you query as usual.
 
+## Documents as bytes
+
+For downloaded pages, `parse_batch_bytes` decodes and parses in one step. The options apply to the whole batch, but the [encoding is decided](../basics/parsing.md#parse-bytes) for each document on its own. In Rust it is `parallel::parse_batch_bytes(&documents, &options, &config)` with the features `parallel` and `encoding`, and each result carries its `EncodingReport`. In the bindings, `soup.encoding` reports it:
+
+```python
+soups = parse_batch_bytes(bodies, "windows-1251", n_threads=4)  # also: fallback=..., config=...
+```
+
+```javascript
+const soups = parseBatchBytes(bodies, { encoding: 'windows-1251' }, { maxDepth: 64 });
+```
+
 ## Node.js: without blocking the event loop
 
 `parseBatch` is synchronous. In a server, use the promise-based forms, each of which accepts an optional `AbortSignal`: `parseBatchAsync(documents, config?, signal?)`, `Soup.parseAsync(html, config?, signal?)`, and `Soup.fromFileAsync(path, config?, signal?)`.

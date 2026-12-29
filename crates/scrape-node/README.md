@@ -115,8 +115,24 @@ completes and resolves, so `AbortSignal.timeout` does not bound parse time.
 In a long synchronous loop that creates many streams, yield between documents (for example `await new Promise(resolve => setImmediate(resolve))` in Node.js), because handler scopes are held until the current job ends.
 
 A handler's element is valid only inside the handler, so do not use `async` handlers. The stream holds at most 64 MiB
-(`maxMemory`), and it matches tags as written, not a parsed document. See the
+(`maxMemory`); at the limit it fails, or copies the rest through with
+`passThroughOnMemoryLimit`. It matches start tags as written, not a parsed document, so combinators are rejected.
+`onDoctype`, `onComment` and `onDocumentEnd` handle the document itself. See the
 [streaming guide](https://github.com/bug-ops/scrape-rs/blob/main/book/src/advanced/streaming.md).
+
+</details>
+
+<details>
+<summary><strong>XML</strong></summary>
+
+```typescript
+import { Soup } from '@fast-scrape/node';
+
+const feed = Soup.parseXml('<rss><item><media:title>a</media:title></item></rss>');
+console.log(feed.find('item > media\\:title').text); // a
+```
+
+Names keep their case and selectors match them ignoring ASCII case. A prefix is part of the name and is escaped.
 
 </details>
 

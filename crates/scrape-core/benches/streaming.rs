@@ -204,6 +204,49 @@ fn bench_memory_overhead(c: &mut Criterion) {
     group.finish();
 }
 
+/// Selectors that compare a value, which is decoded and verified when it holds an `&`.
+#[cfg(feature = "streaming")]
+fn bench_value_selectors(c: &mut Criterion) {
+    let mut group = c.benchmark_group("streaming_value_selectors");
+
+    let fixtures = [
+        ("all_match", r#"<p class="item"><a href="/p/1">x</a></p>"#),
+        ("no_match", r#"<p class="other"><a href="https://e/1">x</a></p>"#),
+        ("bare_ampersand", r#"<p class="item [&_p]:mt-0"><a href="/p?id=1&page=2">x</a></p>"#),
+    ];
+
+    for (fixture, record) in fixtures {
+        let input = record.repeat(1000);
+        group.throughput(Throughput::Bytes(input.len() as u64));
+
+        for (name, selector) in [("class", "p.item"), ("href_prefix", r#"a[href^="/"]"#)] {
+            let id = BenchmarkId::new(format!("on_element/{name}"), fixture);
+            group.bench_with_input(id, &input, |b, input| {
+                b.iter(|| {
+                    let mut streaming = StreamingSoup::new();
+                    streaming.on_element(selector, |_el| Ok(())).unwrap();
+                    let mut processor = streaming.start();
+                    processor.write(black_box(input.as_bytes())).unwrap();
+                    black_box(processor.end().unwrap());
+                });
+            });
+
+            let id = BenchmarkId::new(format!("on_text/{name}"), fixture);
+            group.bench_with_input(id, &input, |b, input| {
+                b.iter(|| {
+                    let mut streaming = StreamingSoup::new();
+                    streaming.on_text(selector, |_text| Ok(())).unwrap();
+                    let mut processor = streaming.start();
+                    processor.write(black_box(input.as_bytes())).unwrap();
+                    black_box(processor.end().unwrap());
+                });
+            });
+        }
+    }
+
+    group.finish();
+}
+
 #[cfg(feature = "streaming")]
 criterion_group!(
     benches,
@@ -212,6 +255,7 @@ criterion_group!(
     bench_state_transitions,
     bench_write_operations,
     bench_memory_overhead,
+    bench_value_selectors,
 );
 
 #[cfg(not(feature = "streaming"))]

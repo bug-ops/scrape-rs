@@ -1,5 +1,7 @@
 //! Regression tests for tree construction: document root selection and the depth limit.
 
+use std::assert_matches;
+
 use scrape_core::{ParseError, Soup, SoupConfig};
 
 #[test]
@@ -22,8 +24,9 @@ fn assert_depth(html: &str, depth: usize) {
         Soup::parse_with_config(html, SoupConfig::builder().max_depth(max_depth).build())
     };
     assert!(parse(depth).is_ok(), "{html} at {depth}: {:?}", parse(depth).err());
-    assert!(
-        matches!(parse(depth - 1), Err(ParseError::MaxDepthExceeded { .. })),
+    assert_matches!(
+        parse(depth - 1),
+        Err(ParseError::MaxDepthExceeded { .. }),
         "{html} at {}",
         depth - 1
     );
@@ -52,5 +55,5 @@ fn adoption_html(outer: usize, rounds: usize, inner: usize) -> String {
 #[test]
 fn test_adoption_agency_cannot_bypass_default_max_depth() {
     let result = Soup::parse_with_config(&adoption_html(400, 60, 10), SoupConfig::default());
-    assert!(matches!(result, Err(ParseError::MaxDepthExceeded { .. })));
+    assert_matches!(result, Err(ParseError::MaxDepthExceeded { .. }));
 }

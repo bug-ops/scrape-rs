@@ -33,15 +33,22 @@ async function collected(make) {
 
 const chunk = Buffer.from("<p>a</p>");
 
+const registrations = {
+	onElement: (stream, handler) => stream.onElement("p", handler),
+	onText: (stream, handler) => stream.onText("p", handler),
+	onDoctype: (stream, handler) => stream.onDoctype(handler),
+	onComment: (stream, handler) => stream.onComment(handler),
+	onDocumentEnd: (stream, handler) => stream.onDocumentEnd(handler),
+};
+
 describe("StreamingSoup that is never ended", () => {
-	for (const register of ["onElement", "onText"]) {
+	for (const [name, register] of Object.entries(registrations)) {
 		for (const written of [false, true]) {
 			const state = written ? "after a write" : "before a write";
-
-			it(`is collected when an ${register} handler refers to it, ${state}`, async () => {
+			it(`is collected when an ${name} handler refers to it, ${state}`, async () => {
 				const count = await collected(() => {
 					const owner = { stream: new StreamingSoup() };
-					owner.stream[register]("p", () => owner);
+					register(owner.stream, () => owner);
 					if (written) owner.stream.write(chunk);
 					return owner;
 				});
@@ -61,6 +68,32 @@ describe("StreamingSoup that is never ended", () => {
 		});
 
 		assert.strictEqual(count, STREAMS);
+	});
+
+	it("does not keep the handler of a refused registration", async () => {
+		const unwritten = new StreamingSoup();
+		const written = new StreamingSoup();
+		written.write(chunk);
+		const refusals = [
+			(handler) => unwritten.onElement("a b", handler),
+			(handler) => unwritten.onText("a b", handler),
+			(handler) => written.onDoctype(handler),
+			(handler) => written.onComment(handler),
+			(handler) => written.onDocumentEnd(handler),
+		];
+
+		for (const refuse of refusals) {
+			const count = await collected(() => {
+				const handler = () => {};
+				assert.throws(() => refuse(handler));
+				return handler;
+			});
+
+			assert.strictEqual(count, STREAMS, refuse.toString());
+		}
+
+		unwritten.end();
+		written.end();
 	});
 
 	it("keeps its handlers while it is reachable", async () => {

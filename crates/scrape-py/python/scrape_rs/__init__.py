@@ -15,12 +15,16 @@ from scrape_rs._core import (
     EncodingReport,
     Soup,
     SoupConfig,
+    StreamingComment,
+    StreamingDoctype,
+    StreamingDocumentEnd,
     StreamingElement,
     StreamingSoup,
     Tag,
     __version__,
     compile_selector,
     parse_batch,
+    parse_batch_bytes,
 )
 
 __all__ = [
@@ -28,10 +32,14 @@ __all__ = [
     "EncodingReport",
     "Soup",
     "SoupConfig",
+    "StreamingComment",
+    "StreamingDoctype",
+    "StreamingDocumentEnd",
     "StreamingElement",
     "StreamingSoup",
     "Tag",
     "compile_selector",
     "parse_batch",
+    "parse_batch_bytes",
     "__version__",
 ]

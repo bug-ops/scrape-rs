@@ -1,5 +1,7 @@
 //! Acceptance tests for #271: configured parsing reports depth and strict-mode errors.
 
+use std::assert_matches;
+
 use scrape_core::{ParseError, Soup, SoupConfig};
 
 /// Foster-parented chain: the nested divs are inserted before the table, not appended.
@@ -16,8 +18,9 @@ fn test_parse_with_config_depth_exceeded_is_an_error_in_both_modes() {
     for strict in [false, true] {
         let result =
             Soup::parse_with_config("<div><div><div>x</div></div></div>", config(2, strict));
-        assert!(
-            matches!(result, Err(ParseError::MaxDepthExceeded { max_depth: 2, .. })),
+        assert_matches!(
+            result,
+            Err(ParseError::MaxDepthExceeded { max_depth: 2, .. }),
             "strict={strict}: {result:?}"
         );
     }
@@ -27,7 +30,7 @@ fn test_parse_with_config_depth_exceeded_is_an_error_in_both_modes() {
 fn test_parse_with_config_foster_parented_depth_is_enforced() {
     let result = Soup::parse_with_config(&fostered(10), config(6, false));
 
-    assert!(matches!(result, Err(ParseError::MaxDepthExceeded { max_depth: 6, .. })), "{result:?}");
+    assert_matches!(result, Err(ParseError::MaxDepthExceeded { max_depth: 6, .. }), "{result:?}");
 }
 
 #[test]
@@ -36,7 +39,7 @@ fn test_parse_fragment_with_config_depth_exceeded_is_an_error() {
 
     let result = Soup::parse_fragment_with_config(&html, "body", config(3, false));
 
-    assert!(matches!(result, Err(ParseError::MaxDepthExceeded { max_depth: 3, .. })), "{result:?}");
+    assert_matches!(result, Err(ParseError::MaxDepthExceeded { max_depth: 3, .. }), "{result:?}");
 }
 
 #[test]
@@ -44,7 +47,7 @@ fn test_parse_with_config_strict_stray_end_tag_is_malformed() {
     let html = "<!DOCTYPE html><html><body></span></body></html>";
 
     let strict = Soup::parse_with_config(html, config(512, true));
-    assert!(matches!(strict, Err(ParseError::MalformedHtml { .. })), "{strict:?}");
+    assert_matches!(strict, Err(ParseError::MalformedHtml { .. }), "{strict:?}");
     assert!(Soup::parse_with_config(html, config(512, false)).is_ok());
 }
 
@@ -75,6 +78,6 @@ fn test_parse_batch_with_config_reports_each_document_in_order() {
 
     assert_eq!(results.len(), 3);
     assert!(results[0].is_ok());
-    assert!(matches!(results[1], Err(ParseError::MaxDepthExceeded { .. })));
+    assert_matches!(results[1], Err(ParseError::MaxDepthExceeded { .. }));
     assert!(results[2].is_ok());
 }

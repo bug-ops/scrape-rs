@@ -3,16 +3,48 @@
 use std::{fs, io, path::Path};
 
 use anyhow::Result;
-use scrape_core::{DecodeOptions, EncodingReport, Soup, SoupConfig};
+use scrape_core::{DecodeOptions, EncodingReport, ParseError, Soup, SoupConfig};
 
 use crate::extract::{Extractor, Matches};
 
-/// How the bytes of a file or of stdin become text.
+/// The markup language the inputs are written in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Markup {
+    /// HTML, read as a browser reads it.
+    Html,
+    /// XML, with names kept as written.
+    Xml,
+}
+
+impl Markup {
+    /// The name the language goes by in messages.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Html => "HTML",
+            Self::Xml => "XML",
+        }
+    }
+
+    /// Parses `text` with the default limits.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`ParseError`] if the document exceeds the parser limits.
+    pub fn parse(self, text: &str) -> Result<Soup, ParseError> {
+        match self {
+            Self::Html => Soup::parse_with_config(text, SoupConfig::default()),
+            Self::Xml => Soup::parse_xml(text, SoupConfig::default()),
+        }
+    }
+}
+
+/// How the bytes of a file or of stdin become a document.
 #[derive(Debug, Clone, Copy)]
 pub enum Decoding<'a> {
     /// The input has to be UTF-8.
-    Utf8,
-    /// The encoding is chosen from the bytes and these hints, as a browser does.
+    Utf8(Markup),
+    /// HTML, in the encoding chosen from the bytes and these hints, as a browser does.
     Detect(DecodeOptions<'a>),
 }
 
@@ -49,7 +81,7 @@ impl Decoding<'_> {
     /// the parser limits.
     pub fn extract_file(self, extractor: &Extractor<'_>, path: &Path) -> Result<Extracted> {
         match self {
-            Self::Utf8 => extract_text(extractor, &fs::read_to_string(path)?),
+            Self::Utf8(markup) => extract_text(extractor, markup, &fs::read_to_string(path)?),
             Self::Detect(options) => extract_bytes(extractor, &fs::read(path)?, &options),
         }
     }
@@ -65,10 +97,10 @@ impl Decoding<'_> {
         mut input: impl io::Read,
     ) -> Result<Extracted> {
         match self {
-            Self::Utf8 => {
-                let mut html = String::new();
-                input.read_to_string(&mut html)?;
-                extract_text(extractor, &html)
+            Self::Utf8(markup) => {
+                let mut text = String::new();
+                input.read_to_string(&mut text)?;
+                extract_text(extractor, markup, &text)
             }
             Self::Detect(options) => {
                 let mut bytes = Vec::new();
@@ -79,8 +111,8 @@ impl Decoding<'_> {
     }
 }
 
-fn extract_text(extractor: &Extractor<'_>, html: &str) -> Result<Extracted> {
-    Ok(Extracted { matches: extractor.extract(html)?, encoding: None })
+fn extract_text(extractor: &Extractor<'_>, markup: Markup, text: &str) -> Result<Extracted> {
+    Ok(Extracted { matches: extractor.extract(markup, text)?, encoding: None })
 }
 
 fn extract_bytes(

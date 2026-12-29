@@ -25,6 +25,8 @@ mod html5;
 pub mod sink;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "xml")]
+pub mod xml;
 
 pub use error::{ParseError, ParseResult};
 pub use html5::Html5everParser;

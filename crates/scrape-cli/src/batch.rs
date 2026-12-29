@@ -7,7 +7,7 @@ use std::{
     sync::mpsc,
 };
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use rayon::ThreadPoolBuilder;
 
 /// Result of processing a single file.
@@ -36,7 +36,11 @@ pub fn process_files<T: Send>(
 ) -> Result<()> {
     let _span = tracing::debug_span!("process_files", files = files.len(), ?threads).entered();
     // Zero threads is rayon's default, one per core.
-    let pool = ThreadPoolBuilder::new().num_threads(threads.unwrap_or(0)).build()?;
+    // Formatted rather than chained: the message of the pool error already holds its cause.
+    let pool = ThreadPoolBuilder::new()
+        .num_threads(threads.unwrap_or(0))
+        .build()
+        .map_err(|e| anyhow!("cannot start the threads of --parallel: {e}"))?;
     let window = 2 * pool.current_num_threads();
     let process = &process;
 

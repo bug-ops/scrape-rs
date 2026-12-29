@@ -93,7 +93,6 @@ impl From<ureq::Error> for FetchError {
 fn describe(error: &ureq::Error) -> String {
     match error {
         ureq::Error::Io(e) => e.to_string(),
-        ureq::Error::Rustls(e) => e.to_string(),
         ureq::Error::HostNotFound => "host not found".to_string(),
         ureq::Error::ConnectionFailed => "connection failed".to_string(),
         ureq::Error::TooManyRedirects => "too many redirects".to_string(),
@@ -206,6 +205,8 @@ pub fn fetch_url(url: &str, config: &FetchConfig) -> Result<String, FetchError> 
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     #[test]
@@ -220,7 +221,7 @@ mod tests {
     fn test_invalid_urls_are_rejected_without_echoing_them() {
         for url in ["", "example.com", "ftp://example.com/secret", "http://", "not a url secret"] {
             let error = fetch_url(url, &FetchConfig::default()).unwrap_err();
-            assert!(matches!(error, FetchError::InvalidUrl), "{url}: {error:?}");
+            assert_matches!(error, FetchError::InvalidUrl, "{url}: {error:?}");
             assert!(!error.to_string().contains("secret"));
         }
     }
@@ -244,7 +245,7 @@ mod tests {
         let agent: ureq::Agent = agent_config(&Scheme::HTTPS, Duration::from_secs(1)).into();
         let error = FetchError::from(agent.get("http://127.0.0.1:9/secret").call().unwrap_err());
 
-        assert!(matches!(error, FetchError::InsecureRedirect), "{error:?}");
+        assert_matches!(error, FetchError::InsecureRedirect, "{error:?}");
         assert!(!error.to_string().contains("secret"));
         assert!(!agent_config(&Scheme::HTTP, Duration::from_secs(1)).https_only());
     }

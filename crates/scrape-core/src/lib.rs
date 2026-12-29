@@ -84,6 +84,7 @@
 //! - `encoding`: parsing of bytes in any encoding of the WHATWG Encoding Standard
 //! - `parallel`: batch processing with Rayon
 //! - `streaming`: the streaming parser
+//! - `xml`: XML parsing with `Soup::parse_xml`
 //!
 //! ## Debug Builds
 //!
@@ -144,7 +145,8 @@ pub use serialize::{HtmlSerializer, collect_text, serialize_inner_html, serializ
 pub use soup::Soup;
 #[cfg(feature = "streaming")]
 pub use streaming::{
-    ContentType, DetachedElement, StreamingConfig, StreamingElement, StreamingFailure,
+    ContentType, DetachedElement, MemoryLimitAction, SlotRefusal, StreamSlot, StreamingComment,
+    StreamingConfig, StreamingDoctype, StreamingDocumentEnd, StreamingElement, StreamingFailure,
     StreamingSoup, StreamingStats, state,
 };
 pub use tag::Tag;

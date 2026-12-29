@@ -71,6 +71,14 @@ description = "CI job: Test (all features)"
 env = { RUSTFLAGS = "-D warnings" }
 run = "cargo nextest run --workspace --all-features"
 
+[tasks."test:cli-minimal"]
+description = "CI job: Test (default features), scrape-cli without its url feature"
+env = { RUSTFLAGS = "-D warnings" }
+run = [
+    "cargo clippy -p scrape-cli --all-targets --no-default-features -- -D warnings",
+    "cargo nextest run -p scrape-cli --no-default-features",
+]
+
 [tasks."bench:build"]
 description = "CI job: Test (default features), benchmarks compile check"
 env = { RUSTFLAGS = "-D warnings" }
@@ -217,6 +225,7 @@ run = [
     { task = "msrv" },
     { task = "test:rust" },
     { task = "test:rust-all" },
+    { task = "test:cli-minimal" },
     { task = "bench:build" },
     { task = "build:cli" },
     { task = "py:lint" },

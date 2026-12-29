@@ -120,6 +120,9 @@ impl<'a> Tag<'a> {
 
     /// Returns the value of an attribute, if present.
     ///
+    /// The name is ASCII case-insensitive on HTML elements and exact on SVG, `MathML` and XML
+    /// elements.
+    ///
     /// The value borrows from the document, so it can outlive this `Tag`.
     ///
     /// # Examples
@@ -136,10 +139,11 @@ impl<'a> Tag<'a> {
     #[inline]
     #[must_use]
     pub fn get(&self, attr: &str) -> Option<&'a str> {
-        self.doc.get(self.id).and_then(|n| n.kind.attributes()).and_then(|attrs| attrs.get(attr))
+        self.doc.get(self.id).and_then(|n| n.kind.attribute(attr))
     }
 
-    /// Checks if this element has the specified attribute.
+    /// Checks if this element has the specified attribute, matching the name as
+    /// [`get`](Self::get) does.
     ///
     /// # Examples
     ///
@@ -155,10 +159,7 @@ impl<'a> Tag<'a> {
     /// ```
     #[must_use]
     pub fn has_attr(&self, attr: &str) -> bool {
-        self.doc
-            .get(self.id)
-            .and_then(|n| n.kind.attributes())
-            .is_some_and(|attrs| attrs.contains_key(attr))
+        self.get(attr).is_some()
     }
 
     /// Returns all attributes on this element, in source order.
@@ -743,6 +744,8 @@ impl<'a> Tag<'a> {
     /// Extracts attribute values from all descendants matching a CSS selector.
     ///
     /// Returns `Some(value)` if the attribute exists, `None` if it doesn't.
+    ///
+    /// The attribute name is matched as [`Tag::get`](crate::Tag::get) matches it.
     ///
     /// # Errors
     ///

@@ -31,7 +31,9 @@ napi-derive = "3"
 precomputed-hash = "0.1"
 predicates = "3.1"
 pyo3 = "0.30"
+quick-xml = { version = "0.43", default-features = false }
 rayon = "1.12"
+rustyline = { version = "19.0", default-features = false }
 scrape-core = { path = "crates/scrape-core", default-features = false, version = "0.3.0" }
 selectors = "0.44"
 serde = "1.0"

@@ -54,6 +54,8 @@ assert!(soup.find("[data-id='abc' i]")?.is_some());
 # Ok::<(), scrape_core::Error>(())
 ```
 
+In a document read with [`parse_xml`](../basics/parsing.md#parse-xml), names keep their case and selectors match them ignoring ASCII case. A prefixed name is escaped: `media\:title`.
+
 ## Attribute operators
 
 ```rust

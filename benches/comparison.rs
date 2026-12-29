@@ -51,6 +51,7 @@ mod fixtures {
     <p class="product-description">Description for product {i}</p>
     <span class="price">${price}</span>
     <button class="add-to-cart">Add to Cart</button>
+    <a class="product-link" href="/products/{i}">Details</a>
 </article>
 "#,
                 cat = i % 10,
@@ -74,6 +75,13 @@ mod fixtures {
         html.push_str("</body></html>");
         html
     }
+}
+
+/// `selector`, after checking that the fixture has a match for it: a benchmark of an empty result
+/// measures nothing.
+fn matching<'a>(soup: &Soup, selector: &'a str) -> &'a str {
+    assert!(soup.find(selector).unwrap().is_some(), "the fixture has no match for {selector}");
+    selector
 }
 
 // ==================== Parse Benchmarks ====================
@@ -111,15 +119,18 @@ fn bench_find(c: &mut Criterion) {
     let soup = Soup::parse(&medium);
 
     group.bench_function("by_tag", |b| {
-        b.iter(|| soup.find(black_box("div")));
+        let selector = matching(&soup, "div");
+        b.iter(|| soup.find(black_box(selector)));
     });
 
     group.bench_function("by_class", |b| {
-        b.iter(|| soup.find(black_box(".product-card")));
+        let selector = matching(&soup, ".product-card");
+        b.iter(|| soup.find(black_box(selector)));
     });
 
     group.bench_function("by_id", |b| {
-        b.iter(|| soup.find(black_box("#product-100")));
+        let selector = matching(&soup, "#product-100");
+        b.iter(|| soup.find(black_box(selector)));
     });
 
     group.bench_function("not_found", |b| {
@@ -138,20 +149,23 @@ fn bench_find_all(c: &mut Criterion) {
     let soup = Soup::parse(&medium);
 
     group.bench_function("all_articles", |b| {
+        let selector = matching(&soup, "article");
         b.iter(|| {
-            let _ = soup.find_all(black_box("article")).unwrap();
+            let _ = soup.find_all(black_box(selector)).unwrap();
         });
     });
 
     group.bench_function("all_products", |b| {
+        let selector = matching(&soup, ".product-card");
         b.iter(|| {
-            let _ = soup.find_all(black_box(".product-card")).unwrap();
+            let _ = soup.find_all(black_box(selector)).unwrap();
         });
     });
 
     group.bench_function("all_links", |b| {
+        let selector = matching(&soup, "a");
         b.iter(|| {
-            let _ = soup.find_all(black_box("a")).unwrap();
+            let _ = soup.find_all(black_box(selector)).unwrap();
         });
     });
 
@@ -167,40 +181,44 @@ fn bench_select(c: &mut Criterion) {
     let soup = Soup::parse(&medium);
 
     group.bench_function("simple_class", |b| {
+        let selector = matching(&soup, ".product-card");
         b.iter(|| {
-            let _ = soup.select(black_box(".product-card")).unwrap();
+            let _ = soup.select(black_box(selector)).unwrap();
         });
     });
 
     group.bench_function("descendant", |b| {
+        let selector = matching(&soup, ".product-grid .product-card");
         b.iter(|| {
-            let _ = soup.select(black_box(".product-grid .product-card")).unwrap();
+            let _ = soup.select(black_box(selector)).unwrap();
         });
     });
 
     group.bench_function("child_combinator", |b| {
+        let selector = matching(&soup, ".product-grid > .product-card");
         b.iter(|| {
-            let _ = soup.select(black_box(".product-grid > .product-card")).unwrap();
+            let _ = soup.select(black_box(selector)).unwrap();
         });
     });
 
     group.bench_function("attribute", |b| {
+        let selector = matching(&soup, "[data-id]");
         b.iter(|| {
-            let _ = soup.select(black_box("[data-id]")).unwrap();
+            let _ = soup.select(black_box(selector)).unwrap();
         });
     });
 
     group.bench_function("compound", |b| {
+        let selector = matching(&soup, "article.product-card[data-id]");
         b.iter(|| {
-            let _ = soup.select(black_box("article.product-card[data-id]")).unwrap();
+            let _ = soup.select(black_box(selector)).unwrap();
         });
     });
 
     group.bench_function("complex", |b| {
+        let selector = matching(&soup, ".main-content .product-grid > article.product-card");
         b.iter(|| {
-            let _ = soup
-                .select(black_box(".main-content .product-grid > article.product-card"))
-                .unwrap();
+            let _ = soup.select(black_box(selector)).unwrap();
         });
     });
 
@@ -233,9 +251,8 @@ fn bench_navigation(c: &mut Criterion) {
     });
 
     group.bench_function("prev_sibling", |b| {
-        if let Ok(Some(tag)) = soup.find("#product-100") {
-            b.iter(|| black_box(tag.prev_sibling()));
-        }
+        let tag = soup.find("#product-100").unwrap().unwrap();
+        b.iter(|| black_box(tag.prev_sibling()));
     });
 
     group.bench_function("descendants", |b| {

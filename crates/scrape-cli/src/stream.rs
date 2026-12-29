@@ -8,7 +8,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use scrape_core::{StreamingSoup, state};
+use scrape_core::{StreamingConfig, StreamingSoup, state};
 
 use crate::extract::{Extraction, Query};
 
@@ -63,7 +63,8 @@ impl<'a> Stream<'a> {
         values: mpsc::Sender<String>,
     ) -> scrape_core::Result<StreamingSoup<state::Processing>> {
         let attribute = self.attribute.to_owned();
-        let mut soup = StreamingSoup::new();
+        // The input is checked to be UTF-8, so a `meta` declaration must not change the decoder.
+        let mut soup = StreamingSoup::with_config(StreamingConfig::new().encoding("utf-8"));
         soup.on_element(self.selector, move |element| {
             element.get_attribute(&attribute).map_or(Ok(()), |value| {
                 values.send(value).map_err(|e| scrape_core::Error::handler_error(e.to_string()))
@@ -145,6 +146,8 @@ fn not_utf8() -> StreamError {
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     /// One item per batch handed to `emit`.
@@ -220,6 +223,16 @@ mod tests {
     }
 
     #[test]
+    fn test_a_meta_charset_does_not_change_how_utf8_is_read() {
+        let html = "<meta charset=windows-1251><a href=\"caf\u{e9}\">";
+
+        let (batches, result) = batches("a", &mut html.as_bytes());
+
+        assert_eq!(batches, [["caf\u{e9}"]]);
+        assert_eq!(result, Ok(Streamed::Complete { found: true }));
+    }
+
+    #[test]
     fn test_input_that_is_not_utf8_fails_after_the_values_before_it() {
         for parts in [
             // An invalid byte, a split character that goes wrong, and one cut off by the end.
@@ -253,7 +266,7 @@ mod tests {
             .run(&mut &b"<a href=1>"[..], &mut |_| Err(ErrorKind::StorageFull.into()))
             .unwrap_err();
 
-        assert!(matches!(error, StreamError::Output(_)), "{error:?}");
+        assert_matches!(error, StreamError::Output(_), "{error:?}");
     }
 
     #[test]

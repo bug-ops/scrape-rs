@@ -2,6 +2,8 @@
 
 #![cfg(feature = "streaming")]
 #![expect(clippy::expect_used, reason = "test helpers fail by panicking")]
+use std::assert_matches;
+
 use scrape_core::{Error, StreamingConfig, StreamingSoup, state};
 
 const LIMIT: usize = 64 * 1024;
@@ -40,7 +42,7 @@ fn test_default_limit_is_64_mib() {
 fn test_unterminated_tag_over_the_limit_is_reported_with_the_limit() {
     let error = feed(limited(), unterminated_tag()).expect_err("limit");
 
-    assert!(matches!(error, Error::StreamingMemoryLimit { max_memory: LIMIT }), "{error:?}");
+    assert_matches!(error, Error::StreamingMemoryLimit { max_memory: LIMIT }, "{error:?}");
 }
 
 #[test]
@@ -51,7 +53,7 @@ fn test_writes_after_the_limit_are_invalid_state() {
 
     let error = processor.write(b"<p></p>").expect_err("unusable");
 
-    assert!(matches!(error, Error::InvalidStreamingState { .. }), "{error:?}");
+    assert_matches!(error, Error::InvalidStreamingState { .. }, "{error:?}");
 }
 
 #[test]

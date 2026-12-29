@@ -2,6 +2,8 @@
 
 #![expect(clippy::expect_used, reason = "test helpers fail by panicking")]
 
+use std::assert_matches;
+
 use scrape_core::{Error, ParseError, Soup, Tag};
 
 fn first<'a>(soup: &'a Soup, selector: &str) -> Tag<'a> {
@@ -88,9 +90,10 @@ fn test_from_file_reports_a_parse_failure() {
     let result = Soup::from_file(&path);
     std::fs::remove_file(&path).expect("remove");
 
-    assert!(
-        matches!(result, Err(Error::Parse(ParseError::MaxDepthExceeded { max_depth: 512, .. }))),
+    assert_matches!(
+        result,
+        Err(Error::Parse(ParseError::MaxDepthExceeded { max_depth: 512, .. })),
         "{:?}",
-        result.map(|soup| soup.root().is_some())
+        result.as_ref().map(|soup| soup.root().is_some())
     );
 }

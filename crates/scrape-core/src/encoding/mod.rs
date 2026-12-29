@@ -108,6 +108,8 @@ pub fn decode<'a>(bytes: &'a [u8], options: &DecodeOptions<'_>) -> (Cow<'a, str>
 
 #[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
 
     fn decoded(bytes: &[u8], options: &DecodeOptions<'_>) -> (String, &'static str, bool) {
@@ -119,7 +121,7 @@ mod tests {
     fn test_valid_utf8_is_not_copied() {
         let (text, _) = decode(b"<p>x</p>", &DecodeOptions::new());
 
-        assert!(matches!(text, Cow::Borrowed(_)));
+        assert_matches!(text, Cow::Borrowed(_));
     }
 
     #[test]

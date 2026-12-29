@@ -1,13 +1,16 @@
 //! Python wrapper for Soup document.
 
-use std::sync::Arc;
+use std::{path::PathBuf, sync::Arc};
 
 use pyo3::prelude::*;
-use scrape_core::{DecodeOptions, EncodingReport, ParseError, Soup, TextOptions};
+use scrape_core::{EncodingReport, ParseError, Soup, TextOptions};
 
 use crate::{
-    config::PySoupConfig, encoding::PyEncodingReport, error::IntoPyErr,
-    selector::PyCompiledSelector, tag::PyTag,
+    config::PySoupConfig,
+    encoding::{PyEncodingReport, decode_options},
+    error::IntoPyErr,
+    selector::PyCompiledSelector,
+    tag::PyTag,
 };
 
 /// A parsed HTML document.
@@ -45,7 +48,7 @@ impl PySoup {
     /// Parse HTML from a file.
     ///
     /// Args:
-    ///     path: Path to the HTML file.
+    ///     path: Path to the HTML file, as `str` or `os.PathLike[str]`.
     ///     config: Optional parsing configuration.
     ///
     /// Returns:
@@ -55,7 +58,7 @@ impl PySoup {
     ///     ValueError: If the file cannot be read.
     #[staticmethod]
     #[pyo3(signature = (path, config=None))]
-    fn from_file(py: Python<'_>, path: &str, config: Option<&PySoupConfig>) -> PyResult<Self> {
+    fn from_file(py: Python<'_>, path: PathBuf, config: Option<&PySoupConfig>) -> PyResult<Self> {
         let html = py.detach(|| std::fs::read_to_string(path)).map_err(|e| {
             pyo3::exceptions::PyValueError::new_err(format!("Failed to read file: {e}"))
         })?;
@@ -91,18 +94,68 @@ impl PySoup {
         config: Option<&PySoupConfig>,
     ) -> PyResult<Self> {
         let core_config = config.map_or_default(PySoupConfig::to_core);
-        let mut options = DecodeOptions::new();
-        if let Some(label) = encoding {
-            options = options.label(label);
-        }
-        if let Some(fallback) = fallback {
-            options = options.fallback(fallback);
-        }
+        let options = decode_options(encoding, fallback);
 
-        let (soup, report) = py
+        let decoded = py
             .detach(|| Soup::parse_bytes(data, &options, core_config))
             .map_err(IntoPyErr::into_py_err)?;
-        Ok(Self { inner: Arc::new(soup), encoding: Some(report) })
+        Ok(Self::from_decoded(decoded))
+    }
+
+    /// Parse an HTML fragment from bytes, detecting their encoding.
+    ///
+    /// Args:
+    ///     data: Bytes of the fragment.
+    ///     encoding: As for `from_bytes`.
+    ///     context: Optional context element name (default: "body").
+    ///     fallback: As for `from_bytes`.
+    ///     config: Optional parsing configuration.
+    ///
+    /// Returns:
+    ///     A new Soup instance whose `encoding` says how the bytes were decoded.
+    ///
+    /// Raises:
+    ///     ValueError: If the fragment fails to parse.
+    // ASSUMPTION: `context` is keyword-only, so it cannot be taken for a label.
+    #[staticmethod]
+    #[pyo3(signature = (data, encoding=None, *, context=None, fallback=None, config=None))]
+    fn parse_fragment_bytes(
+        py: Python<'_>,
+        data: &[u8],
+        encoding: Option<&str>,
+        context: Option<&str>,
+        fallback: Option<&str>,
+        config: Option<&PySoupConfig>,
+    ) -> PyResult<Self> {
+        let core_config = config.map_or_default(PySoupConfig::to_core);
+        let options = decode_options(encoding, fallback);
+        let context = context.unwrap_or("body");
+
+        let decoded = py
+            .detach(|| Soup::parse_fragment_bytes(data, &options, context, core_config))
+            .map_err(IntoPyErr::into_py_err)?;
+        Ok(Self::from_decoded(decoded))
+    }
+
+    /// Parse an XML document; names and their case are kept as written.
+    ///
+    /// Args:
+    ///     xml: XML string to parse.
+    ///     config: Optional parsing configuration. In strict mode malformed input
+    ///         is an error; otherwise the parser recovers.
+    ///
+    /// Returns:
+    ///     A new Soup instance.
+    ///
+    /// Raises:
+    ///     ValueError: If nesting exceeds `max_depth`, or in strict mode on
+    ///         malformed input.
+    #[staticmethod]
+    #[pyo3(signature = (xml, config=None))]
+    fn parse_xml(py: Python<'_>, xml: &str, config: Option<&PySoupConfig>) -> PyResult<Self> {
+        let core_config = config.map_or_default(PySoupConfig::to_core);
+
+        Self::parse_detached(py, || Soup::parse_xml(xml, core_config))
     }
 
     /// Get how the document was decoded.
@@ -305,6 +358,11 @@ impl PySoup {
     /// Wraps a document that was not decoded from bytes.
     pub(crate) fn from_core(soup: Soup) -> Self {
         Self { inner: Arc::new(soup), encoding: None }
+    }
+
+    /// Wraps a document that was decoded from bytes.
+    pub(crate) fn from_decoded((soup, report): (Soup, EncodingReport)) -> Self {
+        Self { inner: Arc::new(soup), encoding: Some(report) }
     }
 
     /// Runs a parse detached from the interpreter, so that other Python threads keep running.
