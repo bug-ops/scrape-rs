@@ -42,6 +42,12 @@ export declare class SoupConfig {
 
 	/** Include comment nodes in DOM. Default: false */
 	includeComments: boolean;
+
+	/** Maximum number of attributes on one tag of HTML input. Default: 1024 */
+	maxAttributes: number;
+
+	/** Nodes an HTML parse may create beyond what the input accounts for. Default: 100000 */
+	maxExtraNodes: number;
 }
 
 /** How `getText` joins the pieces of text. */

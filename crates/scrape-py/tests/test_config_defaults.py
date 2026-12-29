@@ -17,4 +17,6 @@ def test_signature_defaults_match_the_configuration():
         "strict_mode",
         "preserve_whitespace",
         "include_comments",
+        "max_attributes",
+        "max_extra_nodes",
     }

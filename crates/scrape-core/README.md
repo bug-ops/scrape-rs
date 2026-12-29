@@ -53,7 +53,8 @@ for el in soup.select("div.content").unwrap() {
 ## Parse errors
 
 `Soup::parse` never fails: it returns an empty document when parsing fails. To see the error, use
-`Soup::parse_with_config`, which fails when the input nests deeper than `max_depth` and, in strict mode, on
+`Soup::parse_with_config`, which fails when the input nests deeper than `max_depth`, has a tag with more
+than `max_attributes` attributes or needs more than `max_extra_nodes` extra nodes, and, in strict mode, on
 malformed HTML, which includes a full document without `<!DOCTYPE html>`.
 
 ```rust

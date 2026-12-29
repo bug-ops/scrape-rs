@@ -1106,7 +1106,9 @@ export declare function parseBatchBytes(documents: Array<Buffer>, options?: Deco
  *   maxDepth: 256,
  *   strictMode: false,
  *   preserveWhitespace: false,
- *   includeComments: false
+ *   includeComments: false,
+ *   maxAttributes: 1024,
+ *   maxExtraNodes: 100000
  * };
  * const soup = new Soup("<div>Hello</div>", config);
  * ```
@@ -1120,6 +1122,16 @@ export interface SoupConfig {
   preserveWhitespace?: boolean
   /** Include comment nodes in DOM. Default: false */
   includeComments?: boolean
+  /**
+   * Maximum number of attributes on one tag of HTML input, an integer from 0 to 4294967295.
+   * Default: 1024
+   */
+  maxAttributes?: number
+  /**
+   * Number of nodes an HTML parse may create beyond what the input accounts for, an integer
+   * from 0 to 4294967295. Default: 100000
+   */
+  maxExtraNodes?: number
 }
 
 /** Options of a `StreamingSoup`. */

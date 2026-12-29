@@ -3,14 +3,14 @@
 //! The [`Tag`] struct represents a reference to an element in the DOM tree,
 //! providing navigation and content extraction methods.
 
-use selectors::{attr::CaseSensitivity, context::SelectorCaches};
+use selectors::attr::CaseSensitivity;
 
 use crate::{
     dom::{Attributes, Document, NodeId},
     query::{
-        CompiledSelector, QueryResult, TextNodesIter, find_all_within, find_all_within_compiled,
-        find_within, find_within_compiled, lists_class, matches_selector,
-        matches_selector_with_caches, parse_selector, select_attr_within, select_text_within,
+        CompiledSelector, Matcher, QueryResult, TextNodesIter, find_all_within,
+        find_all_within_compiled, find_within, find_within_compiled, lists_class, matches_selector,
+        parse_selector, select_attr_within, select_text_within,
     },
     serialize::{collect_text, serialize_inner_html, serialize_node},
     text::{self, TextOptions},
@@ -471,11 +471,9 @@ impl<'a> Tag<'a> {
     /// ```
     pub fn closest(&self, selector: &str) -> QueryResult<Option<Self>> {
         let selectors = parse_selector(selector)?;
-        let mut caches = SelectorCaches::default();
+        let mut matcher = Matcher::new(self.doc, &selectors, Some(self.id));
 
-        let ancestor = self.doc.ancestors(self.id).elements().find(|&id| {
-            matches_selector_with_caches(self.doc, id, &selectors, Some(self.id), &mut caches)
-        });
+        let ancestor = self.doc.ancestors(self.id).elements().find(|&id| matcher.matches(id));
         Ok(ancestor.map(|id| Tag::new(self.doc, id)))
     }
 
@@ -487,9 +485,9 @@ impl<'a> Tag<'a> {
     /// combinators and counting pseudo-classes look at its ancestors and siblings. The one
     /// difference: `:scope` stands for this element, not for the root.
     ///
-    /// Each call counts siblings afresh, so `:nth-child` and the other counting pseudo-classes
-    /// cost time in proportion to the number of siblings. To pick many elements, use
-    /// [`select_compiled`](Self::select_compiled), which does that counting once.
+    /// Each call looks at ancestors and siblings afresh, so combinators and counting
+    /// pseudo-classes such as `:nth-child` cost time in proportion to their number. To pick many
+    /// elements, use [`select_compiled`](Self::select_compiled), which does that once.
     ///
     /// # Errors
     ///

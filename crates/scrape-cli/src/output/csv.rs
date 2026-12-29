@@ -2,7 +2,8 @@
 
 use std::io::{self, Write};
 
-use super::{Extraction, Output, OutputContext};
+use super::{Output, OutputContext, Results};
+use crate::extract::Extraction;
 
 /// CSV output formatter.
 ///
@@ -11,21 +12,34 @@ use super::{Extraction, Output, OutputContext};
 pub struct CsvOutput;
 
 impl Output for CsvOutput {
-    fn format_single(
+    fn write_header(
         &self,
         writer: &mut dyn Write,
-        results: &[Extraction],
+        columns: &[&str],
         context: &OutputContext<'_>,
     ) -> io::Result<()> {
         let mut wtr = csv::Writer::from_writer(writer);
+        let file = context.filename.map(|_| "file");
+        let columns: Vec<_> = columns.iter().map(|name| context.controls.apply(name)).collect();
+        wtr.write_record(file.into_iter().chain(columns.iter().map(AsRef::as_ref)))?;
+        wtr.flush()
+    }
 
+    fn format_single(
+        &self,
+        writer: &mut dyn Write,
+        results: Results<'_>,
+        context: &OutputContext<'_>,
+    ) -> io::Result<()> {
         if context.first_document {
-            wtr.write_record(context.filename.map(|_| "file").into_iter().chain(["value"]))?;
+            self.write_header(writer, &["value"], context)?;
         }
+        let mut wtr = csv::Writer::from_writer(writer);
+        let filename = context.filename.map(|name| context.controls.apply(name));
 
-        for result in results {
-            let value = result.printed().unwrap_or_default();
-            wtr.write_record(context.filename.into_iter().chain([value]))?;
+        for result in results.iter() {
+            let value = context.controls.apply(result.printed().unwrap_or_default());
+            wtr.write_record(filename.as_deref().into_iter().chain([&*value]))?;
         }
 
         wtr.flush()
@@ -34,23 +48,29 @@ impl Output for CsvOutput {
     fn format_named(
         &self,
         writer: &mut dyn Write,
-        results: &[(String, Vec<Extraction>)],
+        results: &[(&str, Results<'_>)],
         context: &OutputContext<'_>,
     ) -> io::Result<()> {
-        let mut wtr = csv::Writer::from_writer(writer);
-
         if context.first_document {
-            let names = results.iter().map(|(name, _)| name.as_str());
-            wtr.write_record(context.filename.map(|_| "file").into_iter().chain(names))?;
+            let names: Vec<_> = results.iter().map(|&(name, _)| name).collect();
+            self.write_header(writer, &names, context)?;
         }
+        let mut wtr = csv::Writer::from_writer(writer);
+        let filename = context.filename.map(|name| context.controls.apply(name));
 
         let rows = results.iter().map(|(_, column)| column.len()).max().unwrap_or(0);
 
         for row in 0..rows {
-            let cells = results.iter().map(|(_, column)| {
-                column.get(row).and_then(Extraction::printed).unwrap_or_default()
-            });
-            wtr.write_record(context.filename.into_iter().chain(cells))?;
+            let found: Vec<_> = results.iter().map(|(_, column)| column.get(row)).collect();
+            let cells: Vec<_> = found
+                .iter()
+                .map(|result| {
+                    let value = result.as_deref().and_then(Extraction::printed);
+                    context.controls.apply(value.unwrap_or_default())
+                })
+                .collect();
+            let record = filename.as_deref().into_iter().chain(cells.iter().map(AsRef::as_ref));
+            wtr.write_record(record)?;
         }
 
         wtr.flush()
@@ -60,19 +80,19 @@ impl Output for CsvOutput {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::fixtures::{context, missing, texts},
+        super::fixtures::{columns, context, missing, texts},
         *,
     };
 
     fn named(results: &[(String, Vec<Extraction>)], context: &OutputContext<'_>) -> String {
         let mut buf = Vec::new();
-        CsvOutput.format_named(&mut buf, results, context).unwrap();
+        CsvOutput.format_named(&mut buf, &columns(results), context).unwrap();
         String::from_utf8(buf).unwrap()
     }
 
     fn single(results: &[Extraction], context: &OutputContext<'_>) -> String {
         let mut buf = Vec::new();
-        CsvOutput.format_single(&mut buf, results, context).unwrap();
+        CsvOutput.format_single(&mut buf, Results::Ready(results), context).unwrap();
         String::from_utf8(buf).unwrap()
     }
 

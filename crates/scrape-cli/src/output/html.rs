@@ -2,7 +2,7 @@
 
 use std::io::{self, Write};
 
-use super::{Extraction, Output, OutputContext};
+use super::{Output, OutputContext, Results};
 
 /// HTML fragment output formatter.
 ///
@@ -13,15 +13,16 @@ impl Output for HtmlOutput {
     fn format_single(
         &self,
         writer: &mut dyn Write,
-        results: &[Extraction],
+        results: Results<'_>,
         context: &OutputContext<'_>,
     ) -> io::Result<()> {
-        for fragment in results.iter().filter_map(Extraction::printed) {
+        for result in results.iter() {
+            let Some(fragment) = result.printed() else { continue };
             if let Some(name) = context.filename {
-                write_comment(writer, name)?;
+                write_comment(writer, &context.controls.apply(name))?;
                 writer.write_all(&[context.delimiter])?;
             }
-            write_fragment(writer, fragment, context.delimiter)?;
+            write_fragment(writer, &context.controls.apply(fragment), context.delimiter)?;
         }
         Ok(())
     }
@@ -29,19 +30,20 @@ impl Output for HtmlOutput {
     fn format_named(
         &self,
         writer: &mut dyn Write,
-        results: &[(String, Vec<Extraction>)],
+        results: &[(&str, Results<'_>)],
         context: &OutputContext<'_>,
     ) -> io::Result<()> {
         if let Some(name) = context.filename {
-            write_comment(writer, name)?;
+            write_comment(writer, &context.controls.apply(name))?;
             writer.write_all(&[context.delimiter])?;
         }
 
-        for (name, extractions) in results {
-            write_comment(writer, name)?;
+        for &(name, results) in results {
+            write_comment(writer, &context.controls.apply(name))?;
             writer.write_all(&[context.delimiter])?;
-            for fragment in extractions.iter().filter_map(Extraction::printed) {
-                write_fragment(writer, fragment, context.delimiter)?;
+            for result in results.iter() {
+                let Some(fragment) = result.printed() else { continue };
+                write_fragment(writer, &context.controls.apply(fragment), context.delimiter)?;
             }
         }
         Ok(())
@@ -68,13 +70,14 @@ fn write_fragment(writer: &mut dyn Write, fragment: &str, delimiter: u8) -> io::
 #[cfg(test)]
 mod tests {
     use super::{
-        super::fixtures::{context, missing, texts},
+        super::fixtures::{columns, context, missing, texts},
         *,
     };
+    use crate::extract::Extraction;
 
     fn single(results: &[Extraction], filename: Option<&str>) -> String {
         let mut buf = Vec::new();
-        HtmlOutput.format_single(&mut buf, results, &context(filename)).unwrap();
+        HtmlOutput.format_single(&mut buf, Results::Ready(results), &context(filename)).unwrap();
         String::from_utf8(buf).unwrap()
     }
 
@@ -119,7 +122,7 @@ mod tests {
         let results = [("title".into(), texts(&["Hello"])), ("link".into(), vec![missing()])];
 
         let mut buf = Vec::new();
-        HtmlOutput.format_named(&mut buf, &results, &context(None)).unwrap();
+        HtmlOutput.format_named(&mut buf, &columns(&results), &context(None)).unwrap();
 
         assert_eq!(String::from_utf8(buf).unwrap(), "<!-- title -->\nHello\n<!-- link -->\n");
     }

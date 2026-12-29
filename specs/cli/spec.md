@@ -457,6 +457,18 @@ WHILE stdin and stdout are both terminals THE SYSTEM SHALL read interactive inpu
 **Source**: `crates/scrape-cli/src/repl.rs`
 **Verified by**: manual PTY check
 
+### FR-CLI-060: Control characters on a terminal
+WHEN stdout is a terminal THE SYSTEM SHALL write every C0 control except tab and newline, DEL and U+0080-U+009F that comes from content, labels, file names or interactive output as text (`\x1b`; in JSON as `\u007f` or `\u009b`, which keeps the value). Its own colour codes and record delimiters are written as they are, and pipes and files get the bytes unchanged, also with `--color always`. Diagnostics follow the same rule, judged by stderr.
+**Priority**: must
+**Source**: `crates/scrape-cli/src/terminal.rs`
+**Verified by**: `terminal.rs` unit tests; `output/mod.rs` `test_no_format_passes_a_control_to_a_terminal`, `test_a_pipe_gets_the_bytes_unchanged`; `repl.rs` `test_a_terminal_session_shows_controls_as_text`; `tests/output_hardening.rs`; manual PTY check
+
+### FR-CLI-061: Bounded output memory
+THE SYSTEM SHALL format one match at a time, so that memory does not grow with the total size of nested matches. WHEN files are given a worker holds at most 4 MiB of formatted output per file; larger output is formatted again while it is written.
+**Priority**: must
+**Source**: `crates/scrape-cli/src/extract.rs` `Results`, `main.rs` `query_file`, `output/bounded.rs`
+**Verified by**: `output/mod.rs` `test_later_matches_are_not_rendered_once_writing_fails`; `output/bounded.rs` unit tests; `tests/output_hardening.rs` `test_output_too_large_to_hold_keeps_order_header_and_bytes`
+
 ## 4 Non-Functional Requirements
 
 ### NFR-PERF-CLI-001: Parallel batch

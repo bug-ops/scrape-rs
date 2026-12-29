@@ -53,7 +53,7 @@ WHEN `scrape_rs` is imported THE SYSTEM SHALL re-export `CompiledSelector`, `Sou
 **Verified by**: `crates/scrape-py/tests/test_stub_parity.py::test_stub_declares_every_export`
 
 ### FR-PY-002: SoupConfig construction and mutation
-WHEN `SoupConfig(max_depth=512, strict_mode=False, preserve_whitespace=False, include_comments=False)` is called THE SYSTEM SHALL create a mutable object whose four fields are readable and writable properties and whose `__repr__` is `SoupConfig(max_depth=.., strict_mode=.., preserve_whitespace=.., include_comments=..)`.
+WHEN `SoupConfig(max_depth=512, strict_mode=False, preserve_whitespace=False, include_comments=False, max_attributes=1024, max_extra_nodes=100000)` is called THE SYSTEM SHALL create a mutable object whose six fields are readable and writable properties and whose `__repr__` is `SoupConfig(max_depth=.., strict_mode=.., preserve_whitespace=.., include_comments=.., max_attributes=.., max_extra_nodes=..)`.
 **Priority**: must
 **Source**: `crates/scrape-py/src/config.rs` (`PySoupConfig`)
 **Verified by**: `test_soup.py::TestSoupParsing::test_config_all_fields`, `::test_config_repr`

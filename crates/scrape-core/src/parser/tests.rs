@@ -23,6 +23,7 @@ fn test_parse_config_custom() {
         preserve_whitespace: true,
         include_comments: true,
         strict_mode: false,
+        ..SoupConfig::default()
     };
     assert_eq!(config.max_depth, 256);
     assert!(config.preserve_whitespace);

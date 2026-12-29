@@ -13,13 +13,13 @@ Only four things fail:
 | Failure | When |
 |---------|------|
 | Invalid selector | The selector text is not valid or uses an unsupported feature |
-| Parse error | The document exceeds `max_depth`, or is malformed under `strict_mode` |
+| Parse error | The document exceeds `max_depth`, `max_attributes` or `max_extra_nodes`, or is malformed under `strict_mode` |
 | I/O error | A file cannot be read (`from_file` / `fromFile`) |
 | Batch element error | One document of a batch fails to parse |
 
 Everything else, including an empty document, a missing element, and a missing attribute, returns a normal "nothing" value.
 
-Python and JavaScript also reject arguments of the wrong type, which Rust rules out at compile time. WebAssembly throws a `TypeError`, or a `RangeError` for a `maxDepth` out of range, and stays usable afterwards.
+Python and JavaScript also reject arguments of the wrong type, which Rust rules out at compile time. WebAssembly throws a `TypeError`, or a `RangeError` for a numeric option out of range, and stays usable afterwards.
 
 ## How each language reports them
 
@@ -97,7 +97,7 @@ assert!(parse_user_selector("a:hover").is_err());
 
 ## Parse errors
 
-Parse errors only occur when you opt into limits or strict mode, or when nesting exceeds the default depth of 512. Depth and strict-mode errors name the source line where the problem was first reported, for example `maximum nesting depth of 512 exceeded at line 1`; in Rust, `ParseError::line()` returns it. In Rust, `Soup::parse` hides them (it returns an empty document), so use `parse_with_config` whenever you need to know:
+Parse errors only occur in strict mode or when input passes a limit: the nesting depth (512 by default), the attributes on one tag (1024) or the extra nodes created by error recovery (100000). See [Configuration](configuration.md). Limit and strict-mode errors name the source line where the problem was first reported, for example `maximum nesting depth of 512 exceeded at line 1`; in Rust, `ParseError::line()` returns it. In Rust, `Soup::parse` hides them (it returns an empty document), so use `parse_with_config` whenever you need to know:
 
 ```rust
 use scrape_core::{ParseError, Soup, SoupConfig};
@@ -113,7 +113,7 @@ match load(&"<div>".repeat(600)) {
 }
 ```
 
-In Python, Node.js, and WebAssembly the constructor always uses the checking path, so a document nested deeper than the limit raises even without a custom configuration.
+In Python, Node.js, and WebAssembly the constructor always uses the checking path, so a document that passes a limit raises even without a custom configuration.
 
 ## Files
 

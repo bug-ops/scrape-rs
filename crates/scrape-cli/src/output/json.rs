@@ -4,7 +4,8 @@ use std::io::{self, Write};
 
 use serde::{Serialize, Serializer};
 
-use super::{Extraction, Output, OutputContext};
+use super::{Output, OutputContext, Results};
+use crate::terminal::{Notation, TerminalWriter};
 
 /// JSON output formatter.
 ///
@@ -18,19 +19,19 @@ impl Output for JsonOutput {
     fn format_single(
         &self,
         writer: &mut dyn Write,
-        results: &[Extraction],
+        results: Results<'_>,
         context: &OutputContext<'_>,
     ) -> io::Result<()> {
-        self.write_document(writer, results, context.filename)
+        self.write_document(writer, results, context)
     }
 
     fn format_named(
         &self,
         writer: &mut dyn Write,
-        results: &[(String, Vec<Extraction>)],
+        results: &[(&str, Results<'_>)],
         context: &OutputContext<'_>,
     ) -> io::Result<()> {
-        self.write_document(writer, Named(results), context.filename)
+        self.write_document(writer, Named(results), context)
     }
 }
 
@@ -39,22 +40,25 @@ impl JsonOutput {
         &self,
         writer: &mut dyn Write,
         results: impl Serialize,
-        filename: Option<&str>,
+        context: &OutputContext<'_>,
     ) -> io::Result<()> {
-        match filename {
-            Some(file) => self.write_json(writer, &FileDocument { file, results }),
-            None => self.write_json(writer, &results),
-        }
-    }
-
-    fn write_json(&self, writer: &mut dyn Write, document: &impl Serialize) -> io::Result<()> {
-        if self.pretty {
-            serde_json::to_writer_pretty(&mut *writer, document)?;
-        } else {
-            serde_json::to_writer(&mut *writer, document)?;
-        }
+        // `serde_json` escapes C0 itself but leaves DEL and C1 as they are.
+        let json = TerminalWriter::new(&mut *writer, context.controls, Notation::Json);
+        match context.filename {
+            Some(file) => self.write_json(json, &FileDocument { file, results }),
+            None => self.write_json(json, &results),
+        }?;
 
         writeln!(writer)
+    }
+
+    fn write_json(&self, writer: impl Write, document: &impl Serialize) -> io::Result<()> {
+        if self.pretty {
+            serde_json::to_writer_pretty(writer, document)?;
+        } else {
+            serde_json::to_writer(writer, document)?;
+        }
+        Ok(())
     }
 }
 
@@ -65,11 +69,11 @@ struct FileDocument<'a, T> {
 }
 
 /// Named matches as a map in the order of the selectors, which `serde_json::Value` would sort.
-struct Named<'a>(&'a [(String, Vec<Extraction>)]);
+struct Named<'a>(&'a [(&'a str, Results<'a>)]);
 
 impl Serialize for Named<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_map(self.0.iter().map(|(name, results)| (name, results)))
+        serializer.collect_map(self.0.iter().copied())
     }
 }
 
@@ -78,14 +82,16 @@ mod tests {
     use scrape_core::Soup;
 
     use super::{
-        super::fixtures::{context, missing, texts},
+        super::fixtures::{columns, context, missing, texts},
         *,
     };
-    use crate::extract::{Element, OrderedAttributes};
+    use crate::extract::{Element, Extraction, OrderedAttributes};
 
     fn single(results: &[Extraction], filename: Option<&str>) -> String {
         let mut buf = Vec::new();
-        JsonOutput { pretty: false }.format_single(&mut buf, results, &context(filename)).unwrap();
+        JsonOutput { pretty: false }
+            .format_single(&mut buf, Results::Ready(results), &context(filename))
+            .unwrap();
         String::from_utf8(buf).unwrap()
     }
 
@@ -132,7 +138,7 @@ mod tests {
     fn test_format_single_pretty() {
         let mut buf = Vec::new();
         JsonOutput { pretty: true }
-            .format_single(&mut buf, &texts(&["Hello"]), &context(None))
+            .format_single(&mut buf, Results::Ready(&texts(&["Hello"])), &context(None))
             .unwrap();
 
         assert_eq!(String::from_utf8(buf).unwrap(), "[\n  \"Hello\"\n]\n");
@@ -143,7 +149,9 @@ mod tests {
         let results = [("title".into(), texts(&["Hello"])), ("links".into(), texts(&["A", "B"]))];
 
         let mut buf = Vec::new();
-        JsonOutput { pretty: false }.format_named(&mut buf, &results, &context(None)).unwrap();
+        JsonOutput { pretty: false }
+            .format_named(&mut buf, &columns(&results), &context(None))
+            .unwrap();
 
         assert_eq!(
             String::from_utf8(buf).unwrap(),

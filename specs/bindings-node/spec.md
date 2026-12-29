@@ -55,7 +55,7 @@ WHEN the loader starts THE SYSTEM SHALL load the native binding for the current 
 **Verified by**: `scripts/verify-package.sh`, `verify-package-alpine.sh` in CI and release
 
 ### FR-NODE-003: SoupConfig as options object
-WHEN a config object `{ maxDepth?, strictMode?, preserveWhitespace?, includeComments? }` is supplied THE SYSTEM SHALL map absent fields to the defaults (512, false, false, false) and convert to the core config; unknown keys are ignored and `maxDepth` is a `u32`.
+WHEN a config object `{ maxDepth?, strictMode?, preserveWhitespace?, includeComments?, maxAttributes?, maxExtraNodes? }` is supplied THE SYSTEM SHALL map absent fields to the defaults (512, false, false, false, 1024, 100000) and convert to the core config; unknown keys are ignored and `maxDepth` is a `u32`.
 **Priority**: must
 **Source**: `src/config.rs` (`SoupConfig`, `to_core`), `index.d.ts` (`SoupConfig` interface)
 **Verified by**: `tests/soup.test.js` ("should parse with config"), `tests/acceptance.test.js`. Effect of `preserveWhitespace`/`includeComments`: none found.

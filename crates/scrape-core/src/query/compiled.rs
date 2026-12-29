@@ -31,11 +31,16 @@ use super::{
 /// assert_eq!(results.len(), 1);
 /// ```
 ///
-/// # Cost of `:has()`
+/// # Cost of `:has()` and `of S`
 ///
-/// The time a selector with `:has()` takes can grow faster than quadratically with the number of
-/// elements, above all with sibling combinators inside it. Weigh that before accepting selectors
-/// from untrusted input.
+/// A combinator does not make a query walk the tree again for every element. The exceptions are
+/// combinators inside `:has()` and `:nth-child(.. of S)`, and those inside `:is()`, `:where()` or
+/// `:not()` when the same compound selector also has one of these two. The time a selector with
+/// `:has()` takes can grow faster than quadratically with the number of elements, above all with
+/// sibling combinators inside it, and `of S` with a combinator takes quadratic time. Weigh that
+/// before accepting selectors from untrusted input.
+///
+/// A selector string with more than 256 combinators, those in nested lists included, is invalid.
 #[derive(Debug, Clone)]
 pub struct CompiledSelector {
     selector_list: SelectorList<ScrapeSelector>,

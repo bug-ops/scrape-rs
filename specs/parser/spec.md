@@ -24,7 +24,7 @@ Real-world HTML is malformed. Consumers need a browser-grade tree (HTML5 error r
 
 ### Goal
 
-Parse full documents and fragments with `html5ever`, build `DocumentImpl<Building>` directly through `DocBuilderSink`, enforce `max_depth` always, optionally fail on the first HTML5 parse error (`strict_mode`), and report failures as typed `ParseError` values wrapped by `Error::Parse`.
+Parse full documents and fragments with `html5ever`, build `DocumentImpl<Building>` directly through `DocBuilderSink`, enforce `max_depth`, `max_attributes` and `max_extra_nodes` always, optionally fail on the first HTML5 parse error (`strict_mode`), and report failures as typed `ParseError` values wrapped by `Error::Parse`.
 
 ### Out of Scope
 
@@ -94,7 +94,7 @@ WHEN `Html5everParser::parse_with_config_and_capacity(html, config, capacity)` i
 **Verified by**: none direct; exercised by every `Soup::parse_with_config` test
 
 ### FR-PARSE-005: Parse configuration
-THE SYSTEM SHALL configure parsing with `SoupConfig` only (there is no `ParseConfig`), with defaults `max_depth = 512` and `preserve_whitespace`, `include_comments`, `strict_mode` all `false`.
+THE SYSTEM SHALL configure parsing with `SoupConfig` only (there is no `ParseConfig`), with defaults `max_depth = 512`, `max_attributes = 1024`, `max_extra_nodes = 100000` and `preserve_whitespace`, `include_comments`, `strict_mode` all `false`.
 **Priority**: must
 **Source**: `crates/scrape-core/src/config.rs`
 **Verified by**: `parser/tests.rs` `test_parse_config_default` (does not assert `strict_mode`), `test_parse_config_custom`
@@ -250,13 +250,13 @@ THE SYSTEM SHALL charge a fragment the same depth as in a document by starting t
 **Verified by**: `tests/issue_327_331.rs` `test_fragment_and_document_share_depth_limit`; `parser/fragment.rs` `test_parse_fragment_max_depth`; `tests/acceptance_271.rs` `test_parse_fragment_with_config_depth_exceeded_is_an_error`
 
 ### FR-PARSE-031: Parse error type
-THE SYSTEM SHALL define `#[non_exhaustive] ParseError` with `MaxDepthExceeded { max_depth, line }`, `EmptyInput`, `MalformedHtml { message, line }`, `MalformedXml { message, line }` (feature `xml`) and `InternalError(String)`; the messages of the located variants end in `at line N`.
+THE SYSTEM SHALL define `#[non_exhaustive] ParseError` with `MaxDepthExceeded { max_depth, line }`, `TooManyAttributes { max_attributes, line }`, `TooManyNodes { max_extra_nodes, line }`, `EmptyInput`, `MalformedHtml { message, line }`, `MalformedXml { message, line }` (feature `xml`) and `InternalError(String)`; the messages of the located variants end in `at line N`.
 **Priority**: must
 **Source**: `crates/scrape-core/src/parser/error.rs`
 **Verified by**: `parser/error.rs` tests
 
 ### FR-PARSE-032: Error position accessors
-WHEN `ParseError::line()` is called THE SYSTEM SHALL return the 1-based line of `MaxDepthExceeded`, `MalformedHtml` and `MalformedXml` (counted from the start of a fragment) and `None` otherwise.
+WHEN `ParseError::line()` is called THE SYSTEM SHALL return the 1-based line of `MaxDepthExceeded`, `TooManyAttributes`, `TooManyNodes`, `MalformedHtml` and `MalformedXml` (counted from the start of a fragment) and `None` otherwise.
 **Priority**: could
 **Source**: `crates/scrape-core/src/parser/error.rs`
 **Verified by**: `crates/scrape-core/tests/accept_362.rs`
@@ -309,6 +309,36 @@ WHEN an HTML document holds `selectedcontent` THE SYSTEM SHALL, after the parse,
 **Source**: `crates/scrape-core/src/parser/sink.rs`
 **Verified by**: `crates/scrape-core/tests/accept_447_dom.rs`
 
+### FR-PARSE-041: Attributes per tag
+WHEN a start or end tag of an HTML document or fragment has more than `config.max_attributes` attributes THE SYSTEM SHALL fail with `TooManyAttributes { max_attributes, line }`, without reading the rest of the input. A tag of at most that many distinct attributes is accepted when it is no longer than twice the limit in bytes; in a longer tag repeated names count too. Text, comments, raw text and attribute values that look like tags SHALL NOT count.
+**Priority**: must
+**Source**: `parser/feed.rs`, `parser/sink.rs` (`admit_attributes`)
+**Verified by**: `parser/limit_tests.rs`
+
+### FR-PARSE-042: Node budget
+WHEN an HTML parse creates elements whose total cost (1, plus 1 per attribute and per 64 bytes of attribute data) exceeds `16 + input_len / 2 + config.max_extra_nodes` THE SYSTEM SHALL fail with `TooManyNodes { max_extra_nodes, line }` and stop.
+**Priority**: must
+**Source**: `parser/sink.rs` (`ElementBudget`)
+**Verified by**: `parser/limit_tests.rs`
+
+### FR-PARSE-043: Stop at a passed limit
+WHEN a limit (depth, attributes, nodes) is passed THE SYSTEM SHALL stop parsing there and report the first limit passed. A passed limit SHALL take precedence over strict-mode errors.
+**Priority**: must
+**Source**: `parser/feed.rs`, `parser/sink.rs` (`check`)
+**Verified by**: `parser/limit_tests.rs`; `tests/acceptance_271.rs`
+
+### FR-PARSE-044: Parse time and distinct names
+Parse time SHALL NOT grow faster than the input with the number of distinct tag names.
+**Priority**: must
+**Source**: `parser/sink.rs` (`ElementNames`)
+**Verified by**: `parser/limit_tests.rs`
+
+### FR-PARSE-045: Byte order mark
+WHEN the input starts with U+FEFF THE SYSTEM SHALL drop that one character; every other U+FEFF SHALL be kept as text.
+**Priority**: must
+**Source**: `parser/feed.rs`
+**Verified by**: `parser/limit_tests.rs` `test_only_a_leading_byte_order_mark_is_dropped`
+
 ## 4. Non-Functional Requirements
 
 ### NFR-SEC-PARSE-001: Resource bound on nesting
@@ -339,12 +369,12 @@ The parser has no platform-specific code and is used unchanged by the Python, No
 
 | Type | Fields | Notes |
 |---|---|---|
-| `SoupConfig` | `max_depth: usize`, `preserve_whitespace: bool`, `include_comments: bool`, `strict_mode: bool` | `#[non_exhaustive]`, see [[../soup-api/spec]] |
+| `SoupConfig` | `max_depth: usize`, `max_attributes: usize`, `max_extra_nodes: usize`, `preserve_whitespace: bool`, `include_comments: bool`, `strict_mode: bool` | `#[non_exhaustive]`, see [[../soup-api/spec]] |
 | `ParseError` | see FR-PARSE-031 | `#[non_exhaustive]`, `thiserror` |
 | `ParseResult<T>` | `Result<T, ParseError>` | |
 | `Html5everParser` | unit struct | `Debug, Default, Clone, Copy` |
 | `SinkHandle` | `Document`, `Node(NodeId)`, `Template(NodeId, NodeId)`, `Phantom` | crate-internal |
-| `SinkInner` | document, config, `depth_map`, `root_depth`, `pending_blank`, `blank_before_table`, `leading_comments`, `depth_exceeded`, `first_error`, `mathml_annotation_integration_points` | crate-internal |
+| `SinkInner` | document, config, `depth_map`, `root_depth`, `pending_blank`, `blank_before_table`, `leading_comments`, `passed_limit`, `strict_error`, `budget`, `mathml_annotation_integration_points` | crate-internal |
 | `TextSlot` | `LastChildOf(NodeId)` / `Before(NodeId)` | where a text run lands |
 | `Error` (parse part) | `Error::Parse(ParseError)` | in `error.rs` |
 | `SourcePosition`, `SourceSpan`, `SpanContext` | see FR-PARSE-034 | `error.rs` |
@@ -359,6 +389,7 @@ The parser has no platform-specific code and is used unchanged by the Python, No
 | `max_depth = 0` | any content fails | `parser/tests.rs` |
 | Strict + html5ever parse error | `MalformedHtml` with first message and its line | `sink.rs` `check` |
 | Strict + depth exceeded | `MaxDepthExceeded` wins | `check` order |
+| Tag over `max_attributes`, or node budget spent | `TooManyAttributes` / `TooManyNodes`; `Soup::parse` and `parse_fragment` return an empty document | `feed.rs`, `sink.rs` |
 | Missing doctype in strict mode | rejected for full documents (per CHANGELOG/docs), not tested | docs |
 | Comment before `<html>` | first child of root, not root | `adopt_document_child` |
 | Comment after `</html>` | appended under root | `attach` |

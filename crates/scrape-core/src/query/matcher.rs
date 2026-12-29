@@ -1,0 +1,625 @@
+//! Matches selectors with combinators in time proportional to the size of the document.
+//!
+//! The `selectors` crate matches one element at a time and walks the ancestors or siblings again
+//! for each of them, so a query with a combinator costs the square of the number of elements. A
+//! [`Matcher`] remembers per compound selector and element what it has found out, and walks in
+//! loops. Single compound selectors are still matched by the crate.
+
+use cssparser::ToCss;
+use selectors::{
+    Element, OpaqueElement,
+    attr::{
+        AttrSelectorOperation, AttrSelectorOperator, CaseSensitivity, NamespaceConstraint,
+        ParsedAttrSelectorOperation, ParsedCaseSensitivity,
+    },
+    context::{
+        MatchingContext, MatchingForInvalidation, MatchingMode, NeedsSelectorFlags, QuirksMode,
+        SelectorCaches,
+    },
+    matching::{
+        SubjectOrPseudoElement, matches_compound_selector, to_unconditional_case_sensitivity,
+    },
+    parser::{Combinator, Component, Selector, SelectorList},
+};
+
+use super::{
+    pseudo::NonTSPseudoClass,
+    selector::{CssLocalName, CssString, ElementWrapper, ScrapeSelector, parse_selector},
+};
+use crate::dom::{Document, NodeId};
+
+type Context<'c> = MatchingContext<'c, ScrapeSelector>;
+
+/// Matches one selector list against elements of one document, with one element as `:scope`.
+///
+/// The remembered answers hold for one document and one scope only, so both are fixed here.
+/// However many elements are matched, each compound selector is tried at most once per element,
+/// and the answers take at most two bits per node for each combinator.
+///
+/// Combinators inside `:has()` and `:nth-child(.. of S)`, and lists in the same compound selector
+/// as one of these, are left to the `selectors` crate, which these bounds do not cover.
+pub struct Matcher<'a> {
+    doc: &'a Document,
+    scope: Option<OpaqueElement>,
+    members: Vec<Complex<'a>>,
+    caches: SelectorCaches,
+}
+
+impl<'a> Matcher<'a> {
+    /// Prepares `selectors` for matching in `doc`; `:scope` stands for `scope`, or without one
+    /// for the root element.
+    pub fn new(
+        doc: &'a Document,
+        selectors: &'a SelectorList<ScrapeSelector>,
+        scope: Option<NodeId>,
+    ) -> Self {
+        Self {
+            doc,
+            scope: scope.map(|scope| ElementWrapper::new(doc, scope).opaque()),
+            members: selectors.slice().iter().map(complex).collect(),
+            caches: SelectorCaches::default(),
+        }
+    }
+
+    /// Whether the element `id` matches one of the selectors.
+    pub fn matches(&mut self, id: NodeId) -> bool {
+        let mut context = MatchingContext::new(
+            MatchingMode::Normal,
+            None,
+            &mut self.caches,
+            QuirksMode::NoQuirks,
+            NeedsSelectorFlags::No,
+            MatchingForInvalidation::No,
+        );
+        context.scope_element = self.scope;
+        let element = ElementWrapper::new(self.doc, id);
+        self.members.iter_mut().any(|compounds| matches_from(compounds, element, &mut context))
+    }
+}
+
+/// The compound selectors of a complex selector, from right to left.
+type Complex<'s> = Vec<Compound<'s>>;
+
+struct Compound<'s> {
+    selector: &'s Selector<ScrapeSelector>,
+    /// Where the compound starts among the components of `selector`, in match order.
+    offset: usize,
+    /// The combinator that leads to the compound on the left.
+    combinator: Option<Combinator>,
+    /// The components one by one, when a list among them has combinators of its own.
+    parts: Option<Vec<Part<'s>>>,
+    /// About the compounds on the left, by the node the combinator leads to: whether they match
+    /// it, or for a descendant or `~` combinator, it or a node further along.
+    found: Answers,
+}
+
+fn complex(selector: &Selector<ScrapeSelector>) -> Complex<'_> {
+    selector
+        .iter_raw_match_order()
+        .as_slice()
+        .split_inclusive(Component::is_combinator)
+        .scan(0, |next, components| {
+            let offset = *next;
+            *next += components.len();
+            Some(Compound::new(selector, offset, components))
+        })
+        .collect()
+}
+
+impl<'s> Compound<'s> {
+    fn new(
+        selector: &'s Selector<ScrapeSelector>,
+        offset: usize,
+        components: &'s [Component<ScrapeSelector>],
+    ) -> Self {
+        let (components, combinator) = match components.split_last() {
+            Some((&Component::Combinator(combinator), rest)) => (rest, Some(combinator)),
+            _ => (components, None),
+        };
+        let parts = components
+            .iter()
+            .any(holds_combinators)
+            .then(|| components.iter().map(Part::new).collect())
+            .flatten();
+        Self { selector, offset, combinator, parts, found: Answers::default() }
+    }
+}
+
+/// Whether `selector` has a combinator that a [`Matcher`] can take over, in itself or in a list.
+pub(super) fn has_combinator(selector: &Selector<ScrapeSelector>) -> bool {
+    selector
+        .iter_raw_match_order()
+        .any(|component| component.is_combinator() || holds_combinators(component))
+}
+
+/// Whether `component` is a list with such a selector in it.
+fn holds_combinators(component: &Component<ScrapeSelector>) -> bool {
+    match component {
+        Component::Is(list) | Component::Where(list) | Component::Negation(list) => {
+            list.slice().iter().any(has_combinator)
+        }
+        _ => false,
+    }
+}
+
+/// Whether `element` matches the first of `compounds` and the others hold to its left.
+fn matches_from(
+    compounds: &mut [Compound<'_>],
+    element: ElementWrapper<'_>,
+    context: &mut Context<'_>,
+) -> bool {
+    let Some((compound, left)) = compounds.split_first_mut() else { return false };
+    #[cfg(test)]
+    tests::count_step();
+
+    let here = match &mut compound.parts {
+        None => matches_compound_selector(
+            &mut compound.selector.iter_from(compound.offset),
+            element,
+            context,
+            SubjectOrPseudoElement::No,
+        )
+        .to_bool(false),
+        Some(parts) => parts.iter_mut().all(|part| part.matches(element, context)),
+    };
+    if !here {
+        return false;
+    }
+
+    let found = &mut compound.found;
+    match compound.combinator {
+        None => true,
+        Some(Combinator::NextSibling) => element
+            .prev_sibling_element()
+            .is_some_and(|sibling| matches_from(left, sibling, context)),
+        Some(Combinator::Child) => element.parent_element().is_some_and(|parent| {
+            found.get(parent.id()).unwrap_or_else(|| {
+                let answer = matches_from(left, parent, context);
+                found.set(parent.id(), answer);
+                answer
+            })
+        }),
+        Some(Combinator::Descendant) => element
+            .parent_element()
+            .is_some_and(|first| search(found, left, first, Element::parent_element, context)),
+        Some(Combinator::LaterSibling) => element.prev_sibling_element().is_some_and(|first| {
+            search(found, left, first, Element::prev_sibling_element, context)
+        }),
+        // Lead to pseudo-elements and shadow trees, which this DOM does not have.
+        Some(Combinator::PseudoElement | Combinator::SlotAssignment | Combinator::Part) => false,
+    }
+}
+
+/// Whether `compounds` match `first` or an element that `next` leads to from there, remembered
+/// for every element passed on the way.
+fn search<'d>(
+    found: &mut Answers,
+    compounds: &mut [Compound<'_>],
+    first: ElementWrapper<'d>,
+    next: fn(&ElementWrapper<'d>) -> Option<ElementWrapper<'d>>,
+    context: &mut Context<'_>,
+) -> bool {
+    let mut at = Some(first);
+    let mut answer = false;
+    while let Some(element) = at {
+        #[cfg(test)]
+        tests::count_step();
+        if let Some(known) = found.get(element.id()) {
+            answer = known;
+            break;
+        }
+        if matches_from(compounds, element, context) {
+            found.set(element.id(), true);
+            answer = true;
+            break;
+        }
+        at = next(&element);
+    }
+
+    let mut passed = Some(first);
+    while let Some(element) = passed
+        && passed != at
+    {
+        found.set(element.id(), answer);
+        passed = next(&element);
+    }
+    answer
+}
+
+/// One component of a compound selector that is matched component by component.
+enum Part<'s> {
+    /// `:is()` or `:where()`, or `:not()` when `negated`.
+    List {
+        negated: bool,
+        members: Vec<Complex<'s>>,
+    },
+    /// A counting pseudo-class in a selector of its own, for the crate to match.
+    Counting(Selector<ScrapeSelector>),
+    Simple(Simple<'s>),
+}
+
+impl<'s> Part<'s> {
+    /// `None` for a component that only the `selectors` crate can match.
+    fn new(component: &'s Component<ScrapeSelector>) -> Option<Self> {
+        Some(match component {
+            Component::Is(list) | Component::Where(list) => {
+                Self::List { negated: false, members: list.slice().iter().map(complex).collect() }
+            }
+            Component::Negation(list) => {
+                Self::List { negated: true, members: list.slice().iter().map(complex).collect() }
+            }
+            Component::Nth(_) => Self::Counting(
+                parse_selector(&component.to_css_string()).ok()?.slice().first()?.clone(),
+            ),
+            other => Self::Simple(Simple::new(other)?),
+        })
+    }
+
+    fn matches(&mut self, element: ElementWrapper<'_>, context: &mut Context<'_>) -> bool {
+        match self {
+            Self::List { negated, members } => {
+                members.iter_mut().any(|compounds| matches_from(compounds, element, context))
+                    != *negated
+            }
+            Self::Counting(selector) => matches_compound_selector(
+                &mut selector.iter(),
+                element,
+                context,
+                SubjectOrPseudoElement::No,
+            )
+            .to_bool(false),
+            Self::Simple(simple) => simple.matches(element, context),
+        }
+    }
+}
+
+/// A component that the crate matches through the methods of [`Element`], which it offers for
+/// whole compound selectors only.
+#[derive(Clone, Copy)]
+enum Simple<'s> {
+    Any,
+    Name(&'s CssLocalName),
+    Id(&'s CssString),
+    Class(&'s CssString),
+    Attribute(&'s CssLocalName, Option<ValueTest<'s>>),
+    Root,
+    Empty,
+    Scope,
+    State(&'s NonTSPseudoClass),
+}
+
+#[derive(Clone, Copy)]
+struct ValueTest<'s> {
+    operator: AttrSelectorOperator,
+    case: ParsedCaseSensitivity,
+    value: &'s CssString,
+}
+
+impl<'s> Simple<'s> {
+    fn new(component: &'s Component<ScrapeSelector>) -> Option<Self> {
+        Some(match component {
+            Component::ExplicitUniversalType
+            | Component::ExplicitAnyNamespace
+            | Component::ExplicitNoNamespace => Self::Any,
+            Component::LocalName(name) => Self::Name(&name.lower_name),
+            Component::ID(id) => Self::Id(id),
+            Component::Class(class) => Self::Class(class),
+            Component::AttributeInNoNamespaceExists { local_name_lower, .. } => {
+                Self::Attribute(local_name_lower, None)
+            }
+            Component::AttributeInNoNamespace { local_name, operator, value, case_sensitivity } => {
+                Self::Attribute(
+                    local_name,
+                    Some(ValueTest { operator: *operator, case: *case_sensitivity, value }),
+                )
+            }
+            Component::AttributeOther(attribute) => Self::Attribute(
+                &attribute.local_name_lower,
+                match &attribute.operation {
+                    ParsedAttrSelectorOperation::Exists => None,
+                    ParsedAttrSelectorOperation::WithValue {
+                        operator,
+                        case_sensitivity,
+                        value,
+                    } => Some(ValueTest { operator: *operator, case: *case_sensitivity, value }),
+                },
+            ),
+            Component::Root => Self::Root,
+            Component::Empty => Self::Empty,
+            Component::Scope | Component::ImplicitScope => Self::Scope,
+            Component::NonTSPseudoClass(pseudo) => Self::State(pseudo),
+            _ => return None,
+        })
+    }
+
+    fn matches(self, element: ElementWrapper<'_>, context: &mut Context<'_>) -> bool {
+        match self {
+            Self::Any => true,
+            Self::Name(name) => element.has_local_name(name),
+            Self::Id(id) => element.has_id(id, CaseSensitivity::CaseSensitive),
+            Self::Class(class) => element.has_class(class, CaseSensitivity::CaseSensitive),
+            Self::Attribute(name, test) => {
+                let operation = test.map_or(AttrSelectorOperation::Exists, |test| {
+                    AttrSelectorOperation::WithValue {
+                        operator: test.operator,
+                        case_sensitivity: to_unconditional_case_sensitivity(test.case, element),
+                        value: test.value,
+                    }
+                });
+                element.attr_matches(&NamespaceConstraint::Any, name, &operation)
+            }
+            Self::Root => element.is_root(),
+            Self::Empty => element.is_empty(),
+            Self::Scope => context
+                .scope_element
+                .map_or_else(|| element.is_root(), |scope| element.opaque() == scope),
+            Self::State(pseudo) => element.match_non_ts_pseudo_class(pseudo, context),
+        }
+    }
+}
+
+const NODES_PER_WORD: usize = u64::BITS as usize / 2;
+const WORDS_PER_BLOCK: usize = 64;
+
+/// A yes, a no or nothing yet for every node, two bits each, in blocks that are allocated on
+/// first use so that matching a single element of a large document stays cheap.
+#[derive(Default)]
+struct Answers(Vec<Option<Box<[u64; WORDS_PER_BLOCK]>>>);
+
+impl Answers {
+    /// The block, the word in it and the bit in that word that belong to `id`.
+    const fn place(id: NodeId) -> (usize, usize, usize) {
+        let word = id.index() / NODES_PER_WORD;
+        (word / WORDS_PER_BLOCK, word % WORDS_PER_BLOCK, id.index() % NODES_PER_WORD * 2)
+    }
+
+    fn get(&self, id: NodeId) -> Option<bool> {
+        let (block, word, shift) = Self::place(id);
+        match self.0.get(block)?.as_ref()?[word] >> shift & 0b11 {
+            0b01 => Some(false),
+            0b10 => Some(true),
+            _ => None,
+        }
+    }
+
+    fn set(&mut self, id: NodeId, answer: bool) {
+        let (block, word, shift) = Self::place(id);
+        if self.0.len() <= block {
+            self.0.resize_with(block + 1, || None);
+        }
+        let bits: u64 = if answer { 0b10 } else { 0b01 };
+        self.0[block].get_or_insert_with(|| Box::new([0; WORDS_PER_BLOCK]))[word] |= bits << shift;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, fmt::Write as _};
+
+    use super::*;
+    use crate::{
+        Soup, SoupConfig,
+        query::selector::{MAX_COMBINATORS, matches_selector_with_caches},
+    };
+
+    thread_local!(static STEPS: Cell<usize> = const { Cell::new(0) });
+
+    /// Counts one compound selector tried on an element, or one element passed on a walk.
+    pub(super) fn count_step() {
+        STEPS.with(|steps| steps.set(steps.get() + 1));
+    }
+
+    /// A xorshift generator, so that the differential test repeats exactly.
+    struct Rng(u64);
+
+    impl Rng {
+        fn below(&mut self, n: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            usize::try_from(self.0 >> 20).unwrap() % n
+        }
+
+        fn pick<'a>(&mut self, choices: &[&'a str]) -> &'a str {
+            choices[self.below(choices.len())]
+        }
+    }
+
+    fn tree(rng: &mut Rng, depth: usize, out: &mut String) {
+        for _ in 0..rng.below(5) {
+            match rng.below(8) {
+                0 => out.push_str("<!--c-->"),
+                1 => out.push('t'),
+                _ => {
+                    let tag = rng.pick(&["div", "span", "i", "svg", "input"]);
+                    let first = rng.pick(&["", " class='a'", " class='a b'", " id=x"]);
+                    let second = rng.pick(&["", " data-k=v", " viewBox=1", " lang=en"]);
+                    write!(out, "<{tag}{first}{second}>").unwrap();
+                    if tag != "input" {
+                        if depth > 0 {
+                            tree(rng, depth - 1, out);
+                        }
+                        write!(out, "</{tag}>").unwrap();
+                    }
+                }
+            }
+        }
+    }
+
+    fn compound(rng: &mut Rng, depth: usize) -> String {
+        const SIMPLE: [&str; 14] = [
+            ".a",
+            ".b",
+            "#x",
+            "[data-k]",
+            "[data-k=v]",
+            "[viewBox]",
+            "[data-k^='V' i]",
+            ":empty",
+            ":first-child",
+            ":nth-child(2n+1)",
+            ":nth-last-of-type(2)",
+            ":only-of-type",
+            ":scope",
+            ":lang(en)",
+        ];
+        let mut out = rng.pick(&["*", "div", "span", "i", "", "SVG"]).to_string();
+        for _ in 0..rng.below(3) + usize::from(out.is_empty()) {
+            let choices = if depth > 0 { SIMPLE.len() + 5 } else { SIMPLE.len() };
+            match rng.below(choices).checked_sub(SIMPLE.len()) {
+                None => out += rng.pick(&SIMPLE),
+                Some(0 | 1) => write!(out, ":not({})", list(rng, depth - 1)).unwrap(),
+                Some(2) => write!(out, ":is({})", list(rng, depth - 1)).unwrap(),
+                Some(3) => write!(out, ":where({})", list(rng, depth - 1)).unwrap(),
+                Some(_) if rng.below(2) == 0 => {
+                    write!(out, ":nth-child(odd of {})", list(rng, depth - 1)).unwrap();
+                }
+                Some(_) => write!(out, ":has(> {})", complex_text(rng, 0)).unwrap(),
+            }
+        }
+        out
+    }
+
+    fn complex_text(rng: &mut Rng, depth: usize) -> String {
+        let mut out = compound(rng, depth);
+        for _ in 0..rng.below(4) {
+            out += rng.pick(&[" ", " > ", " + ", " ~ "]);
+            out += &compound(rng, depth);
+        }
+        out
+    }
+
+    fn list(rng: &mut Rng, depth: usize) -> String {
+        let mut out = complex_text(rng, depth);
+        for _ in 0..rng.below(3) {
+            out += ", ";
+            out += &complex_text(rng, depth);
+        }
+        out
+    }
+
+    fn element_ids(doc: &Document) -> Vec<NodeId> {
+        doc.nodes().filter(|(_, node)| node.kind.is_element()).map(|(id, _)| id).collect()
+    }
+
+    #[test]
+    fn test_matcher_agrees_with_the_selectors_crate() {
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+        let (mut queries, mut hits, mut split) = (0, 0, 0);
+        for _ in 0..600 {
+            let mut html = String::new();
+            tree(&mut rng, 4, &mut html);
+            let config = SoupConfig::builder().include_comments(true).build();
+            let soup = Soup::parse_with_config(&html, config).unwrap();
+            let doc = soup.document();
+            let ids = element_ids(doc);
+
+            for _ in 0..20 {
+                let query = list(&mut rng, 2);
+                // Too many combinators or a `:has()` inside `:has()`.
+                let Ok(selectors) = parse_selector(&query) else { continue };
+                let scope =
+                    (rng.below(2) == 0 && !ids.is_empty()).then(|| ids[rng.below(ids.len())]);
+                let mut matcher = Matcher::new(doc, &selectors, scope);
+                split += usize::from(
+                    matcher.members.iter().flatten().any(|compound| compound.parts.is_some()),
+                );
+                let mut caches = SelectorCaches::default();
+                for &id in &ids {
+                    let expected =
+                        matches_selector_with_caches(doc, id, &selectors, scope, &mut caches);
+                    assert_eq!(matcher.matches(id), expected, "{query}\n{html}\n{id:?}");
+                    hits += usize::from(expected);
+                }
+                queries += 1;
+            }
+        }
+        assert!(queries > 5000 && hits > 5000 && split > 500, "{queries} {hits} {split}");
+    }
+
+    /// The steps that matching every element of `html` takes, and the number of elements.
+    fn steps(html: &str, selector: &str) -> (usize, usize) {
+        let soup = Soup::parse(html);
+        let doc = soup.document();
+        let selectors = parse_selector(selector).unwrap();
+        let ids = element_ids(doc);
+        let mut matcher = Matcher::new(doc, &selectors, None);
+
+        STEPS.set(0);
+        for &id in &ids {
+            matcher.matches(id);
+        }
+        (STEPS.get(), ids.len())
+    }
+
+    #[test]
+    fn test_steps_grow_with_the_number_of_elements_only() {
+        let siblings = format!("<h1></h1>{}", "<p></p>".repeat(2000));
+        let nested = format!("{}{}", "<div>".repeat(400), "<p></p>".repeat(2000));
+
+        for (html, selector, compounds) in [
+            (&siblings, "h1 ~ p", 2),
+            (&siblings, "h2 ~ p", 2),
+            (&siblings, "p:not(h1 ~ p)", 3),
+            (&siblings, "p:is(h2 ~ p, p ~ h2)", 5),
+            (&siblings, "[zz] ~ h2 ~ p", 3),
+            (&siblings, "h2 + p ~ p", 3),
+            (&nested, "[zz] p", 2),
+            (&nested, ".zz div p", 3),
+            (&nested, "div:empty p", 2),
+            (&nested, "h2 > div p", 3),
+            (&nested, "p:where(:not(.zz p))", 4),
+            (&nested, "p:not(.zz p):nth-child(odd)", 3),
+        ] {
+            let (steps, elements) = steps(html, selector);
+            assert!(steps <= 3 * compounds * elements, "{selector}: {steps} for {elements}");
+        }
+    }
+
+    /// Runs `test` with a stack smaller than the default of test and worker threads.
+    fn on_a_small_stack(test: impl FnOnce() + Send + 'static) {
+        std::thread::Builder::new().stack_size(1 << 20).spawn(test).unwrap().join().unwrap();
+    }
+
+    /// A selector with `combinators` combinators, plain and nested.
+    fn chains(combinators: usize) -> [String; 5] {
+        let chain = |combinators: usize| format!("div{}", " div".repeat(combinators));
+        [
+            chain(combinators),
+            format!("div:is({})", chain(combinators)),
+            format!("div:not(div > {})", chain(combinators - 1)),
+            format!("div:has({})", chain(combinators - 1)),
+            format!("div:nth-child(odd of {})", chain(combinators)),
+        ]
+    }
+
+    #[test]
+    fn test_the_most_combinators_match_on_a_small_stack() {
+        on_a_small_stack(|| {
+            let html = "<div>".repeat(MAX_COMBINATORS + 10);
+            let soup = Soup::parse(&html);
+
+            for selector in chains(MAX_COMBINATORS) {
+                assert!(soup.find_all(&selector).is_ok(), "{selector}");
+            }
+            assert_eq!(soup.find_all(&chains(MAX_COMBINATORS)[0]).unwrap().len(), 10);
+        });
+    }
+
+    #[test]
+    fn test_one_combinator_too_many_is_invalid() {
+        on_a_small_stack(|| {
+            let split = format!("a{0}, a{0} b", " a".repeat(MAX_COMBINATORS / 2));
+            for selector in chains(MAX_COMBINATORS + 1).into_iter().chain([split]) {
+                let error = parse_selector(&selector).unwrap_err();
+
+                assert!(
+                    error.to_string().contains("too many combinators, the limit is 256"),
+                    "{error}"
+                );
+                let span = error.span().unwrap();
+                assert_eq!((span.start.offset, span.end.offset), (0, selector.len()));
+            }
+        });
+    }
+}

@@ -23,8 +23,10 @@ use selectors::{
 };
 
 use super::{
+    compiled::nested_selectors,
     error::{QueryError, QueryResult},
     filter::lists_class,
+    matcher::{Matcher, has_combinator},
     pseudo::{NonTSPseudoClass, is_link},
 };
 use crate::{
@@ -240,25 +242,51 @@ impl Parser<'_> for SelectorParser<'_> {
     }
 }
 
+/// Matching recurses once per combinator, so their number bounds the stack it needs.
+pub(super) const MAX_COMBINATORS: usize = 256;
+
 /// Parses a CSS selector string into a compiled selector list.
 ///
 /// # Errors
 ///
-/// Returns [`QueryError::InvalidSelector`] if the selector syntax is invalid.
+/// Returns [`QueryError::InvalidSelector`] if the selector syntax is invalid, or if the string has
+/// more than 256 combinators, those in nested lists included.
 pub fn parse_selector(selector: &str) -> QueryResult<SelectorList<ScrapeSelector>> {
     let ours = SelectorParser::new(selector);
     let mut input = cssparser::Parser::new(selector);
 
-    SelectorList::parse(&ours, &mut input, ParseRelative::No).map_err(|error| {
+    let list = SelectorList::parse(&ours, &mut input, ParseRelative::No).map_err(|error| {
         let range = ours.refused.take().unwrap_or_else(|| locate(&ours));
-        QueryError::InvalidSelector {
-            message: reason(&error.kind).to_string(),
-            span: Some(SourceSpan::new(
-                position(selector, range.start),
-                position(selector, range.end),
-            )),
-        }
-    })
+        invalid(selector, reason(&error.kind).to_string(), range)
+    })?;
+
+    if list.slice().iter().map(combinators).sum::<usize>() > MAX_COMBINATORS {
+        return Err(invalid(
+            selector,
+            format!("too many combinators, the limit is {MAX_COMBINATORS}"),
+            0..selector.len(),
+        ));
+    }
+    Ok(list)
+}
+
+/// The error for the bytes `range` of `selector`.
+fn invalid(selector: &str, message: String, range: Range<usize>) -> QueryError {
+    QueryError::InvalidSelector {
+        message,
+        span: Some(SourceSpan::new(position(selector, range.start), position(selector, range.end))),
+    }
+}
+
+/// The number of combinators in `selector`, those of nested lists and of `:has()` included.
+fn combinators(selector: &Selector<ScrapeSelector>) -> usize {
+    selector
+        .iter_raw_match_order()
+        .map(|component| {
+            usize::from(component.is_combinator())
+                + nested_selectors(component).map(combinators).sum::<usize>()
+        })
+        .sum()
 }
 
 /// Finds the token that makes the selector invalid, for the errors the parser did not refuse
@@ -408,6 +436,11 @@ impl<'a> ElementWrapper<'a> {
     #[must_use]
     pub fn new(doc: &'a Document, id: NodeId) -> Self {
         Self { doc, id }
+    }
+
+    /// The node this wraps.
+    pub(super) const fn id(&self) -> NodeId {
+        self.id
     }
 }
 
@@ -644,22 +677,25 @@ impl Element for ElementWrapper<'_> {
 
 /// Checks if an element on its own matches a selector list, with `:scope` bound to it.
 ///
-/// For many elements use [`matches_selector_with_caches`], which reuses the caches.
+/// For many elements use a [`Matcher`], which keeps what it has found out.
 #[must_use]
 pub fn matches_selector(
     doc: &Document,
     id: NodeId,
     selectors: &SelectorList<ScrapeSelector>,
 ) -> bool {
-    let mut caches = SelectorCaches::default();
-    matches_selector_with_caches(doc, id, selectors, Some(id), &mut caches)
+    // A matcher allocates, which a selector without combinators has no use for.
+    if selectors.slice().iter().any(has_combinator) {
+        Matcher::new(doc, selectors, Some(id)).matches(id)
+    } else {
+        matches_selector_with_caches(doc, id, selectors, Some(id), &mut SelectorCaches::default())
+    }
 }
 
-/// Checks if an element matches a selector list, reusing provided caches.
+/// Matches with the `selectors` crate alone, which walks the tree anew for every element.
 ///
 /// `scope` is the element `:scope` stands for; without one it stands for the root element.
-#[must_use]
-pub fn matches_selector_with_caches(
+pub(super) fn matches_selector_with_caches(
     doc: &Document,
     id: NodeId,
     selectors: &SelectorList<ScrapeSelector>,

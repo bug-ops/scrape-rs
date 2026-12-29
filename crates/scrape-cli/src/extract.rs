@@ -1,7 +1,9 @@
 //! HTML extraction logic.
 
+use std::borrow::Cow;
+
 use anyhow::{Context, Result};
-use scrape_core::{Attributes, CompiledSelector, ParseError, Soup, Tag, TextOptions};
+use scrape_core::{Attributes, CompiledSelector, NodeId, ParseError, Soup, Tag, TextOptions};
 use serde::{Serialize, Serializer};
 
 use crate::{
@@ -121,25 +123,81 @@ impl Query {
             .collect::<Result<_>>()
             .map(Self::Named)
     }
-}
 
-/// What a [`Query`] found in one input, in the shape of the query.
-#[derive(Debug)]
-pub enum Matches {
-    /// Matches of the positional selector.
-    Single(Vec<Extraction>),
-    /// Matches by selector name, in the order the selectors were given.
-    Named(Vec<(String, Vec<Extraction>)>),
-}
-
-impl Matches {
-    /// Whether any selector matched an element that yields a value.
-    pub fn has_value(&self) -> bool {
-        let any = |results: &[Extraction]| results.iter().any(|e| e.printed().is_some());
+    /// The headers of the value columns, as tabular output names them.
+    pub fn column_names(&self) -> Vec<&str> {
         match self {
-            Self::Single(results) => any(results),
-            Self::Named(results) => results.iter().any(|(_, results)| any(results)),
+            Self::Single(_) => vec!["value"],
+            Self::Named(selectors) => selectors.iter().map(|(name, _)| name.as_str()).collect(),
         }
+    }
+}
+
+/// The elements a [`Query`] selected, in the shape of the query.
+#[derive(Debug)]
+pub enum Selection {
+    /// Matches of the positional selector.
+    Single(Vec<NodeId>),
+    /// Matches by selector name, in the order the selectors were given.
+    Named(Vec<(String, Vec<NodeId>)>),
+}
+
+/// A parsed document and what the query selected in it.
+///
+/// Nothing is rendered yet: nested matches repeat each other's content, so holding the text or
+/// markup of all of them would cost the input times its depth.
+#[derive(Debug)]
+pub struct Matches {
+    /// The document the elements belong to.
+    pub soup: Soup,
+    /// The selected elements.
+    pub selection: Selection,
+}
+
+/// The results of one selector, rendered one at a time.
+#[derive(Debug, Clone, Copy)]
+pub enum Results<'a> {
+    /// Elements of a document, rendered when asked for.
+    Selected {
+        /// What to take from an element.
+        extractor: &'a Extractor<'a>,
+        /// The document of the elements.
+        soup: &'a Soup,
+        /// The elements in document order.
+        ids: &'a [NodeId],
+    },
+    /// Values at hand already, as `--stream` reads them.
+    Ready(&'a [Extraction]),
+}
+
+impl<'a> Results<'a> {
+    /// The number of results, those without a value included.
+    pub const fn len(self) -> usize {
+        match self {
+            Self::Selected { ids, .. } => ids.len(),
+            Self::Ready(values) => values.len(),
+        }
+    }
+
+    /// The result at `index`.
+    pub fn get(self, index: usize) -> Option<Cow<'a, Extraction>> {
+        match self {
+            Self::Selected { extractor, soup, ids } => ids
+                .get(index)
+                .map(|&id| Cow::Owned(extractor.to_extraction(&Tag::new(soup.document(), id)))),
+            Self::Ready(values) => values.get(index).map(Cow::Borrowed),
+        }
+    }
+
+    /// The results in order.
+    pub fn iter(self) -> impl Iterator<Item = Cow<'a, Extraction>> {
+        (0..self.len()).filter_map(move |index| self.get(index))
+    }
+}
+
+impl Serialize for Results<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.iter())
     }
 }
 
@@ -163,33 +221,59 @@ impl Extractor<'_> {
     ///
     /// Returns a [`ParseError`] if the document exceeds the parser limits.
     pub fn extract(&self, markup: Markup, text: &str) -> Result<Matches, ParseError> {
-        Ok(self.query_document(&markup.parse(text)?))
+        Ok(self.query_document(markup.parse(text)?))
     }
 
     /// Runs the query over a parsed document.
-    pub fn query_document(&self, soup: &Soup) -> Matches {
-        match &self.query {
-            Query::Single(selector) => Matches::Single(self.extract_one(soup, selector)),
-            Query::Named(selectors) => Matches::Named(
+    pub fn query_document(&self, soup: Soup) -> Matches {
+        let selection = match &self.query {
+            Query::Single(selector) => Selection::Single(self.select(&soup, selector)),
+            Query::Named(selectors) => Selection::Named(
                 selectors
                     .iter()
-                    .map(|(name, selector)| (name.clone(), self.extract_one(soup, selector)))
+                    .map(|(name, selector)| (name.clone(), self.select(&soup, selector)))
                     .collect(),
             ),
+        };
+        Matches { soup, selection }
+    }
+
+    /// The results of the elements `ids` of `soup`.
+    pub const fn results<'a>(&'a self, soup: &'a Soup, ids: &'a [NodeId]) -> Results<'a> {
+        Results::Selected { extractor: self, soup, ids }
+    }
+
+    /// Whether any selector matched an element that yields a value.
+    pub fn has_value(&self, matches: &Matches) -> bool {
+        let any = |ids: &[NodeId]| {
+            ids.iter().any(|&id| self.yields_value(&Tag::new(matches.soup.document(), id)))
+        };
+        match &matches.selection {
+            Selection::Single(ids) => any(ids),
+            Selection::Named(selections) => selections.iter().any(|(_, ids)| any(ids)),
         }
     }
 
-    fn extract_one(&self, soup: &Soup, selector: &CompiledSelector) -> Vec<Extraction> {
-        let tags = if self.first_only {
-            soup.find_compiled(selector).into_iter().collect()
+    fn select(&self, soup: &Soup, selector: &CompiledSelector) -> Vec<NodeId> {
+        if self.first_only {
+            soup.find_compiled(selector).iter().map(Tag::node_id).collect()
         } else {
-            soup.select_compiled(selector)
-        };
+            soup.select_compiled(selector).iter().map(Tag::node_id).collect()
+        }
+    }
 
-        tags.into_iter().map(|tag| self.to_extraction(&tag)).collect()
+    /// Whether the element has the attribute asked for; text is always there.
+    fn yields_value(&self, tag: &Tag<'_>) -> bool {
+        match self.source {
+            Source::Text(_) => true,
+            Source::Attribute(name) => tag.get(name).is_some(),
+        }
     }
 
     fn to_extraction(&self, tag: &Tag<'_>) -> Extraction {
+        #[cfg(test)]
+        tests::RENDERED.set(tests::RENDERED.get() + 1);
+
         match self.capture {
             Capture::Value => Extraction::Value(self.value(tag)),
             Capture::Element => Extraction::Element(Element {
@@ -198,11 +282,7 @@ impl Extractor<'_> {
                 text: self.value(tag),
             }),
             Capture::Fragment => {
-                let has_value = match self.source {
-                    Source::Text(_) => true,
-                    Source::Attribute(name) => tag.get(name).is_some(),
-                };
-                Extraction::Fragment(has_value.then(|| tag.outer_html()))
+                Extraction::Fragment(self.yields_value(tag).then(|| tag.outer_html()))
             }
         }
     }
@@ -218,10 +298,15 @@ impl Extractor<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::assert_matches;
+pub mod tests {
+    use std::{assert_matches, cell::Cell};
 
     use super::*;
+
+    thread_local! {
+        /// Elements rendered so far on this thread.
+        pub static RENDERED: Cell<usize> = const { Cell::new(0) };
+    }
 
     fn extract(
         html: &str,
@@ -232,10 +317,15 @@ mod tests {
     ) -> Result<Vec<Extraction>> {
         let source = attribute.map_or_else(|| Source::Text(TextOptions::new()), Source::Attribute);
         let extractor = Extractor { query: Query::single(selector)?, source, first_only, capture };
-        match extractor.extract(Markup::Html, html)? {
-            Matches::Single(results) => Ok(results),
-            Matches::Named(_) => unreachable!("a single query yields single matches"),
+        let matches = extractor.extract(Markup::Html, html)?;
+        match &matches.selection {
+            Selection::Single(ids) => Ok(owned(extractor.results(&matches.soup, ids))),
+            Selection::Named(_) => unreachable!("a single query yields single matches"),
         }
+    }
+
+    fn owned(results: Results<'_>) -> Vec<Extraction> {
+        results.iter().map(Cow::into_owned).collect()
     }
 
     #[test]
@@ -311,10 +401,15 @@ mod tests {
         let matches =
             extractor.extract(Markup::Html, "<h1>Title</h1><a href=\"/\">Link</a>").unwrap();
 
-        let Matches::Named(results) = matches else { panic!("expected named matches") };
-        let found: Vec<_> =
-            results.iter().map(|(name, results)| (name.as_str(), results[0].printed())).collect();
-        assert_eq!(found, [("title", Some("Title")), ("link", Some("Link"))]);
+        let Selection::Named(selections) = &matches.selection else {
+            panic!("expected named matches")
+        };
+        let found: Vec<_> = selections
+            .iter()
+            .map(|(name, ids)| (name.as_str(), owned(extractor.results(&matches.soup, ids))))
+            .map(|(name, results)| (name, results[0].printed().map(str::to_owned)))
+            .collect();
+        assert_eq!(found, [("title", Some("Title".into())), ("link", Some("Link".into()))]);
     }
 
     #[test]
@@ -351,13 +446,20 @@ mod tests {
 
     #[test]
     fn test_matches_have_a_value_only_with_one() {
-        let hit = |value| vec![Extraction::Value(value)];
-        let some = || hit(Some(String::new()));
+        let has_value = |selectors: &[NamedSelector]| {
+            let extractor = Extractor {
+                query: Query::named(selectors).unwrap(),
+                source: Source::Attribute("href"),
+                first_only: false,
+                capture: Capture::Value,
+            };
+            let matches = extractor.extract(Markup::Html, "<a href>1</a><p>2</p>").unwrap();
+            extractor.has_value(&matches)
+        };
 
-        assert!(!Matches::Single(Vec::new()).has_value());
-        assert!(!Matches::Single(hit(None)).has_value());
-        assert!(Matches::Single(some()).has_value());
-        assert!(!Matches::Named(vec![("a".into(), hit(None))]).has_value());
-        assert!(Matches::Named(vec![("a".into(), Vec::new()), ("b".into(), some())]).has_value());
+        assert!(!has_value(&[named("a", "span")]));
+        assert!(!has_value(&[named("a", "p")]));
+        assert!(has_value(&[named("a", "a")]));
+        assert!(has_value(&[named("a", "p"), named("b", "a")]));
     }
 }

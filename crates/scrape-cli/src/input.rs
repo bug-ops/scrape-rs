@@ -163,7 +163,8 @@ pub fn decode_options(label: Option<&str>) -> DecodeOptions<'_> {
     label.map_or_else(DecodeOptions::new, |label| DecodeOptions::new().label(label))
 }
 
-fn log_encoding(input: &str, report: EncodingReport) {
+/// Logs how `input` was decoded. Standard output never carries the encoding.
+pub fn log_encoding(input: &str, report: EncodingReport) {
     tracing::debug!(
         file = input,
         encoding = report.name,
@@ -249,7 +250,7 @@ fn extract_bytes(
     options: &DecodeOptions<'_>,
 ) -> Result<Extracted> {
     let (soup, report) = Soup::parse_bytes(bytes, options, SoupConfig::default())?;
-    Ok(Extracted { matches: extractor.query_document(&soup), encoding: Some(report) })
+    Ok(Extracted { matches: extractor.query_document(soup), encoding: Some(report) })
 }
 
 #[cfg(all(test, feature = "url"))]

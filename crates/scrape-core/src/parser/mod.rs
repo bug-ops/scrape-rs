@@ -20,8 +20,11 @@
 //! ```
 
 mod error;
+mod feed;
 pub mod fragment;
 mod html5;
+#[cfg(test)]
+mod limit_tests;
 pub mod sink;
 #[cfg(test)]
 mod tests;
@@ -74,6 +77,9 @@ pub trait Parser: private::Sealed {
     /// Returns [`ParseError`] if parsing fails:
     /// - [`ParseError::EmptyInput`] if the input is empty or whitespace-only
     /// - [`ParseError::MaxDepthExceeded`] if nesting exceeds `config.max_depth`
+    /// - [`ParseError::TooManyAttributes`] if a tag has more than `config.max_attributes`
+    /// - [`ParseError::TooManyNodes`] if the tree grows past what the input accounts for by more
+    ///   than `config.max_extra_nodes`
     /// - [`ParseError::MalformedHtml`] if `config.strict_mode` is set and the input is malformed
     fn parse_with_config(&self, html: &str, config: &SoupConfig) -> ParseResult<Document>;
 }

@@ -11,7 +11,9 @@ use napi_derive::napi;
 ///   maxDepth: 256,
 ///   strictMode: false,
 ///   preserveWhitespace: false,
-///   includeComments: false
+///   includeComments: false,
+///   maxAttributes: 1024,
+///   maxExtraNodes: 100000
 /// };
 /// const soup = new Soup("<div>Hello</div>", config);
 /// ```
@@ -29,6 +31,14 @@ pub struct SoupConfig {
 
     /// Include comment nodes in DOM. Default: false
     pub include_comments: Option<bool>,
+
+    /// Maximum number of attributes on one tag of HTML input, an integer from 0 to 4294967295.
+    /// Default: 1024
+    pub max_attributes: Option<f64>,
+
+    /// Number of nodes an HTML parse may create beyond what the input accounts for, an integer
+    /// from 0 to 4294967295. Default: 100000
+    pub max_extra_nodes: Option<f64>,
 }
 
 /// napi reads a `u32` by wrapping, so integer options arrive as numbers and are checked here.
@@ -79,7 +89,7 @@ impl SoupConfig {
     ///
     /// # Errors
     ///
-    /// Returns an error if `max_depth` is not an integer in the `u32` range.
+    /// Returns an error if a limit is not an integer in the `u32` range.
     pub fn to_core(&self) -> Result<scrape_core::SoupConfig> {
         let mut config = scrape_core::SoupConfig::default();
         if let Some(depth) = self.max_depth {
@@ -93,6 +103,12 @@ impl SoupConfig {
         }
         if let Some(include) = self.include_comments {
             config.include_comments = include;
+        }
+        if let Some(max) = self.max_attributes {
+            config.max_attributes = checked_u32(max, "maxAttributes")? as usize;
+        }
+        if let Some(max) = self.max_extra_nodes {
+            config.max_extra_nodes = checked_u32(max, "maxExtraNodes")? as usize;
         }
         Ok(config)
     }

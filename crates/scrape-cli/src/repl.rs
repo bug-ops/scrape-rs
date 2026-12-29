@@ -381,6 +381,7 @@ fn truncate(s: String, max_len: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terminal::{Controls, Notation, TerminalWriter};
 
     #[test]
     fn test_repl_creation() {
@@ -572,6 +573,24 @@ mod tests {
         repl.execute_selector("loc", &mut out).unwrap();
 
         assert_eq!(String::from_utf8(out).unwrap(), "Loaded 19 bytes of XML\n[1] <Loc> x\n");
+    }
+
+    #[test]
+    fn test_a_terminal_session_shows_controls_as_text() {
+        let mut repl = Repl::new();
+        let html = "<p\x1b id=\"a&#27;\" class=\"b&#7;\">c&#27;[2J&#127;\u{9b}</p\x1b>";
+        repl.load(html, &mut io::sink()).unwrap();
+        let mut out = Vec::new();
+
+        let mut terminal = TerminalWriter::new(&mut out, Controls::Escape, Notation::Text);
+        repl.run("p\\1b \n:tree\n:bad\x1b\n:load /no\x1b\n:history".as_bytes(), &mut terminal)
+            .unwrap();
+
+        let out = String::from_utf8(out).unwrap();
+        assert!(!out.contains(|c: char| c.is_control() && c != '\n'), "{out:?}");
+        assert!(out.contains("[1] <p\\x1b> c\\x1b[2J\\x7f\\x9b\n"), "{out}");
+        assert!(out.contains("p\\x1b#a\\x1b.b\\x07\n"), "{out}");
+        assert!(out.contains("Unknown command: :bad\\x1b."), "{out}");
     }
 
     #[test]

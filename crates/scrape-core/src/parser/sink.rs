@@ -2,6 +2,9 @@
 //!
 //! This replaces the dependency on `markup5ever_rcdom` by providing a
 //! purpose-built sink that is compatible with `html5ever 0.39`.
+//!
+//! The sink also holds the limits of a parse: it records the first one passed and counts the
+//! elements it creates against a budget taken from the input length.
 
 use std::{
     borrow::Cow,
@@ -16,7 +19,7 @@ use html5ever::{
     tendril::StrTendril,
 };
 
-use super::{ParseError, ParseResult, is_html_whitespace};
+use super::{ParseError, ParseResult, feed::feed, is_html_whitespace};
 use crate::{
     SoupConfig,
     dom::{Attributes, Building, DocumentImpl, Namespace, NodeId, NodeKind},
@@ -43,7 +46,7 @@ pub enum SinkHandle {
 }
 
 impl SinkHandle {
-    fn node_id(&self) -> Option<NodeId> {
+    pub(super) fn node_id(&self) -> Option<NodeId> {
         match self {
             Self::Document | Self::Phantom => None,
             Self::Node(id) | Self::Template(id, _) => Some(*id),
@@ -96,6 +99,99 @@ impl<T: Default> NodeTable<T> {
     }
 }
 
+// ── Limits ───────────────────────────────────────────────────────────────────
+
+/// Elements allowed for the `html`, `head` and `body` a document implies.
+const IMPLIED_ELEMENTS: usize = 16;
+
+/// What the parser may still create.
+///
+/// An element written in the source takes at least two bytes per unit of cost, so half the input
+/// length pays for the source itself; [`SoupConfig::max_extra_nodes`] pays for what the tree
+/// builder adds.
+#[derive(Debug)]
+struct ElementBudget(usize);
+
+impl ElementBudget {
+    fn new(input_len: usize, max_extra_nodes: usize) -> Self {
+        Self((IMPLIED_ELEMENTS + input_len / 2).saturating_add(max_extra_nodes))
+    }
+
+    /// Takes the cost of an element with `attrs`, or returns `false` when it cannot be paid.
+    fn charge(&mut self, attrs: &[Attribute]) -> bool {
+        let bytes: usize = attrs.iter().map(|attr| attr.name.local.len() + attr.value.len()).sum();
+        let left = self.0.checked_sub(1 + attrs.len() + bytes / 64);
+        self.0 = left.unwrap_or(0);
+        left.is_some()
+    }
+}
+
+/// The html5ever name of a node.
+#[derive(Debug, Default)]
+enum ElementName {
+    #[default]
+    Unnamed,
+    Held(QualName),
+    /// Dropped because the tree builder no longer refers to the element.
+    Released,
+}
+
+/// Number of held names below which none are released.
+const MIN_HELD_NAMES: usize = 4096;
+
+/// The names `elem_name` answers from, kept only while the tree builder can ask for them.
+///
+/// Names of closed elements are dropped during the parse, so that parse time and memory do not
+/// grow with the number of distinct tag names.
+#[derive(Debug)]
+struct ElementNames {
+    by_node: NodeTable<ElementName>,
+    /// Nodes whose name is held.
+    held: Vec<NodeId>,
+    release_at: usize,
+}
+
+impl ElementNames {
+    fn with_capacity(capacity: usize) -> Self {
+        Self {
+            by_node: NodeTable::with_capacity(capacity),
+            held: Vec::new(),
+            release_at: MIN_HELD_NAMES,
+        }
+    }
+
+    fn insert(&mut self, node: NodeId, name: QualName) {
+        *self.by_node.entry(node) = ElementName::Held(name);
+        self.held.push(node);
+    }
+
+    fn get(&self, node: NodeId) -> Option<&QualName> {
+        match self.by_node.get(node) {
+            Some(ElementName::Held(name)) => Some(name),
+            other => {
+                debug_assert!(
+                    !matches!(other, Some(ElementName::Released)),
+                    "name of {node:?} was released while the tree builder refers to it"
+                );
+                None
+            }
+        }
+    }
+
+    fn release_all_but(&mut self, live: &HashSet<NodeId>) {
+        let by_node = &mut self.by_node;
+        self.held.retain(|&node| {
+            let keep = live.contains(&node);
+            if !keep {
+                *by_node.entry(node) = ElementName::Released;
+            }
+            keep
+        });
+        // Waiting for the count to double keeps the work linear in the number of elements.
+        self.release_at = MIN_HELD_NAMES.max(2 * self.held.len());
+    }
+}
+
 // ── Inner mutable state ───────────────────────────────────────────────────────
 
 struct SinkInner {
@@ -119,10 +215,12 @@ struct SinkInner {
     leading_comments: Vec<NodeId>,
     /// Source line of the token being processed, counted from 1.
     line: usize,
-    /// Line at which max depth was first exceeded.
-    depth_exceeded_at: Option<usize>,
-    /// First error reported by html5ever with its line; only one is kept so memory stays O(1).
-    first_error: Option<(usize, Cow<'static, str>)>,
+    /// The first limit passed; the parse stops at it.
+    passed_limit: Option<ParseError>,
+    /// The first error html5ever reported, kept in strict mode only. It does not stop the parse,
+    /// as a limit passed later takes precedence.
+    strict_error: Option<ParseError>,
+    budget: ElementBudget,
     /// Set of nodes that are `MathML` annotation-xml integration points.
     mathml_annotation_integration_points: HashSet<NodeId>,
     /// Attribute names of the elements that repeated tags add to; scanning them per name would be
@@ -130,11 +228,18 @@ struct SinkInner {
     merged_names: NodeTable<Option<HashSet<String>>>,
     /// Whether a `selectedcontent` element was created, which needs filling after the parse.
     has_selected_content: bool,
+    /// Elements the tree builder asked for.
+    #[cfg(test)]
+    created: usize,
+    /// Bytes of input the tokenizer was given.
+    #[cfg(test)]
+    fed: usize,
 }
 
 impl SinkInner {
-    fn new(config: SoupConfig, capacity: usize) -> Self {
+    fn new(config: SoupConfig, capacity: usize, input_len: usize) -> Self {
         Self {
+            budget: ElementBudget::new(input_len, config.max_extra_nodes),
             document: DocumentImpl::<Building>::with_capacity(capacity),
             config,
             depth_map: NodeTable::with_capacity(capacity),
@@ -144,11 +249,15 @@ impl SinkInner {
             blank_before_table: NodeTable::default(),
             leading_comments: Vec::new(),
             line: 1,
-            depth_exceeded_at: None,
-            first_error: None,
+            passed_limit: None,
+            strict_error: None,
             mathml_annotation_integration_points: HashSet::new(),
             merged_names: NodeTable::default(),
             has_selected_content: false,
+            #[cfg(test)]
+            created: 0,
+            #[cfg(test)]
+            fed: 0,
         }
     }
 
@@ -166,7 +275,13 @@ impl SinkInner {
     }
 
     fn exceed_depth(&mut self) {
-        self.depth_exceeded_at.get_or_insert(self.line);
+        let error =
+            ParseError::MaxDepthExceeded { max_depth: self.config.max_depth, line: self.line };
+        self.pass_limit(error);
+    }
+
+    fn pass_limit(&mut self, error: ParseError) {
+        self.passed_limit.get_or_insert(error);
     }
 
     /// Returns the recorded depth of `node`, or 0 before it has one.
@@ -505,18 +620,10 @@ impl SinkInner {
         }
     }
 
-    /// Applies the error policy: the depth limit always fails, html5ever
-    /// diagnostics only fail in strict mode.
+    /// Applies the error policy: a passed limit always fails, html5ever diagnostics only fail in
+    /// strict mode.
     fn check(&mut self) -> ParseResult<()> {
-        if let Some(line) = self.depth_exceeded_at {
-            return Err(ParseError::MaxDepthExceeded { max_depth: self.config.max_depth, line });
-        }
-        match self.first_error.take() {
-            Some((line, message)) if self.config.strict_mode => {
-                Err(ParseError::MalformedHtml { message: message.into_owned(), line })
-            }
-            _ => Ok(()),
-        }
+        self.passed_limit.take().or_else(|| self.strict_error.take()).map_or(Ok(()), Err)
     }
 
     /// Adds the attributes of a repeated `<html>` or `<body>` tag that the element lacks.
@@ -536,6 +643,23 @@ impl SinkInner {
         }
     }
 
+    /// Returns `attrs` if the limits leave room for an element with them, else none.
+    fn admit_attributes<'a>(&mut self, attrs: &'a [Attribute]) -> &'a [Attribute] {
+        let line = self.line;
+        // Long tags are refused while they are read; this covers the limit for every element.
+        if attrs.len() > self.config.max_attributes {
+            let max_attributes = self.config.max_attributes;
+            self.pass_limit(ParseError::TooManyAttributes { max_attributes, line });
+            return &[];
+        }
+        if !self.budget.charge(attrs) {
+            let max_extra_nodes = self.config.max_extra_nodes;
+            self.pass_limit(ParseError::TooManyNodes { max_extra_nodes, line });
+            return &[];
+        }
+        attrs
+    }
+
     /// Creates an element node from html5ever attributes and stores its `QualName` for `elem_name`
     /// lookups.
     fn make_element(
@@ -543,8 +667,9 @@ impl SinkInner {
         name: &QualName,
         attrs: &[Attribute],
         flags: &ElementFlags,
-        qual_names: &RefCell<NodeTable<Option<QualName>>>,
+        names: &RefCell<ElementNames>,
     ) -> SinkHandle {
+        let attrs = self.admit_attributes(attrs);
         let tag_name = name.local.to_string();
         self.has_selected_content |= tag_name == "selectedcontent";
         // The tokenizer drops repeated names, so every key is new.
@@ -554,7 +679,11 @@ impl SinkInner {
         }
 
         let node_id = self.document.create_element_in(namespace_of(name), tag_name, attributes);
-        *qual_names.borrow_mut().entry(node_id) = Some(name.clone());
+        names.borrow_mut().insert(node_id, name.clone());
+        #[cfg(test)]
+        {
+            self.created += 1;
+        }
 
         if flags.mathml_annotation_xml_integration_point {
             self.mathml_annotation_integration_points.insert(node_id);
@@ -612,32 +741,69 @@ struct Select {
 /// A `TreeSink` that builds a `DocumentImpl<Building>` directly.
 ///
 /// Uses `RefCell` for interior mutability because `TreeSink` methods take `&self`.
-/// `qual_names` is a separate `RefCell` so `elem_name` can borrow it while other
+/// `names` is a separate `RefCell` so `elem_name` can borrow it while other
 /// `TreeSink` calls hold a borrow on `inner`.
 pub struct DocBuilderSink {
     inner: RefCell<SinkInner>,
     /// Maps `NodeId` to the original `QualName` from html5ever.
     ///
     /// Kept separate from `inner` so `elem_name` can borrow it independently.
-    /// Not cleared after parsing — this is intentional for a single-use sink.
-    qual_names: RefCell<NodeTable<Option<QualName>>>,
+    names: RefCell<ElementNames>,
 }
 
 impl DocBuilderSink {
-    /// Creates a new sink with the given parse configuration and arena capacity.
-    pub(crate) fn new(config: SoupConfig, capacity: usize) -> Self {
+    /// Creates a new sink with the given parse configuration and arena capacity, for an input of
+    /// `input_len` bytes.
+    pub(crate) fn new(config: SoupConfig, capacity: usize, input_len: usize) -> Self {
         Self {
-            inner: RefCell::new(SinkInner::new(config, capacity)),
-            qual_names: RefCell::new(NodeTable::with_capacity(capacity)),
+            inner: RefCell::new(SinkInner::new(config, capacity, input_len)),
+            names: RefCell::new(ElementNames::with_capacity(capacity)),
         }
+    }
+
+    pub(super) fn max_attributes(&self) -> usize {
+        self.inner.borrow().config.max_attributes
+    }
+
+    /// Fails the parse for a tag that has too many attributes on `line`.
+    pub(super) fn exceed_attributes(&self, line: usize) {
+        let inner = &mut *self.inner.borrow_mut();
+        let max_attributes = inner.config.max_attributes;
+        inner.pass_limit(ParseError::TooManyAttributes { max_attributes, line });
+    }
+
+    pub(super) fn has_passed_limit(&self) -> bool {
+        self.inner.borrow().passed_limit.is_some()
+    }
+
+    pub(super) fn wants_release(&self) -> bool {
+        let names = self.names.borrow();
+        names.held.len() >= names.release_at
+    }
+
+    /// Drops the names of all nodes outside `live`, the ones the tree builder refers to.
+    pub(super) fn release_names(&self, live: &HashSet<NodeId>) {
+        self.names.borrow_mut().release_all_but(live);
+    }
+
+    #[cfg(test)]
+    pub(super) fn count_fed(&self, bytes: usize) {
+        self.inner.borrow_mut().fed += bytes;
+    }
+
+    /// Elements created, names held and bytes fed so far.
+    #[cfg(test)]
+    pub(super) fn counts(&self) -> (usize, usize, usize) {
+        let inner = self.inner.borrow();
+        (inner.created, self.names.borrow().held.len(), inner.fed)
     }
 
     /// Consumes the sink and returns the finished document.
     ///
     /// # Errors
     ///
-    /// Returns `MaxDepthExceeded` if the HTML exceeded `config.max_depth`, or
-    /// `MalformedHtml` if it is malformed and `config.strict_mode` is set.
+    /// Returns `MaxDepthExceeded`, `TooManyAttributes` or `TooManyNodes` if the HTML passed a
+    /// limit of `config`, or `MalformedHtml` if it is malformed and `config.strict_mode` is set.
     pub(crate) fn finish_document(self) -> ParseResult<crate::dom::Document> {
         let mut inner = self.inner.into_inner();
         inner.fill_selected_content();
@@ -648,7 +814,7 @@ impl DocBuilderSink {
 
 // ── Placeholder QualName ──────────────────────────────────────────────────────
 
-fn placeholder_qual_name() -> &'static QualName {
+fn placeholder_qual_name<'a>() -> &'a QualName {
     static PLACEHOLDER: OnceLock<QualName> = OnceLock::new();
     PLACEHOLDER
         .get_or_init(|| QualName::new(None, html5ever::ns!(html), html5ever::local_name!("")))
@@ -671,7 +837,10 @@ impl TreeSink for DocBuilderSink {
 
     fn parse_error(&self, msg: Cow<'static, str>) {
         let inner = &mut *self.inner.borrow_mut();
-        inner.first_error.get_or_insert((inner.line, msg));
+        if inner.config.strict_mode && inner.strict_error.is_none() {
+            let message = msg.into_owned();
+            inner.strict_error = Some(ParseError::MalformedHtml { message, line: inner.line });
+        }
     }
 
     fn set_current_line(&self, line_number: u64) {
@@ -683,13 +852,8 @@ impl TreeSink for DocBuilderSink {
     }
 
     fn elem_name<'a>(&'a self, target: &'a Self::Handle) -> Self::ElemName<'a> {
-        Ref::map(self.qual_names.borrow(), |map| {
-            if let Some(id) = target.node_id()
-                && let Some(Some(qn)) = map.get(id)
-            {
-                return qn;
-            }
-            placeholder_qual_name()
+        Ref::map(self.names.borrow(), |names| {
+            target.node_id().and_then(|id| names.get(id)).unwrap_or_else(placeholder_qual_name)
         })
     }
 
@@ -699,7 +863,7 @@ impl TreeSink for DocBuilderSink {
         attrs: Vec<Attribute>,
         flags: ElementFlags,
     ) -> Self::Handle {
-        self.inner.borrow_mut().make_element(&name, &attrs, &flags, &self.qual_names)
+        self.inner.borrow_mut().make_element(&name, &attrs, &flags, &self.names)
     }
 
     fn create_comment(&self, text: StrTendril) -> Self::Handle {
@@ -833,14 +997,8 @@ pub fn parse_html_document(
     config: &SoupConfig,
     capacity: usize,
 ) -> ParseResult<crate::dom::Document> {
-    use html5ever::{ParseOpts, parse_document, tendril::TendrilSink};
-
-    let sink = DocBuilderSink::new(config.clone(), capacity);
-    let sink = parse_document(sink, ParseOpts::default())
-        .from_utf8()
-        .read_from(&mut html.as_bytes())
-        .map_err(|e| ParseError::InternalError(e.to_string()))?;
-    sink.finish_document()
+    let sink = DocBuilderSink::new(config.clone(), capacity, html.len());
+    feed(sink, html, None).finish_document()
 }
 
 /// Builds a `DocBuilderSink`, parses an HTML fragment, and returns the result.
@@ -849,20 +1007,13 @@ pub fn parse_html_fragment(
     context: &str,
     config: &SoupConfig,
 ) -> ParseResult<crate::dom::Document> {
-    use html5ever::{ParseOpts, parse_fragment as html5ever_parse_fragment, tendril::TendrilSink};
-    use markup5ever::QualName;
-
     let context_name =
         QualName::new(None, html5ever::ns!(html), html5ever::LocalName::from(context));
 
-    let sink = DocBuilderSink::new(config.clone(), 64);
+    let sink = DocBuilderSink::new(config.clone(), 64, html.len());
     sink.inner.borrow_mut().root_depth = if context == "html" { 1 } else { 2 };
-    let sink = html5ever_parse_fragment(sink, ParseOpts::default(), context_name, vec![], false)
-        .from_utf8()
-        .read_from(&mut html.as_bytes())
-        .map_err(|e| ParseError::InternalError(e.to_string()))?;
 
-    finish_fragment(sink)
+    finish_fragment(feed(sink, html, Some(context_name)))
 }
 
 /// Finalises a fragment sink by unwrapping the html/body wrappers that
@@ -949,7 +1100,7 @@ mod tests {
 
     #[test]
     fn test_same_node() {
-        let sink = DocBuilderSink::new(SoupConfig::default(), 16);
+        let sink = DocBuilderSink::new(SoupConfig::default(), 16, 0);
         let a = SinkHandle::Node(NodeId::new(1));
         let b = SinkHandle::Node(NodeId::new(1));
         let c = SinkHandle::Node(NodeId::new(2));

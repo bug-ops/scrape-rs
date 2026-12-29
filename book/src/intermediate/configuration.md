@@ -1,16 +1,18 @@
 # Configuration
 
-Defaults suit most pages, but four settings change how a document is built: how deep it may nest, whether malformed input is rejected, whether whitespace-only text is kept, and whether comments are kept. This chapter explains each, with the effect you can observe.
+Defaults suit most pages, but six settings change how a document is built: how deep it may nest, how many attributes a tag may have, how many extra nodes the parser may create, whether malformed input is rejected, whether whitespace-only text is kept, and whether comments are kept. This chapter explains each, with the effect you can observe.
 
 ## Prerequisites
 
 - [Parsing HTML](../basics/parsing.md).
 
-## The four settings
+## The six settings
 
 | Setting | Rust field | Python | Node.js / WebAssembly | Default |
 |---------|-----------|--------|-----------------------|---------|
 | Maximum nesting depth | `max_depth` | `max_depth` | `maxDepth` | `512` |
+| Attributes per tag (HTML) | `max_attributes` | `max_attributes` | `maxAttributes` | `1024` |
+| Extra nodes (HTML) | `max_extra_nodes` | `max_extra_nodes` | `maxExtraNodes` | `100000` |
 | Reject malformed input | `strict_mode` | `strict_mode` | `strictMode` | `false` |
 | Keep whitespace-only text | `preserve_whitespace` | `preserve_whitespace` | `preserveWhitespace` | `false` |
 | Keep comments | `include_comments` | `include_comments` | `includeComments` | `false` |
@@ -78,6 +80,27 @@ assert!(matches!(result, Err(ParseError::MaxDepthExceeded { max_depth: 2, .. }))
 ```
 
 The error message is `maximum nesting depth of 2 exceeded at line 1`. Real pages rarely nest beyond a few dozen levels, so the default of 512 is generous; lower it when parsing untrusted input. Fragment parsing uses the same limit.
+
+## `max_attributes`: limit attributes per tag
+
+An HTML tag with more than `max_attributes` attributes is rejected:
+
+```rust
+use scrape_core::{ParseError, Soup, SoupConfig};
+
+let config = SoupConfig::builder().max_attributes(2).build();
+let result = Soup::parse_with_config("<a x y z></a>", config);
+
+assert!(matches!(result, Err(ParseError::TooManyAttributes { max_attributes: 2, .. })));
+```
+
+In a tag longer than twice the limit in bytes, repeated attribute names count too. A long value, such as a data URI, does not count against this limit.
+
+## `max_extra_nodes`: limit what error recovery creates
+
+The HTML parser repairs broken markup, and the repair can create more elements than the input holds. A parse fails with `ParseError::TooManyNodes` when that growth passes `max_extra_nodes`. Elements written in the source are free, so large well-formed pages are not affected. An element costs one unit, plus one per attribute and per 64 bytes of attribute data; half the input length is free on top of the limit.
+
+Both limits are for HTML documents and fragments. `parse_xml` and the streaming parser do not use them. Rust's `Soup::parse` and `Soup::parse_fragment` return an empty document when a limit is passed, so use the `_with_config` functions to tell that apart from an empty page.
 
 ## `strict_mode`: reject malformed input
 
