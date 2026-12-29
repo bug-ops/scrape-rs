@@ -70,6 +70,26 @@ fn test_url_fetches_and_extracts() {
 
 #[cfg(feature = "url")]
 #[test]
+fn test_url_decodes_the_charset_in_content_type() {
+    // "Привет" encoded as Windows-1251, with no HTML metadata to hint at the encoding.
+    let page = b"HTTP/1.1 200 OK\r\n\
+                 Content-Type: text/html; charset=windows-1251\r\n\
+                 Connection: close\r\n\r\n\
+                 <h1>\xCF\xF0\xE8\xE2\xE5\xF2</h1>";
+    let url = serve_once(page.to_vec(), Duration::ZERO);
+    scrape().args(["--url", &url, "h1"]).assert().success().stdout("Привет\n");
+
+    let url = serve_once(page.to_vec(), Duration::ZERO);
+    scrape()
+        .arg("-i")
+        .write_stdin(format!(":url {url}\nh1\n:quit\n"))
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Привет"));
+}
+
+#[cfg(feature = "url")]
+#[test]
 fn test_url_conflicts_with_files() {
     let dir = TempDir::new().unwrap();
     let file = dir.path().join("a.html");

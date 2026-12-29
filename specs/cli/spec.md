@@ -321,7 +321,7 @@ WHEN the request, body included, exceeds `--timeout` seconds THE SYSTEM SHALL fa
 **Verified by**: `acceptance_272.rs` `test_url_timeout_flag_bounds_a_slow_server`; `cli_test.rs` `test_repl_url_honors_the_timeout_flag`
 
 ### FR-CLI-040: Response size cap
-WHEN the decompressed body exceeds 10 MiB (10485760 bytes) THE SYSTEM SHALL fail with `response body exceeds 10485760 bytes`; non-UTF-8 bytes are replaced lossily.
+WHEN the body, decompressed and converted to UTF-8, exceeds 10 MiB (10485760 bytes) THE SYSTEM SHALL fail with `response body exceeds 10485760 bytes`. A `text/*` body is decoded by a supported `charset` of `Content-Type` and otherwise read as UTF-8 with invalid bytes replaced; any other body that is not UTF-8 SHALL fail with exit 2.
 **Priority**: must
 **Source**: `fetch.rs` `FetchConfig::max_size`, `fetch_url` (`limit`, `lossy_utf8`)
 **Verified by**: `acceptance_272.rs` `test_url_body_over_limit_exits_2`

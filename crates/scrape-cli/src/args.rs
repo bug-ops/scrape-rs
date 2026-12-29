@@ -92,7 +92,7 @@ pub struct Args {
     #[arg(long, value_name = "LABEL|auto", conflicts_with_all = ["interactive", "explain"])]
     pub encoding: Option<InputEncoding>,
 
-    /// Read the inputs as XML, which has to be UTF-8.
+    /// Read the inputs as XML. Files and standard input have to be UTF-8.
     ///
     /// Names keep their case and selectors match them ignoring ASCII case. A prefix is part of
     /// the name and is written escaped, as in `media\:title`.

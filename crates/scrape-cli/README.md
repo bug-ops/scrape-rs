@@ -159,7 +159,7 @@ scrape --xml loc sitemap.xml
 scrape --xml 'item > media\:title' feed.rss
 ```
 
-XML input has to be UTF-8. `--xml` cannot be combined with `--stream`, `--explain` or `--encoding`.
+XML files and standard input have to be UTF-8. `--xml` cannot be combined with `--stream`, `--explain` or `--encoding`.
 
 </details>
 

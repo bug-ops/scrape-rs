@@ -62,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The serializer no longer drops children of SVG and MathML elements named like void elements (#452)
 - Tag navigation iterators borrow only from the document, and parse errors report their line (#452)
 - CONTRIBUTING release instructions match the release workflow (#452)
+- CLI `--url` and `:url` decode `text/*` responses using the charset in the HTTP `Content-Type` header (#402)
 - Release workflow no longer fails the `linux-aarch64` Python wheel build on a cross-linker warning (#340)
 - Release workflow builds x86_64 macOS artifacts on `macos-latest` because the `macos-14` runner is no longer available (#341)
 - `:nth-child` and `of-type` selectors no longer return wrong results or panic, and `:scope` binds to the queried element (#440)

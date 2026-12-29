@@ -166,7 +166,7 @@ With `auto`, a byte order mark or a `meta` declaration decides; otherwise the in
 
 ## XML input
 
-`--xml` reads the inputs as XML, for feeds and sitemaps. They have to be UTF-8.
+`--xml` reads the inputs as XML, for feeds and sitemaps. Files and standard input have to be UTF-8; a `text/*` response fetched with `--url` is first decoded by the `charset` in its `Content-Type` header.
 
 ```bash
 curl -s https://example.com/sitemap.xml | scrape --xml loc
