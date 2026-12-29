@@ -340,7 +340,7 @@ WHEN a selector runs on a document from `parse_xml` THE SYSTEM SHALL compare typ
 **Verified by**: `crates/scrape-core/tests/accept_447_xml.rs`
 
 ### FR-QRY-046: Matching time of combinators and counting pseudo-classes
-WHEN a selector with combinators, also inside `:is()`, `:where()` or `:not()`, is matched against many elements THE SYSTEM SHALL evaluate each compound selector at most once per element, keeping at most 64 bytes per node for these answers. For a compound selector with a counting pseudo-class (`:nth-*`, `*-of-type`), also left of a combinator, THE SYSTEM SHALL count each group of siblings once, so that the time stays linear in the number of elements. Exempt are what is inside `:has()`, combinators inside `:nth-child(.. of S)`, and lists with combinators in the same compound selector as one of these two.
+WHEN a selector with combinators, also inside `:is()`, `:where()` or `:not()`, is matched against many elements THE SYSTEM SHALL evaluate each compound selector at most once per element, keeping at most 64 bytes per node for these answers. For counting pseudo-classes (`:nth-*`, `*-of-type`), also left of a combinator, THE SYSTEM SHALL walk each group of siblings once for each way of counting, shared by all selectors of the list (each written `of S` being a way of its own), so that the time stays linear in the number of elements. Exempt are what is inside `:has()`, combinators inside `:nth-child(.. of S)`, and lists with combinators in the same compound selector as one of these two.
 **Priority**: must
 **Source**: `crates/scrape-core/src/query/matcher.rs`
 **Verified by**: `query/matcher.rs` tests (step counts that include sibling steps, and a differential test against matching one element at a time)

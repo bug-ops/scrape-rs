@@ -169,6 +169,48 @@ fn test_attribute_limit_reports_its_line() {
 }
 
 #[test]
+fn test_raw_text_does_not_count_at_the_smallest_limits() {
+    let code = "a <b && c || d && e && f) x()";
+    let accepted = [
+        format!("<script>if({code}</script>"),
+        format!("<script><!--<script>{code}</script>--></script>"),
+        format!("<style>{code}</style>"),
+        format!("<title>{code}</title>"),
+        format!("<textarea>{code}</textarea>"),
+        "<textarea></abcdefghij k l m n o p></textarea>".to_string(),
+        format!("<plaintext>{code}"),
+    ];
+    for max in 0..=3 {
+        let config = max_attributes(max);
+        for html in &accepted {
+            // The padding moves the places where pieces end.
+            for padding in 0..16 {
+                let html = format!("{}{html}", "x".repeat(padding));
+                assert_matches!(errors(&html, &config), [None, None], "max {max}: {html:?}");
+            }
+        }
+        let script = Soup::parse_fragment_with_config(code, "script", config);
+        assert!(script.is_ok(), "max {max}: {:?}", script.err());
+    }
+}
+
+#[test]
+fn test_short_tags_over_the_smallest_limits_are_rejected() {
+    for max in 0..=3 {
+        let over = attributes(max + 1);
+        for tag in [format!("<p{over}>"), format!("<p{over}"), format!("<p></p{over}>")] {
+            for error in errors(&tag, &max_attributes(max)) {
+                assert_matches!(
+                    error,
+                    Some(ParseError::TooManyAttributes { .. }),
+                    "max {max}: {tag:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn test_long_tag_is_rejected_before_it_is_read_whole() {
     let html = format!("<p{}>", attributes(50_000));
     let (result, (_, _, fed)) = counted(&html, SoupConfig::default());

@@ -145,7 +145,7 @@ Rust's `parse_batch_with_config` instead returns one `Result` per document, so o
 
 ## Command-line exit codes
 
-The `scrape` tool maps these failures to exit codes: `0` matches found, `1` no matches, `2` runtime error (invalid selector, unreadable file or URL, document nested too deeply), `4` invalid arguments. See [CLI Options and Exit Codes](../reference/cli-options.md).
+The `scrape` tool maps these failures to exit codes: `0` matches found, `1` no matches, `2` runtime error (invalid selector, unreadable file or URL, document over a parse limit: nesting depth, attributes per tag or extra nodes), `4` invalid arguments. See [CLI Options and Exit Codes](../reference/cli-options.md).
 
 ## What's Next
 

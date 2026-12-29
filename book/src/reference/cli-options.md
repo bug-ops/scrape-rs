@@ -80,7 +80,7 @@ Several files make one table with one header, written as the files finish, in in
 |------|---------|
 | `0` | Success, at least one match |
 | `1` | No matches, or no matched element has the `-a` attribute |
-| `2` | Runtime error: invalid selector, a selector `--stream` does not support, unreadable or invalid input file, failed fetch, a fetched page that cannot be decoded, document nested deeper than 512 elements, conflicting options |
+| `2` | Runtime error: invalid selector, a selector `--stream` does not support, unreadable or invalid input file, failed fetch, a fetched page that cannot be decoded, document over a parse limit (nested deeper than 512 elements, more than 1024 attributes on a tag, or more than 100000 extra nodes; no option raises them), conflicting options |
 | `4` | Argument validation error: no selector, a tree-dependent selector with `--stream`, CSV without `--select`, a `--select` value without `=` or with a repeated name, a selector named `file` next to the CSV file column, or `-i` with more than one file |
 
 With several files, a file that cannot be read or parsed makes the exit code `2` even if the others matched; their results are still printed. A closed output pipe (`scrape ... | head`) does not change the exit code.

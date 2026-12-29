@@ -1,11 +1,14 @@
 //! CLI argument parsing using clap derive.
 
-use std::{collections::HashSet, path::PathBuf};
+use std::{collections::HashSet, ffi::OsString, path::PathBuf};
 
-use clap::{Parser, ValueEnum};
+use clap::{CommandFactory, Parser, ValueEnum, builder::Styles};
 use scrape_core::{CompiledSelector, TextOptions};
 
-use crate::input::{Decoding, Markup, decode_options};
+use crate::{
+    input::{Decoding, Markup, decode_options},
+    terminal::report,
+};
 
 /// One day. Far larger values overflow the deadline arithmetic of the HTTP client.
 #[cfg(feature = "url")]
@@ -272,6 +275,30 @@ fn parse_named(selects: &[String]) -> Result<Vec<NamedSelector>, String> {
         .collect()
 }
 
+/// Ends the run for a command line clap rejects, and for `--help` and `--version`.
+fn exit_with(error: &clap::Error) -> ! {
+    if !error.use_stderr() {
+        error.exit();
+    }
+    report(usage_message(std::env::args_os(), error).trim_end());
+    std::process::exit(error.exit_code())
+}
+
+/// The text of a usage error with the arguments as they were given, for `report` to escape.
+///
+/// clap's plain text drops escape sequences along with its own colour codes, so the command line is
+/// parsed once more without styles.
+fn usage_message<I, T>(argv: I, error: &clap::Error) -> String
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    Args::command()
+        .styles(Styles::plain())
+        .try_get_matches_from(argv)
+        .map_or_else(|plain| plain.render().ansi().to_string(), |_| error.render().to_string())
+}
+
 impl Args {
     /// Parse and validate arguments.
     ///
@@ -279,7 +306,7 @@ impl Args {
     ///
     /// Returns an [`ArgsError`] if arguments are invalid or conflicting.
     pub fn parse_and_validate() -> Result<Self, ArgsError> {
-        let mut args = Self::parse();
+        let mut args = Self::try_parse().unwrap_or_else(|error| exit_with(&error));
 
         // clap fills SELECTOR first, but with --select or --interactive it is the first input file.
         if (args.interactive || !args.selects.is_empty())
@@ -387,9 +414,20 @@ impl Args {
 
 #[cfg(test)]
 mod tests {
-    use clap::CommandFactory;
-
     use super::*;
+    use crate::terminal::Controls;
+
+    #[test]
+    fn test_a_usage_error_shows_the_control_characters_of_arguments() {
+        let argv = ["scrape", "--x\x1b]0;t\x07", "p"];
+        let error = Args::try_parse_from(argv).unwrap_err();
+
+        let message = usage_message(argv, &error);
+        let shown = Controls::Escape.apply(&message);
+
+        assert!(shown.contains("'--x\\x1b]0;t\\x07'"), "{shown:?}");
+        assert!(!shown.contains("\\x1b["), "{shown:?}");
+    }
 
     #[test]
     fn test_interactive_help_mentions_a_url_only_with_the_url_feature() {

@@ -105,6 +105,16 @@ fn test_a_diagnostic_into_a_pipe_is_unchanged() {
 }
 
 #[test]
+fn test_a_usage_error_into_a_pipe_keeps_the_argument_bytes() {
+    let dir = inputs();
+
+    let (code, out, err) = run(&dir, &["--x\x1b]0;t\x07", "div", "a.html"]);
+
+    assert_eq!((code, out.as_str()), (2, ""));
+    assert!(err.contains("unexpected argument '--x\x1b]0;t\x07'"), "{err:?}");
+}
+
+#[test]
 fn test_output_too_large_to_hold_keeps_order_header_and_bytes() {
     let dir = TempDir::new().expect("tempdir");
     let text = "x".repeat(100_000);

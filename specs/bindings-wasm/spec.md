@@ -51,7 +51,7 @@ WHEN `new SoupConfig()` is called THE SYSTEM SHALL create an object with default
 **Verified by**: `crates/scrape-wasm/tests/web.rs::test_soup_config_default`, `::test_soup_config_setters`
 
 ### FR-WASM-003: Soup constructor
-WHEN `new Soup(html, config?)` is called THE SYSTEM SHALL parse via `Soup::parse_with_config` and throw an `Error` whose message is the core error text on strict violation or `max_depth` overflow.
+WHEN `new Soup(html, config?)` is called THE SYSTEM SHALL parse via `Soup::parse_with_config` and throw an `Error` whose message is the core error text on strict violation or a passed limit (depth, attributes, nodes).
 **Priority**: must
 **Source**: `src/soup.rs` (`Soup::new`)
 **Verified by**: `tests/acceptance.rs::test_soup_new_strict_mode_malformed_is_an_error`, `::test_soup_new_max_depth_exceeded_is_an_error`, `tests/web.rs::test_soup_new`, `::test_soup_with_config`

@@ -51,7 +51,7 @@ pub(super) fn feed(sink: DocBuilderSink, html: &str, context: Option<QualName>) 
     let options = TokenizerOpts { initial_state, discard_bom: false, ..TokenizerOpts::default() };
     let mut feeder = Feeder {
         html,
-        tokenizer: Tokenizer::new(Watched { tree, emitted: Cell::new(false) }, options),
+        tokenizer: Tokenizer::new(Watched { tree, emitted: Cell::new(Emitted::Nothing) }, options),
         queue: BufferQueue::default(),
         max_attributes,
         piece: max_attributes.saturating_mul(2).clamp(MIN_PIECE, MAX_PIECE),
@@ -128,17 +128,7 @@ impl Feeder<'_> {
         reason = "both offsets lie within a block of about 64 KiB"
     )]
     fn push(&mut self, block: &StrTendril, base: usize, at: usize, end: usize) -> ControlFlow<()> {
-        // Checked before the piece is fed, so the tokenizer never holds more than the limit.
-        if let Some(offset) = self
-            .construct
-            .as_mut()
-            .and_then(|open| open.excess_attribute(self.html, end, self.max_attributes))
-        {
-            self.tokenizer.sink.tree.sink.exceed_attributes(line_at(self.html, offset));
-            return ControlFlow::Break(());
-        }
-
-        self.tokenizer.sink.emitted.set(false);
+        self.tokenizer.sink.emitted.set(Emitted::Nothing);
         self.queue.push_back(block.subtendril((at - base) as u32, (end - at) as u32));
         while !matches!(self.tokenizer.feed(&self.queue), TokenizerResult::Done) {}
 
@@ -146,6 +136,17 @@ impl Feeder<'_> {
         #[cfg(test)]
         tree.sink.count_fed(end - at);
         if tree.sink.has_passed_limit() {
+            return ControlFlow::Break(());
+        }
+        // Checked after the piece is fed: a `<` in raw text shows by emitting text, not a tag. An
+        // open tag therefore holds at most the attributes of one piece more than the limit.
+        if self.tokenizer.sink.emitted.get() != Emitted::Other
+            && let Some(offset) = self
+                .construct
+                .as_mut()
+                .and_then(|open| open.excess_attribute(self.html, end, self.max_attributes))
+        {
+            tree.sink.exceed_attributes(line_at(self.html, offset));
             return ControlFlow::Break(());
         }
         if tree.sink.wants_release() {
@@ -159,7 +160,7 @@ impl Feeder<'_> {
 
     /// Remembers the first `<` that no token has followed, after `html[at..end]` was fed.
     fn track_construct(&mut self, at: usize, end: usize) {
-        let closed = self.tokenizer.sink.emitted.get()
+        let closed = self.tokenizer.sink.emitted.get() != Emitted::Nothing
             // `</>` ends itself, though no token follows it.
             || self.construct.as_ref().is_some_and(|open| {
                 end >= open.start + 3 && self.html[open.start..].starts_with("</>")
@@ -171,20 +172,33 @@ impl Feeder<'_> {
     }
 }
 
-/// Passes tokens to the tree builder and notes that one came.
+/// The first token a piece brought, parse errors aside.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Emitted {
+    Nothing,
+    Tag,
+    Other,
+}
+
+/// Passes tokens to the tree builder and notes the first of each piece.
 ///
-/// The feeder takes a piece without a token to lie inside a tag, comment or the like.
+/// The feeder takes a piece without a token to lie inside a tag, comment or the like, and one that
+/// brings something other than a tag first not to lie inside a tag.
 struct Watched {
     tree: TreeBuilder<SinkHandle, DocBuilderSink>,
-    emitted: Cell<bool>,
+    emitted: Cell<Emitted>,
 }
 
 impl TokenSink for Watched {
     type Handle = SinkHandle;
 
     fn process_token(&self, token: Token, line_number: u64) -> TokenSinkResult<SinkHandle> {
-        if !matches!(token, Token::ParseError(_)) {
-            self.emitted.set(true);
+        if self.emitted.get() == Emitted::Nothing {
+            match token {
+                Token::ParseError(_) => {}
+                Token::TagToken(_) => self.emitted.set(Emitted::Tag),
+                _ => self.emitted.set(Emitted::Other),
+            }
         }
         // The rest of the piece is dropped, so that one token at most goes past a limit.
         if self.tree.sink.has_passed_limit() {

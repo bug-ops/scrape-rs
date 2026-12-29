@@ -288,7 +288,7 @@ In a terminal the line can be edited, and Up recalls the earlier lines of the se
 |------|---------|
 | `0` | Success, matches found |
 | `1` | No matches, or no matched element has the `-a` attribute |
-| `2` | Runtime error: invalid selector, unreadable file or URL, document nested too deeply, conflicting options |
+| `2` | Runtime error: invalid selector, unreadable file or URL, document over a parse limit (nesting depth, attributes per tag, extra nodes), conflicting options |
 | `4` | Argument validation error, such as no selector given or a repeated `--select` name |
 
 The full option list is in [CLI Options and Exit Codes](../reference/cli-options.md).

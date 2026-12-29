@@ -189,12 +189,12 @@ Python does the same: `Soup("").root` is `None` and `find` returns `None`.
 
 ## When parsing can fail
 
-By default parsing is forgiving and fails in exactly one situation: the document nests deeper than 512 levels. The behavior differs by language:
+By default parsing is forgiving and fails only when a document passes a limit: it nests deeper than 512 levels, has more than 1024 attributes on one tag, or makes error recovery create more than 100000 extra nodes. The last two apply to HTML, not to XML. The behavior differs by language:
 
-| Language | Deeply nested input |
-|----------|---------------------|
+| Language | Input over a limit |
+|----------|--------------------|
 | Rust `Soup::parse` | Returns an **empty** document, silently |
-| Rust `Soup::parse_with_config` | Returns `Err(ParseError::MaxDepthExceeded { .. })` |
+| Rust `Soup::parse_with_config` | Returns `Err(ParseError::MaxDepthExceeded { .. })`, `TooManyAttributes` or `TooManyNodes` |
 | Python, Node.js, WebAssembly | Constructor throws (`ValueError` in Python, `Error` in JavaScript) |
 
 Rust's infallible `Soup::parse` hides this case, so use `parse_with_config` when you handle untrusted input and need to tell "empty page" from "rejected page". [Configuration](../intermediate/configuration.md) shows how, together with strict mode.

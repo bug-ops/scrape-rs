@@ -99,7 +99,7 @@ The bindings run shared test fixtures against the same expected results as Rust,
 | JavaScript identity | `===` between two lookups of the same element is `false`; use `equals` |
 | Node.js `compileSelector` | No such function: use `CompiledSelector.compile` |
 | Threads | Python and Node.js parse batches in parallel; WebAssembly is sequential |
-| Rust `Soup::parse` | Never fails (deep nesting gives an empty document); other languages raise |
+| Rust `Soup::parse` | Never fails (input over a parse limit gives an empty document); other languages raise |
 
 ## Only in some languages
 

@@ -61,7 +61,7 @@ WHEN a config object `{ maxDepth?, strictMode?, preserveWhitespace?, includeComm
 **Verified by**: `tests/soup.test.js` ("should parse with config"), `tests/acceptance.test.js`. Effect of `preserveWhitespace`/`includeComments`: none found.
 
 ### FR-NODE-004: Soup constructor
-WHEN `new Soup(html, config?)` is called THE SYSTEM SHALL parse via `Soup::parse_with_config` and throw an `Error` with status `InvalidArg` and the core message on strict violation or depth overflow.
+WHEN `new Soup(html, config?)` is called THE SYSTEM SHALL parse via `Soup::parse_with_config` and throw an `Error` with status `InvalidArg` and the core message on strict violation or a passed limit (depth, attributes, nodes).
 **Priority**: must
 **Source**: `src/soup.rs` (`Soup::new`), `src/error.rs` (`impl IntoNapiError for ParseError`)
 **Verified by**: `tests/acceptance.test.js` ("throws in strict mode...", "throws when maxDepth is exceeded"), `tests/soup.test.js` (parsing)

@@ -83,7 +83,7 @@ WHEN `Soup.from_file(path, config=None)` is called with `str` or `os.PathLike[st
 **Verified by**: `test_soup.py::TestSoupFromFile` (`test_from_file`, `test_from_file_with_config`, `test_from_file_not_found_raises`), `crates/scrape-py/tests/test_accept_447.py`
 
 ### FR-PY-007: Fragment parsing
-WHEN `Soup.parse_fragment(html, context=None, config=None)` is called THE SYSTEM SHALL parse without html/body wrapping using `context` (default `"body"`) and raise `ValueError` on parse errors including `max_depth` overflow.
+WHEN `Soup.parse_fragment(html, context=None, config=None)` is called THE SYSTEM SHALL parse without html/body wrapping using `context` (default `"body"`) and raise `ValueError` on parse errors, including a passed limit (depth, attributes, nodes).
 **Priority**: must
 **Source**: `soup.rs` (`parse_fragment`)
 **Verified by**: `test_fragment_and_extraction.py::TestFragmentParsing` (10 tests), `test_acceptance_bindings.py::test_parse_fragment_max_depth_exceeded_raises_value_error`
