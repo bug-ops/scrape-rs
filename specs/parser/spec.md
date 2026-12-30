@@ -310,7 +310,7 @@ WHEN an HTML document holds `selectedcontent` THE SYSTEM SHALL, after the parse,
 **Verified by**: `crates/scrape-core/tests/accept_447_dom.rs`
 
 ### FR-PARSE-041: Attributes per tag
-WHEN a start or end tag of an HTML document or fragment has more than `config.max_attributes` attributes THE SYSTEM SHALL fail with `TooManyAttributes { max_attributes, line }`, without reading the rest of the input. A tag of at most that many distinct attributes is accepted when it is no longer than twice the limit in bytes; in a longer tag repeated names count too. Text, comments, raw text and attribute values that look like tags SHALL NOT count.
+WHEN a start or end tag of an HTML document or fragment has more than `config.max_attributes` attributes THE SYSTEM SHALL fail with `TooManyAttributes { max_attributes, line }`, without reading the rest of the input. A tag of at most that many distinct attributes is accepted when it is no longer than twice the limit in bytes; in a longer tag repeated names count too. Text, comments, raw text, attribute values and CDATA sections of SVG or MathML content that look like tags SHALL NOT count, also after a NUL character; `<![CDATA[` in HTML content stays a bogus comment.
 **Priority**: must
 **Source**: `parser/feed.rs`, `parser/sink.rs` (`admit_attributes`)
 **Verified by**: `parser/limit_tests.rs`

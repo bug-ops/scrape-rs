@@ -77,6 +77,12 @@ StreamingSoup::<Finished>::stats(&self) -> &StreamingStats
 - Doc-tests: `mod.rs`, `StreamingSoup`, `on_element`, `on_text`, `on_end_tag`, `start_with_output`, `write`.
 - Gaps: strict mode, `remove`/`remove_and_keep_content`, `attributes()`, meta-charset, memory growth, `compile_fail` typestate tests.
 
+## Contracts: `MissingEndTag`
+
+| Precondition | Postcondition | Undefined behaviour |
+|---|---|---|
+| one of the six edits of FR-STRM-037 on an element that can have content | an end tag of its name closes it and the output is as before, or `write` / `end` returns `MissingEndTag` and the stream is failed | output passed to the sink before the error; the caller discards it |
+
 ## Performance
 
 Streaming avoids building a DOM but is not O(1) memory (nesting stack, unterminated tokens). Criterion benches measure throughput and init overhead; none asserts memory. Per-element cost includes an atomic increment and a boxed closure call; `tag_name`, `get_attribute`, `attributes` allocate `String`s.

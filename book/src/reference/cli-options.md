@@ -16,6 +16,14 @@ scrape [OPTIONS] [SELECTOR] [FILES]...
 | Option | Short | Argument | Description |
 |--------|-------|----------|-------------|
 | `--select` | `-s` | `NAME=SELECTOR` | Named extraction. Repeatable, with unique names. Replaces the positional selector |
+| `--each` | | `SELECTOR` | One record per match, with the `--select` fields read inside it. Needs `-s` and `-o json\|csv`. Not with `-a`, `--stream`, `-i`, `--explain`, `--json-keys` |
+| `--limit` | | `N` | At most `N` matches per selector and input, or records with `--each`. At least 1. Not with `-1`, `--stream`, `-i`, `--explain` |
+| `--json-keys` | | `LIST` | Comma separated subset of `attrs`, `html`, `text`. Needs `-o json`. Not with `--each`, `-i`, `--explain` |
+| `--exclude` | | `SELECTOR` | Leave the text of matching descendants out. Not with `-a`, `-o html`, `--stream`, `-i`, `--explain` |
+| `--absolute-urls` | | | Print URL attributes as absolute URLs. Needs an attribute to print. Not with `-o html`, `--stream`, `-i`, `--explain` |
+| `--base-url` | | `URL` | Base for relative URLs of files and stdin. Needs `--absolute-urls`. Not with `--url` |
+| `--error-format` | | `text`, `json` | How errors are printed on standard error. Default `text` |
+| `--escape-formulas` | | | Prefix `'` to CSV cells that start like a spreadsheet formula. Needs `-o csv` |
 | `--output` | `-o` | `text`, `json`, `html`, `csv` | Output format. Default `text`. `csv` requires `--select` |
 | `--attribute` | `-a` | `ATTR` | Extract an attribute value instead of text. Elements without the attribute have no value |
 | `--separator` | | `S` | Put `S` between the pieces of text of a match. Not with `-a`, `-o html`, `-i`, `--explain` |
@@ -38,13 +46,13 @@ scrape [OPTIONS] [SELECTOR] [FILES]...
 | `--help` | `-h` | | Print help |
 | `--version` | `-V` | | Print the version |
 
-`--url` and `--timeout` need the `url` feature, which is on by default.
+`--url`, `--timeout`, `--absolute-urls` and `--base-url` need the `url` feature, which is on by default.
 
 ## Output formats
 
 ### `text`
 
-One value per line. With several files, each line is prefixed with `file: `. With `--select`, lines look like `name: value`, grouped by name in the order of the `--select` options.
+One value per line. With several files, each line is prefixed with `file: `. With `--select`, lines look like `name: value`, grouped by name in the order of the `--select` options. In such labelled lines, line breaks inside a label or value are printed escaped (`\n`, `\r`, `\x0b`, `\x0c`, `\x1c` to `\x1e`, `\x85`, `\u{2028}`, `\u{2029}`); backslashes are not, so read exact values from JSON. Unlabelled lines and `-0` output are not changed.
 
 ### `json`
 
@@ -62,7 +70,9 @@ Each match is an object:
 
 Every input that can be read yields a document, `[]` when nothing matches. `results` is the array or object described above. `-H` adds the wrapper for a single file and `--no-filename` removes it.
 
-With `-a ATTR`, `text` holds the attribute value, or `null` for an element without the attribute. Named results, `attrs` and `html` keep the requested and source order.
+With `-a ATTR`, `text` holds the attribute value, or `null` for an element without the attribute. Named results, `attrs` and `html` keep the requested and source order. `--json-keys` leaves keys out; the order of the others is fixed.
+
+With `--each`, every record is one line: an object with the field names as keys, in the order of the `--select` options, and `null` for a missing value. When the file name is shown, the line is `{"file": "a.html", "record": {...}}`. A run without records prints nothing.
 
 ### `html`
 
@@ -74,9 +84,13 @@ Requires `--select`. The first row holds the names in the order given; row *n* h
 
 Several files make one table with one header, written as the files finish, in input order. When the file name is shown it is the first column, `file`, and no selector may have that name.
 
+With `--each`, each row is one record and an empty cell is a missing value.
+
+Spreadsheet programs evaluate a cell that starts with `=`, `+`, `-` or `@` as a formula. Use `--escape-formulas` when a table of page content is opened in one, and import the file as comma separated; [what it covers](../advanced/cli.md#formulas-in-csv) is in the guide.
+
 ## Control characters
 
-On a terminal, control characters other than tab and newline are shown escaped, on standard output and standard error alike: `\x1b` in text, `\u001b` in JSON. Pipes and files receive them unchanged.
+On a terminal, control characters other than tab and newline, and the bidirectional controls U+202A to U+202E and U+2066 to U+2069, are shown escaped, on standard output and standard error alike: `\x1b` and `\u{202e}` in text, `\u001b` and `\u202e` in JSON. Pipes and files receive them unchanged, except for the line breaks of [labelled text lines](#text).
 
 ## Exit codes
 
@@ -85,9 +99,13 @@ On a terminal, control characters other than tab and newline are shown escaped, 
 | `0` | Success, at least one match |
 | `1` | No matches, or no matched element has the `-a` attribute |
 | `2` | Runtime error: invalid selector, a selector `--stream` does not support, unreadable or invalid input file, failed fetch, a fetched page that cannot be decoded, document over a parse limit (nested deeper than 512 elements, more than 1024 attributes on a tag, or more than 100000 extra nodes; no option raises them), conflicting options |
-| `4` | Argument validation error: no selector, a tree-dependent selector with `--stream`, CSV without `--select`, a `--select` value without `=` or with a repeated name, a selector named `file` next to the CSV file column, or `-i` with more than one file |
+| `4` | Argument validation error: no selector, `--each` without `--select`, a tree-dependent selector with `--stream`, CSV without `--select`, a `--select` value without `=` or with a repeated name, a selector named `file` next to the CSV file column, or `-i` with more than one file |
 
 With several files, a file that cannot be read or parsed makes the exit code `2` even if the others matched; their results are still printed. A closed output pipe (`scrape ... | head`) does not change the exit code.
+
+## Errors
+
+With `--error-format json`, each error is one line on standard error: `{"kind": ..., "message": ..., "file": ..., "column": ..., "hint": ...}`. `kind` is `usage`, `selector`, `input`, `fetch`, `limit` or `output`; `file`, `column` and `hint` are present when known. Command-line errors use the same form. No message holds the URL.
 
 ## Fetching URLs
 

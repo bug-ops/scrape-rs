@@ -232,3 +232,13 @@ graph LR
 - [x] Core, Node and book documentation state the behaviour
 - [x] A test pins the output of every editing method
 **Files**: `streaming/{element,detached}.rs`, `tests/streaming.rs`, `book/src/advanced/streaming.md`
+
+## Change gated-release-cli-records (2026-12-30)
+
+### T-STRM-023: Fail edits of elements without their own end tag (#470)
+**Spec reference**: [[spec#FR-STRM-037]]
+**Acceptance criteria**:
+- [x] The six edits fail with `MissingEndTag` in core and all bindings
+- [x] The name-only limit is pinned by a test and documented
+- [x] Void and self-closing foreign elements stay allowed
+**Files**: `streaming/{element,parser}.rs`, `error.rs`, binding tests and docs, `book/src/advanced/streaming.md`

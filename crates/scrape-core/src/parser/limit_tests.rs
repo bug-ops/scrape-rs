@@ -246,6 +246,96 @@ fn test_attribute_limit_accepts_the_limit_and_look_alikes() {
 }
 
 #[test]
+fn test_text_of_a_cdata_section_is_never_counted_as_a_tag() {
+    let many = attributes(100);
+    let accepted = [
+        format!("<svg><![CDATA[\0<p{many}]]></svg>"),
+        format!("<math><![CDATA[\0<p{many}]]></math>"),
+        format!("<svg><![CDATA[a\0b<p{many}>\0</p{many}]]></svg>"),
+        format!("<svg><![CDATA[]]]\0<p{many}]]]></svg>"),
+        format!("<svg><![CDATA[\0<![CDATA[<p{many}]]></svg>"),
+        format!("<svg><![CDATA[\0<p{many}"),
+    ];
+    for html in accepted {
+        for padding in 0..16 {
+            let html = format!("{}{html}", "x".repeat(padding));
+            assert_eq!(errors(&html, &max_attributes(4)).map(|e| e.is_none()), [true, true]);
+        }
+    }
+}
+
+#[test]
+fn test_the_attribute_limit_holds_around_a_cdata_section() {
+    let over = attributes(5);
+    let rejected = [
+        format!("<svg><![CDATA[\0]]><g{over}></g></svg>"),
+        format!("<svg><![CDATA[\0<p]]><g{over}></g></svg>"),
+        format!("<math><![CDATA[]]><g{over}>"),
+        // In HTML content this is a bogus comment that ends at the first `>`.
+        format!("<![CDATA[\0><p{over}>"),
+        format!("<svg></svg><![CDATA[\0><p{over}>"),
+        format!("<svg><![CDATB[\0><p{over}>"),
+    ];
+    for html in rejected {
+        for error in errors(&html, &max_attributes(4)) {
+            assert_matches!(error, Some(ParseError::TooManyAttributes { .. }), "{html:?}");
+        }
+    }
+}
+
+#[test]
+fn test_cdata_sections_do_not_change_which_tags_are_over_the_limit() {
+    const PIECES: &[&str] = &[
+        "<svg>",
+        "</svg>",
+        "<math>",
+        "<![CDATA[",
+        "<![CDATA[",
+        "]]>",
+        "]",
+        ">",
+        "\0",
+        "<p",
+        "<p",
+        " ",
+        "<!--",
+        "-->",
+        "x",
+    ];
+    let max = 4;
+    let mut random = Random(0x1d87_2b41_9f3a_7c6b);
+    let (mut over, mut within) = (0, 0);
+    for case in 0..8000 {
+        let mut html = String::from(["<svg>", "<math>", ""][case % 3]);
+        for index in 0..random.below(40) {
+            // Distinct names, so that both ways of counting agree.
+            if random.below(2) == 0 {
+                let _ = write!(html, " a{index}");
+            } else {
+                html.push_str(PIECES[random.below(PIECES.len())]);
+            }
+        }
+
+        // A tag still open at the end of the input is never emitted, though it counts here.
+        html.push('>');
+
+        let result = Soup::parse_with_config(&html, max_attributes(max));
+        if most_attributes(&html) > max {
+            over += 1;
+            assert_matches!(
+                result,
+                Err(ParseError::TooManyAttributes { .. }),
+                "case {case}: {html:?}"
+            );
+        } else {
+            within += 1;
+            assert!(result.is_ok(), "case {case}: {:?} {html:?}", result.err());
+        }
+    }
+    assert!(over > 200 && within > 200, "{over} over, {within} within");
+}
+
+#[test]
 fn test_names_of_closed_elements_are_released() {
     let html = (0..20_000).fold(String::new(), |mut html, i| {
         let _ = write!(html, "<x{i}></x{i}>");

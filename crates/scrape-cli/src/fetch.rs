@@ -3,7 +3,7 @@
 use std::{env, time::Duration};
 
 use ureq::{
-    Proxy, ProxyProtocol,
+    Proxy, ProxyProtocol, ResponseExt as _,
     http::{Uri, header::CONTENT_TYPE, uri::Scheme},
 };
 
@@ -40,6 +40,8 @@ pub struct Page {
     /// The `charset` parameter of the `Content-Type` header, as the server wrote it except that
     /// each non-ASCII byte is U+FFFD.
     pub charset: Option<String>,
+    /// Where the body came from, after the redirects. It may carry secrets.
+    pub address: Uri,
 }
 
 /// Why a fetch failed.
@@ -184,12 +186,53 @@ fn charset_param(content_type: &[u8]) -> Option<String> {
         .collect();
     let (_, params) = content_type.split_once(';')?;
 
-    // TODO(#471): a `;` inside a quoted value also splits, as in `ureq`.
-    params.rsplit(';').find_map(|param| {
-        let (name, value) = param.trim().split_once('=')?;
-        name.eq_ignore_ascii_case("charset")
-            .then(|| value.strip_circumfix('"', '"').unwrap_or(value).to_owned())
+    split_params(params)
+        .filter_map(|param| {
+            let (name, value) = param.trim().split_once('=')?;
+            name.eq_ignore_ascii_case("charset")
+                .then(|| value.strip_circumfix('"', '"').map_or_else(|| value.to_owned(), unescape))
+        })
+        .last()
+}
+
+/// The parameters of a header value: split at each `;` outside a quoted string (RFC 9110 5.6.6).
+fn split_params(params: &str) -> impl Iterator<Item = &str> {
+    /// Where the scan stands within a parameter. Only a value may start a quoted string.
+    #[derive(Clone, Copy)]
+    enum At {
+        Name,
+        ValueStart,
+        Token,
+        Quoted,
+        Escaped,
+    }
+
+    let mut at = At::Name;
+    params.split(move |c| {
+        let ends = c == ';' && !matches!(at, At::Quoted | At::Escaped);
+        at = match (at, c) {
+            _ if ends => At::Name,
+            (At::Quoted, '\\') => At::Escaped,
+            (At::Quoted, '"') => At::Token,
+            (At::ValueStart, '"') | (At::Quoted | At::Escaped, _) => At::Quoted,
+            (At::Name, '=') | (At::ValueStart, ' ' | '\t') => At::ValueStart,
+            (At::Name, _) => At::Name,
+            _ => At::Token,
+        };
+        ends
     })
+}
+
+/// A quoted string without its backslash escapes.
+fn unescape(quoted: &str) -> String {
+    let mut escaped = false;
+    quoted
+        .chars()
+        .filter(|&c| {
+            escaped = !escaped && c == '\\';
+            !escaped
+        })
+        .collect()
 }
 
 /// Fetches the body of `url`, leaving it to the caller to decode.
@@ -224,9 +267,10 @@ pub fn fetch_url(url: &str, config: &FetchConfig) -> Result<Page, FetchError> {
     }
     let charset =
         response.headers().get(CONTENT_TYPE).and_then(|value| charset_param(value.as_bytes()));
+    let address = response.get_uri().clone();
     let body = response.body_mut().with_config().limit(config.max_size).read_to_vec()?;
 
-    Ok(Page { body, charset })
+    Ok(Page { body, charset, address })
 }
 
 #[cfg(test)]
@@ -261,6 +305,12 @@ mod tests {
             ("text/html; CharSet=\"koi8-r\"", Some("koi8-r")),
             ("text/html; charset=koi8-r; charset=utf-8; a=b", Some("utf-8")),
             ("text/html; charset=\"", Some("\"")),
+            ("text/html; charset=utf-8; a=\"x; charset=koi8-r; y\"", Some("utf-8")),
+            ("text/html; a=\"\\\"; charset=koi8-r\"; charset=utf-8", Some("utf-8")),
+            ("text/html; a= \"; charset=koi8-r\"", None),
+            ("text/html; a=5\"; charset=koi8-r", Some("koi8-r")),
+            ("text/html; charset=\"koi8\\-r\"", Some("koi8-r")),
+            ("text/html; a=\"x\"; charset=\"koi8-r\"", Some("koi8-r")),
         ] {
             assert_eq!(
                 charset_param(content_type.as_bytes()).as_deref(),

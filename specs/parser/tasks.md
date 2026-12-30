@@ -319,3 +319,12 @@ flowchart LR
 - [x] Names of closed elements are released
 - [x] Only a leading U+FEFF is dropped
 **Files**: `parser/{feed,sink}.rs`
+
+## Change gated-release-cli-records (2026-12-30)
+
+### T-PARSE-031: Do not count CDATA text of foreign content as tags (#475)
+**Spec reference**: [[spec#FR-PARSE-041]]
+**Acceptance criteria**:
+- [x] A document with tag-like text in a CDATA section is accepted
+- [x] A tag over the limit after `]]>` is still rejected
+**Files**: `parser/feed.rs`, `parser/limit_tests.rs`

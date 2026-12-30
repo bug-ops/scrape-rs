@@ -268,3 +268,11 @@ flowchart LR
 **Dependencies**: T-DOM-004
 **Files**: `crates/scrape-core/src/dom/tag_id.rs`, `crates/scrape-core/src/dom/node.rs`
 **Complexity**: low
+
+## Change gated-release-cli-records (2026-12-30)
+
+### T-DOM-025: Cache the positions of state attributes
+**Spec reference**: [[spec#FR-DOM-034]]
+**Acceptance criteria**:
+- [x] `Attributes::get` of the six names does not scan the list
+**Files**: `dom/attributes.rs`

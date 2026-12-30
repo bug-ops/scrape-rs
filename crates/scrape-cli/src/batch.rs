@@ -7,15 +7,28 @@ use std::{
     sync::mpsc,
 };
 
-use anyhow::{Context, Result, anyhow};
-use rayon::ThreadPoolBuilder;
+use rayon::{ThreadPoolBuildError, ThreadPoolBuilder};
 
 /// Result of processing a single file.
-pub struct FileResult<T> {
+pub struct FileResult<T, E> {
     /// The filename that was processed.
     pub filename: String,
     /// What was taken from the file, or why it could not be processed.
-    pub result: Result<T>,
+    pub result: Result<T, E>,
+}
+
+/// Why the run as a whole stopped.
+#[derive(Debug, thiserror::Error)]
+pub enum BatchError {
+    /// The thread pool cannot be built.
+    #[error("cannot start the threads of --parallel: {0}")]
+    Pool(ThreadPoolBuildError),
+    /// A worker ended without handing over its result.
+    #[error("a worker stopped without a result")]
+    Worker,
+    /// The results cannot be written.
+    #[error(transparent)]
+    Emit(#[from] io::Error),
 }
 
 /// Runs `process` over the files on a pool scoped to this call, of `threads` threads if set.
@@ -28,19 +41,18 @@ pub struct FileResult<T> {
 ///
 /// Returns an error if the pool cannot be built, or the first error of `emit`, after which no
 /// further file is started.
-pub fn process_files<T: Send>(
+pub fn process_files<T: Send, E: Send>(
     files: &[PathBuf],
     threads: Option<usize>,
-    process: impl Fn(&Path) -> Result<T> + Sync,
-    mut emit: impl FnMut(FileResult<T>) -> io::Result<()>,
-) -> Result<()> {
+    process: impl Fn(&Path) -> Result<T, E> + Sync,
+    mut emit: impl FnMut(FileResult<T, E>) -> io::Result<()>,
+) -> Result<(), BatchError> {
     let _span = tracing::debug_span!("process_files", files = files.len(), ?threads).entered();
     // Zero threads is rayon's default, one per core.
-    // Formatted rather than chained: the message of the pool error already holds its cause.
     let pool = ThreadPoolBuilder::new()
         .num_threads(threads.unwrap_or(0))
         .build()
-        .map_err(|e| anyhow!("cannot start the threads of --parallel: {e}"))?;
+        .map_err(BatchError::Pool)?;
     let window = 2 * pool.current_num_threads();
     let process = &process;
 
@@ -59,7 +71,7 @@ pub fn process_files<T: Send>(
                 pending.push_back((path, receiver));
             }
             let Some((path, receiver)) = pending.pop_front() else { return Ok(()) };
-            let result = receiver.recv().context("a worker stopped without a result")?;
+            let result = receiver.recv().map_err(|_| BatchError::Worker)?;
             emit(FileResult { filename: path.display().to_string(), result })?;
         }
     })
@@ -94,7 +106,7 @@ mod tests {
                 if name.ends_with('0') {
                     thread::sleep(Duration::from_millis(20));
                 }
-                Ok(name)
+                Ok::<_, io::Error>(name)
             },
             |file| {
                 assert_eq!(file.result.unwrap(), file.filename);
@@ -120,7 +132,7 @@ mod tests {
                 if path == Path::new("0") {
                     thread::sleep(Duration::from_millis(100));
                 }
-                Ok(())
+                Ok::<_, io::Error>(())
             },
             |_| {
                 started_at_first_emit.get_or_insert_with(|| started.load(Ordering::SeqCst));
@@ -142,15 +154,15 @@ mod tests {
             Some(2),
             |_| {
                 started.fetch_add(1, Ordering::SeqCst);
-                Ok(())
+                Ok::<_, io::Error>(())
             },
             |_| Err(io::ErrorKind::StorageFull.into()),
         )
         .unwrap_err();
 
-        assert_eq!(
-            error.downcast_ref::<io::Error>().map(io::Error::kind),
-            Some(io::ErrorKind::StorageFull)
+        assert!(
+            matches!(&error, BatchError::Emit(e) if e.kind() == io::ErrorKind::StorageFull),
+            "{error:?}"
         );
         assert!(started.into_inner() <= 4);
     }
@@ -166,7 +178,7 @@ mod tests {
         process_files(
             &files,
             None,
-            |path| Ok(fs::read_to_string(path)?),
+            |path| fs::read_to_string(path),
             |file| {
                 results.push(file.result.ok());
                 Ok(())

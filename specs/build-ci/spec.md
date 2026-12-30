@@ -70,7 +70,7 @@ WHEN a workflow run starts on `push` to `main`/`develop` or on any `pull_request
 **Verified by**: none found (exercised by every CI run)
 
 ### FR-CI-002: Path filter definitions
-WHEN files change THE CI SHALL set `core` for `crates/scrape-core/**`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/**`, `clippy.toml`, `rustfmt.toml`, `deny.toml`; `rust` for `core` plus `crates/scrape-cli/**`, `tests/**`, `benches/**`, `fuzz/**`; `python`/`node`/`wasm` for their crate directories and `tests/shared/**`; `ci` for `.github/workflows/**`, `.github/actions/**`, `.config/mise/**`, `scripts/**`.
+WHEN files change THE CI SHALL set `core` for `crates/scrape-core/**`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/**`, `clippy.toml`, `rustfmt.toml`, `deny.toml`; `rust` for `core` plus `crates/scrape-cli/**`, `tests/**`, `benches/**`, `fuzz/**`, `skills/**`, `.claude-plugin/**`; `python`/`node`/`wasm` for their crate directories and `tests/shared/**`; `ci` for `.github/workflows/**`, `.github/actions/**`, `.config/mise/**`, `scripts/**`.
 **Priority**: must
 **Source**: `.github/workflows/ci.yml` (filters, YAML anchor `&core`)
 **Verified by**: none found; CHANGELOG #333 and #336 record fixes to these filters
@@ -112,7 +112,7 @@ WHEN `fmt` and `clippy` succeeded and `rust` or `ci` changed THE CI SHALL run `c
 **Verified by**: none found
 
 ### FR-CI-009: Rust tests, all features
-WHEN `fmt` and `clippy-all-features` succeeded and `rust` or `ci` changed THE CI SHALL run `cargo nextest run --workspace --all-features` on the three OSes and `cargo build -p scrape-cli --release --all-features`.
+WHEN `fmt` and `clippy-all-features` succeeded and `rust` or `ci` changed THE CI SHALL run `cargo nextest run --workspace --all-features` on the three OSes and `cargo build -p scrape-cli --release --all-features`. The Ubuntu leg SHALL also run the doc tests (`test:doc`) and `cargo package -p scrape-core -p scrape-cli` (task `package`, with `--allow-dirty` so that `mise run ci` works before a commit).
 **Priority**: must
 **Source**: `ci.yml` job `test-all-features`; tasks `test:rust-all`, `build:cli`
 **Verified by**: none found
@@ -137,6 +137,7 @@ WHEN `fmt` and `clippy` succeeded and `node`, `core` or `ci` changed THE CI SHAL
 
 ### FR-CI-013: WASM matrix
 WHEN `fmt` and `clippy` succeeded and `wasm`, `core` or `ci` changed THE CI SHALL build with `wasm-pack build crates/scrape-wasm --target web --release` and run `wasm-pack test --headless` in Chrome and Firefox on ubuntu; Chrome additionally SHALL run biome lint, `wasm:check-dts` (`crates/scrape-wasm/scripts/check-dts.mjs`) and `wasm:test-args` (`node --test` over `crates/scrape-wasm/tests/*.test.mjs`, through the JavaScript glue).
+The Chrome leg SHALL raise a warning annotation, without failing, when the `.wasm` file is larger than 1,441,792 bytes.
 **Priority**: must
 **Source**: `ci.yml` job `build-wasm`; tasks `wasm:lint`, `wasm:build`, `wasm:check-dts`, `wasm:test` (`BROWSER` env, default firefox), `wasm:test-args`
 **Verified by**: none found
@@ -160,7 +161,7 @@ WHEN CI finishes (`if: always()`) THE CI SHALL fail `CI Gate` if `changes` did n
 **Verified by**: none found
 
 ### FR-CI-017: Concurrency and least privilege
-WHEN a new commit is pushed to a ref THE CI SHALL cancel the in-flight run of the same workflow and ref; workflow permissions SHALL be `contents: read`; every job SHALL declare `timeout-minutes`; checkouts SHALL use `persist-credentials: false`.
+WHEN a pull request is updated THE CI SHALL cancel its in-flight run; a push run SHALL never be cancelled or queued behind another, one concurrency group per commit, because a release waits for it (FR-REL-028); workflow permissions SHALL be `contents: read`; every job SHALL declare `timeout-minutes`; checkouts SHALL use `persist-credentials: false`.
 **Priority**: must
 **Source**: `ci.yml` (`concurrency`, `permissions`, per-job `timeout-minutes`)
 **Verified by**: none found
@@ -178,7 +179,7 @@ WHEN a job needs a non-Rust tool THE CI SHALL install it through the composite a
 **Verified by**: none found
 
 ### FR-CI-020: Task catalog is the CI contract
-WHEN CI runs a check THE CI SHALL do so by invoking a mise task whose description starts with `CI job:`; `mise run ci` SHALL run fmt:check, lint:clippy, lint:clippy-all, deny, zizmor, msrv, test:rust, test:rust-all, bench:build, build:cli, py:lint, py:test, node:lint, node:test, wasm:lint, wasm:build, wasm:check-dts, wasm:test, wasm:test-args, fuzz, docs:api, test:doc, docs, docs:links, docs:samples, coverage in that order (sequential because cargo and pnpm installs race).
+WHEN CI runs a check THE CI SHALL do so by invoking a mise task whose description starts with `CI job:`; `mise run ci` SHALL run fmt:check, lint:clippy, lint:clippy-all, deny, zizmor, msrv, test:rust, test:rust-all, bench:build, build:cli, package, py:lint, py:test, node:lint, node:test, wasm:lint, wasm:build, wasm:check-dts, wasm:test, wasm:test-args, fuzz, docs:api, test:doc, docs, docs:links, docs:samples, coverage in that order (sequential because cargo and pnpm installs race).
 **Priority**: must
 **Source**: `.config/mise/config.toml` task `ci`
 **Verified by**: none found
@@ -291,6 +292,12 @@ WHEN the Ubuntu test job or `mise run ci` runs THE SYSTEM SHALL run `mise run te
 **Source**: `.config/mise/config.toml`, `.github/workflows/ci.yml`
 **Verified by**: the task itself
 
+### FR-CI-039: Wheel workflow path filter
+WHEN a pull request changes `Cargo.lock`, `crates/scrape-core/**`, `crates/scrape-py/**` or a release or wheel workflow THE `python-wheels` workflow SHALL run.
+**Priority**: should
+**Source**: `.github/workflows/python-wheels.yml`
+**Verified by**: the workflow definition (the root `Cargo.toml` is not in the filter, #495)
+
 ## 4. Non-Functional Requirements
 
 ### NFR-SEC-CI-001: Third-party actions are immutable
@@ -367,7 +374,8 @@ CI and contributors use the same mise tasks; descriptions name the CI job they b
 > [!note] Documentation inventory (`book/`, mdBook)
 > `book/src/SUMMARY.md` orders the chapters from basics to advanced, with bindings, migration and reference sections (#343). Besides it: per-crate READMEs, root `README.md`, `CONTRIBUTING.md`, `.github/SECURITY.md`.
 
-> [!question] Unverifiable performance claims in the READMEs
+> [!note] Performance claims in the READMEs (resolved by #479)
+> Unmeasured speed and memory figures were removed. Original finding:
 > The root `README.md` states "8x faster than BeautifulSoup4, 2x faster than Cheerio" and a "40,000x" table, `crates/scrape-cli/README.md` "10-50x", `crates/scrape-wasm/README.md` "1.5-2x faster than DOMParser". No CI job runs the comparison benches. The book carries no such figures since #343.
 
 > [!question] Branch naming differs between documents

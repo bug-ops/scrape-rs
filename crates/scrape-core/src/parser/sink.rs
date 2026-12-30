@@ -1,7 +1,7 @@
 //! Custom html5ever `TreeSink` that builds a `DocumentImpl` directly.
 //!
 //! This replaces the dependency on `markup5ever_rcdom` by providing a
-//! purpose-built sink that is compatible with `html5ever 0.39`.
+//! purpose-built sink that is compatible with `html5ever 0.40`.
 //!
 //! The sink also holds the limits of a parse: it records the first one passed and counts the
 //! elements it creates against a budget taken from the input length.

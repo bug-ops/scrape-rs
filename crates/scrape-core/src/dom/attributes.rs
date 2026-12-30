@@ -24,9 +24,36 @@ use std::num::NonZeroU32;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Attributes {
     pairs: Vec<(String, String)>,
-    // Positions counted from 1: selectors ask for `id` and `class` on every ancestor.
-    id: Option<NonZeroU32>,
-    class: Option<NonZeroU32>,
+    // Positions counted from 1, by the slot of the name.
+    positions: [Option<NonZeroU32>; Slot::COUNT],
+}
+
+/// The names whose position is kept: selectors ask for them on element after element, many of
+/// them on every ancestor.
+#[derive(Clone, Copy)]
+enum Slot {
+    Id,
+    Class,
+    Lang,
+    XmlLang,
+    ContentEditable,
+    Disabled,
+}
+
+impl Slot {
+    const COUNT: usize = 6;
+
+    fn of(name: &str) -> Option<Self> {
+        Some(match name {
+            "id" => Self::Id,
+            "class" => Self::Class,
+            "lang" => Self::Lang,
+            "xml:lang" => Self::XmlLang,
+            "contenteditable" => Self::ContentEditable,
+            "disabled" => Self::Disabled,
+            _ => return None,
+        })
+    }
 }
 
 impl Attributes {
@@ -36,11 +63,9 @@ impl Attributes {
 
     /// Appends a pair whose name the caller knows to be absent; checking here is quadratic.
     pub(crate) fn push_absent(&mut self, name: String, value: String) {
-        let position = u32::try_from(self.pairs.len() + 1).ok().and_then(NonZeroU32::new);
-        match name.as_str() {
-            "id" => self.id = position,
-            "class" => self.class = position,
-            _ => {}
+        if let Some(slot) = Slot::of(&name) {
+            self.positions[slot as usize] =
+                u32::try_from(self.pairs.len() + 1).ok().and_then(NonZeroU32::new);
         }
         self.pairs.push((name, value));
     }
@@ -48,11 +73,10 @@ impl Attributes {
     /// Returns the value of the attribute called `name`.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&str> {
-        match name {
-            "id" => self.value_at(self.id),
-            "class" => self.value_at(self.class),
-            _ => self.iter().find_map(|(key, value)| (key == name).then_some(value)),
+        if let Some(slot) = Slot::of(name) {
+            return self.value_at(self.positions[slot as usize]);
         }
+        self.iter().find_map(|(key, value)| (key == name).then_some(value))
     }
 
     fn value_at(&self, position: Option<NonZeroU32>) -> Option<&str> {
@@ -117,17 +141,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_id_and_class_are_found_at_any_position() {
+    fn test_names_with_a_kept_position_are_found_at_any_position() {
+        const KEPT: [&str; 6] = ["id", "class", "lang", "xml:lang", "contenteditable", "disabled"];
         let mut attributes = Attributes::default();
-        assert_eq!((attributes.get("id"), attributes.get("class")), (None, None));
+        assert!(KEPT.iter().all(|name| attributes.get(name).is_none()));
 
-        for (name, value) in [("a", "1"), ("class", "c"), ("b", "2"), ("id", "i")] {
-            attributes.push_absent(name.to_owned(), value.to_owned());
+        attributes.push_absent("a".to_owned(), "1".to_owned());
+        for name in KEPT {
+            attributes.push_absent(name.to_owned(), format!("{name}!"));
         }
+        attributes.push_absent("b".to_owned(), "2".to_owned());
 
-        assert_eq!(attributes.get("id"), Some("i"));
-        assert_eq!(attributes.get("class"), Some("c"));
-        assert_eq!(attributes.get("b"), Some("2"));
+        for name in KEPT {
+            assert_eq!(attributes.get(name), Some(format!("{name}!").as_str()), "{name}");
+        }
+        assert_eq!((attributes.get("a"), attributes.get("b")), (Some("1"), Some("2")));
         assert_eq!(attributes.get("ID"), None);
     }
 }

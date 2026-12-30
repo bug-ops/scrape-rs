@@ -53,13 +53,21 @@
 //! | Universal | `*` | Matches all elements |
 //! | Attribute | `[href]` | Matches elements with attribute |
 //! | Attribute value | `[type="text"]` | Matches attribute with value |
+//! | Attribute operators | `[href^="https"]` | Also `~=`, `\|=`, `$=` and `*=` |
+//! | Case-insensitive value | `[data-id="abc" i]` | Matches the value ignoring ASCII case |
+//! | Selector list | `h1, h2` | Matches any selector of the list, in document order |
 //! | Descendant | `div span` | Matches descendants |
 //! | Child | `div > span` | Matches direct children |
 //! | Adjacent sibling | `h1 + p` | Matches adjacent sibling |
 //! | General sibling | `h1 ~ p` | Matches following siblings |
 //! | :first-child | `li:first-child` | First child element |
 //! | :last-child | `li:last-child` | Last child element |
+//! | :only-child | `li:only-child` | The only child element |
+//! | :first-of-type, :last-of-type, :only-of-type | `p:first-of-type` | The same among siblings of one type |
+//! | :root | `:root` | The root element |
 //! | :nth-child | `li:nth-child(2n)` | Nth child element |
+//! | :nth-last-child | `li:nth-last-child(1)` | Nth child element from the end |
+//! | :nth-of-type, :nth-last-of-type | `p:nth-of-type(2)` | Nth among siblings of one type |
 //! | :scope | `:scope > li` | The element a scoped query starts from, else the root |
 //! | :empty | `div:empty` | Elements with no children |
 //! | :not() | `div:not(.hidden)` | Negation |
@@ -75,9 +83,9 @@
 //! | :-scrape-contains() | `td:-scrape-contains("Price")` | Extension: case-sensitive substring of the text |
 //!
 //! An invalid argument makes the whole selector invalid, and `:has()` cannot be nested. A selector
-//! string with more than 256 combinators in total, nested lists included, is invalid too. The time
-//! `:has()` takes can grow faster than quadratically, and so can that of combinators inside
-//! `of S`, see [`CompiledSelector`].
+//! string with more than 256 combinators in total, nested lists included, is invalid too. A
+//! selector with `:has()` or `of S` takes time in proportion to the number of elements within one
+//! query, see [`CompiledSelector`] for the costs that remain.
 //!
 //! States come from the markup alone. Links match in any namespace, the form states and `:lang()`
 //! match HTML elements. `:lang()` compares by the extended

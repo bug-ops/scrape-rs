@@ -7,7 +7,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use scrape_core::{ContentType, Error, Result, StreamingConfig, StreamingElement, StreamingSoup};
+use scrape_core::{
+    ContentType, Error, Result, StreamingConfig, StreamingElement, StreamingSoup,
+    streaming::MemoryLimitAction,
+};
 
 #[expect(clippy::unwrap_used, reason = "a poisoned lock or non-UTF-8 output fails the test")]
 fn rewrite(streaming: StreamingSoup, input: &str) -> Result<String> {
@@ -81,73 +84,124 @@ fn test_streaming_content_insertion_methods() -> Result<()> {
     Ok(())
 }
 
-/// Pins the documented limit of elements without an end tag of their own (#465).
-#[test]
-fn test_streaming_edits_of_elements_without_an_end_tag() -> Result<()> {
-    type Edit = fn(&mut StreamingElement<'_, '_, '_>);
-    let before: Edit = |el| el.before("[B]", ContentType::Html);
-    let after: Edit = |el| el.after("[A]", ContentType::Html);
-    let prepend: Edit = |el| el.prepend("[P]", ContentType::Html);
-    let append: Edit = |el| el.append("[E]", ContentType::Html);
-    let inner: Edit = |el| el.set_inner_content("[I]", ContentType::Html);
-    let replace: Edit = |el| el.replace("[R]", ContentType::Html);
-    let remove: Edit = |el| el.remove();
-    let unwrap: Edit = |el| el.remove_and_keep_content();
+type Edit = fn(&mut StreamingElement<'_, '_, '_>);
 
-    let at_end_of_input = "<p>x";
-    let at_enclosing_end_tag = "<ul><li>a<li>b</ul>z";
-    let cases = [
-        ("<p><img>b</p>", "img", remove, "<p>b</p>"),
-        (at_end_of_input, "p", before, "[B]<p>x"),
-        (at_end_of_input, "p", prepend, "<p>[P]x"),
-        (at_end_of_input, "p", append, "<p>x"),
-        (at_end_of_input, "p", after, "<p>x"),
-        (at_end_of_input, "p", inner, "<p>[I]"),
-        (at_end_of_input, "p", replace, "[R]"),
-        (at_enclosing_end_tag, "li", before, "<ul>[B]<li>a[B]<li>b</ul>z"),
-        (at_enclosing_end_tag, "li", prepend, "<ul><li>[P]a<li>[P]b</ul>z"),
-        (at_enclosing_end_tag, "li", append, "<ul><li>a<li>b[E]</ul>z"),
-        (at_enclosing_end_tag, "li", after, "<ul><li>a<li>b</ul>[A]z"),
-        (at_enclosing_end_tag, "li", inner, "<ul><li>[I]</ul>z"),
-        (at_enclosing_end_tag, "li", replace, "<ul>[R]z"),
-        (at_enclosing_end_tag, "li", remove, "<ul>z"),
-        (at_enclosing_end_tag, "li", unwrap, "<ul>abz"),
-    ];
+/// The edits that need the end tag of the element (#470).
+const NEED_END_TAG: [Edit; 6] = [
+    |el| el.append("[E]", ContentType::Html),
+    |el| el.after("[A]", ContentType::Html),
+    |el| el.set_inner_content("[I]", ContentType::Html),
+    |el| el.replace("[R]", ContentType::Html),
+    |el| el.remove(),
+    |el| el.remove_and_keep_content(),
+];
 
-    for (input, selector, edit, expected) in cases {
-        let mut streaming = StreamingSoup::new();
+fn editing(edits: &[(&str, Edit)]) -> Result<StreamingSoup> {
+    let mut streaming = StreamingSoup::new();
+    for &(selector, edit) in edits {
         streaming.on_element(selector, move |el| {
             edit(el);
             Ok(())
         })?;
-
-        assert_eq!(rewrite(streaming, input)?, expected, "{input}");
     }
+    Ok(streaming)
+}
 
-    let outer_append: Edit = |el| el.append("[ul]", ContentType::Html);
-    let set_attribute: Edit = |el| el.set_attribute("c", "1").unwrap();
-    let nested = [
-        (outer_append, append, "<ul><li>a<li>b[ul]</ul>z"),
-        (outer_append, remove, "<ul>[ul]</ul>z"),
-        (set_attribute, remove, r#"<ul c="1">z"#),
-        (prepend, append, "<ul>[P]<li>a<li>b[E]</ul>z"),
-        (inner, remove, "<ul>[I]z"),
+#[test]
+fn test_streaming_edits_that_need_no_end_tag_work_without_one() -> Result<()> {
+    let before: Edit = |el| el.before("[B]", ContentType::Html);
+    let prepend: Edit = |el| el.prepend("[P]", ContentType::Html);
+    let cases = [
+        ("<p>x", "p", before, "[B]<p>x"),
+        ("<p>x", "p", prepend, "<p>[P]x"),
+        ("<ul><li>a<li>b</ul>z", "li", before, "<ul>[B]<li>a[B]<li>b</ul>z"),
+        ("<ul><li>a<li>b</ul>z", "li", prepend, "<ul><li>[P]a<li>[P]b</ul>z"),
     ];
 
-    for (outer, inner, expected) in nested {
-        let mut streaming = StreamingSoup::new();
-        streaming
-            .on_element("ul", move |el| {
-                outer(el);
-                Ok(())
-            })?
-            .on_element("li", move |el| {
-                inner(el);
-                Ok(())
-            })?;
-
-        assert_eq!(rewrite(streaming, at_enclosing_end_tag)?, expected);
+    for (input, selector, edit, expected) in cases {
+        assert_eq!(rewrite(editing(&[(selector, edit)])?, input)?, expected, "{input}");
     }
+    Ok(())
+}
+
+#[test]
+fn test_streaming_edits_that_need_an_end_tag_fail_without_one() -> Result<()> {
+    for edit in NEED_END_TAG {
+        let mut processor = editing(&[("li", edit)])?.start();
+        assert_matches!(
+            processor.write(b"<ul><li>a<li>b</ul>z"),
+            Err(Error::MissingEndTag { tag_name }) if tag_name == "li"
+        );
+        assert_matches!(processor.write(b"x"), Err(Error::InvalidStreamingState { .. }));
+
+        let mut processor = editing(&[("p", edit)])?.start();
+        processor.write(b"<p>x</p")?;
+        assert_matches!(
+            processor.end().map(drop),
+            Err(Error::MissingEndTag { tag_name }) if tag_name == "p"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn test_streaming_edits_of_void_and_self_closing_foreign_elements_work() -> Result<()> {
+    for edit in NEED_END_TAG {
+        for (input, selector) in [("<div><br>x</div>", "br"), ("<svg><g/>x</svg>", "g")] {
+            assert!(rewrite(editing(&[(selector, edit)])?, input).is_ok(), "{input}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn test_streaming_edits_of_one_element_by_two_handlers_wait_for_one_end_tag() -> Result<()> {
+    let append: Edit = |el| el.append("[E]", ContentType::Html);
+    let after: Edit = |el| {
+        el.after("[A]", ContentType::Html);
+        el.after("[B]", ContentType::Html);
+    };
+    let edits = [("li", append), (".x", after)];
+
+    let output = rewrite(editing(&edits)?, "<ul><li class=x>a</li></ul>")?;
+
+    assert_eq!(output, "<ul><li class=x>a[E]</li>[B][A]</ul>");
+    assert_matches!(
+        rewrite(editing(&edits)?, "<ul><li class=x>a</ul>"),
+        Err(Error::MissingEndTag { .. })
+    );
+    Ok(())
+}
+
+/// Pins the documented limit: only the names of the tags are compared.
+#[test]
+fn test_streaming_does_not_detect_an_element_closed_before_its_end_tag() -> Result<()> {
+    let remove: Edit = |el| el.remove();
+
+    let output = rewrite(editing(&[("p", remove)])?, "<p>x<div>keep</div></p>z")?;
+
+    assert_eq!(output, "z");
+    Ok(())
+}
+
+#[test]
+fn test_streaming_pass_through_does_not_check_end_tags() -> Result<()> {
+    let config = StreamingConfig::new()
+        .max_memory(16 * 1024)
+        .on_memory_limit(MemoryLimitAction::PassThrough);
+    let mut streaming = StreamingSoup::with_config(config);
+    // The handler on `a` makes the unfinished tag below count against the limit.
+    streaming.on_element("p, a", |el| {
+        el.remove();
+        Ok(())
+    })?;
+    let mut processor = streaming.start();
+
+    processor.write(b"<p>x")?;
+    processor.write(format!("<a title='{}", "x".repeat(32 * 1024)).as_bytes())?;
+    assert!(processor.passed_through());
+
+    assert!(processor.end()?.stats().passed_through);
     Ok(())
 }
 

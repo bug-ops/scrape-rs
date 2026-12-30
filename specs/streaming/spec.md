@@ -194,7 +194,7 @@ WHEN `before`, `after`, `prepend`, `append`, `set_inner_content` or `replace` is
 **Verified by**: `tests/streaming.rs::test_streaming_content_insertion_methods`
 
 ### FR-STRM-022: Removal
-WHEN `remove()` is called, THE SYSTEM SHALL drop the element and its content; WHEN `remove_and_keep_content()` is called, THE SYSTEM SHALL drop only the start/end tags.
+WHEN `remove()` is called, THE SYSTEM SHALL drop the element and its content; WHEN `remove_and_keep_content()` is called, THE SYSTEM SHALL drop only the start/end tags. An element that can have content and has no end tag of its own is an error (FR-STRM-037).
 **Priority**: should
 **Source**: `streaming/element.rs:remove`, `remove_and_keep_content`
 **Verified by**: none found
@@ -218,7 +218,7 @@ WHEN neither a byte order mark nor a known encoding label is given THE SYSTEM SH
 **Verified by**: `crates/scrape-core/tests/accept_447_stream_api.rs`
 
 ### FR-STRM-026: Feature gating and error variants
-WHERE the `streaming` feature is disabled, THE SYSTEM SHALL not compile the module nor the `InvalidStreamingState`, `HandlerError`, `Streaming` and `StreamingMemoryLimit` variants of `Error`. The feature enables `lol_html` and `encoding_rs`.
+WHERE the `streaming` feature is disabled, THE SYSTEM SHALL not compile the module nor the `InvalidStreamingState`, `HandlerError`, `Streaming`, `StreamingMemoryLimit` and `MissingEndTag` variants of `Error`. The feature enables `lol_html` and `encoding_rs`.
 **Priority**: must
 **Source**: `crates/scrape-core/src/error.rs`
 **Verified by**: CI feature matrix (default vs all-features); no dedicated test
@@ -283,11 +283,11 @@ WHEN an end-tag handler runs THE SYSTEM SHALL pass it a `StreamingEndTag` whose 
 **Source**: `crates/scrape-core/src/streaming/element.rs`
 **Verified by**: `crates/scrape-core/tests/accept_458_streaming.rs`
 
-### FR-STRM-037: Elements without an end tag
-THE SYSTEM SHALL NOT infer optional end tags: a non-void element written without its own stays open until the end tag of an enclosing element or the end of input, and `set_inner_content`, `replace` and `remove` drop the following siblings too. Nothing reports this. At the end of input `append` and `after` content is lost; at an enclosing end tag `append` content is written before that tag and `after` content behind it, `replace`, `remove` and `remove_and_keep_content` delete that tag, and one end tag makes these changes for one element only (the outermost one it closes that was edited with one of those five). `before`, `prepend` and void elements are not affected. The documentation of the core and binding element types and the book SHALL state this.
+### FR-STRM-037: Edits that need an end tag
+THE SYSTEM SHALL NOT infer optional end tags. WHEN `append`, `after`, `set_inner_content`, `replace`, `remove` or `remove_and_keep_content` is made on an element that can have content, and an end tag of another name closes it, THE SYSTEM SHALL fail that `write` with `Error::MissingEndTag { tag_name }`; IF the input ends inside the element THEN `end` SHALL return the same error. The stream is unusable afterwards and the output already passed to the sink is incomplete. `before`, `prepend`, attribute edits, void elements and self-closing foreign elements are allowed. Two limits SHALL be documented and hold: only the names of tags are compared, so an element that HTML closed before its literal end tag is not detected (`p: remove()` on `<p>x<div>keep</div></p>z` gives `z` without an error); nothing is checked after a switch to pass-through, where `passed_through` is the only signal. Python raises `RuntimeError`; Node.js and WASM throw `Error`; the message names the tag.
 **Priority**: must
-**Source**: `crates/scrape-core/src/streaming/element.rs` (type documentation); behaviour of `lol_html`
-**Verified by**: `crates/scrape-core/tests/streaming.rs` `test_streaming_edits_of_elements_without_an_end_tag`
+**Source**: `crates/scrape-core/src/streaming/{element,parser}.rs`, `error.rs`
+**Verified by**: `crates/scrape-core/tests/streaming.rs`, `accept_470_streaming*.rs`; one test per binding
 
 ## 4. Non-Functional Requirements
 
@@ -345,6 +345,7 @@ Streaming is available from Rust, the Python, Node.js and WASM bindings, and the
 | Any write/end after failure | `InvalidStreamingState("the stream failed on an earlier chunk")` | `acceptance_270.rs` |
 | `buffer_size = usize::MAX` | Clamped to 1 MiB preallocation | `parser.rs` test |
 | Tag split across chunks | Fires once | `acceptance_270.rs` |
+| Edit needing an end tag on an element without its own | `MissingEndTag` from `write` or `end`, stream failed (FR-STRM-037) | `accept_470_streaming.rs` |
 | Void element end-tag handler | Never invoked | doc comment; no test |
 | Character references in text | Delivered undecoded | doc comment; no test |
 | Empty text chunk | Skipped (no handler call) but `last_in_text_node` still counted | `parser.rs:text_handler`; no test |

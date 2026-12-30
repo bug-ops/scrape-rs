@@ -4,7 +4,7 @@
 [![Python](https://img.shields.io/pypi/pyversions/fast-scrape)](https://pypi.org/project/fast-scrape)
 [![License](https://img.shields.io/pypi/l/fast-scrape)](../../LICENSE-MIT)
 
-**8x faster** HTML parsing than BeautifulSoup4. Rust-powered with **3000x faster** CSS selector queries.
+HTML parsing with CSS selectors, powered by Rust.
 
 ## Installation
 
@@ -16,7 +16,7 @@ pip install fast-scrape
 <summary>Alternative package managers</summary>
 
 ```bash
-# uv (recommended - 10-100x faster)
+# uv (recommended)
 uv pip install fast-scrape
 
 # Poetry
@@ -194,53 +194,7 @@ def extract_links(soup: Soup) -> list[str]:
 
 </details>
 
-## Performance
-
-Massive performance improvements across all operations:
-
-<details open>
-<summary><strong>Parse speed comparison</strong></summary>
-
-| File size | fast-scrape | BeautifulSoup4 | lxml | Speedup |
-|-----------|-------------|----------------|------|---------|
-| 1 KB | **11 µs** | 0.23 ms | 0.31 ms | **20-28x faster** |
-| 100 KB | **2.96 ms** | 31.4 ms | 28.2 ms | **9.5-10.6x faster** |
-| 1 MB | **15.5 ms** | 1247 ms | 1032 ms | **66-80x faster** |
-
-**Throughput:** 64 MB/s on 1MB files — handles large documents efficiently.
-
-</details>
-
-<details>
-<summary><strong>Query performance</strong></summary>
-
-| Operation | fast-scrape | BeautifulSoup4 | Speedup |
-|-----------|-------------|----------------|---------|
-| `find("div")` | **208 ns** | 16 µs | **77x** |
-| `find(".class")` | **20 ns** | 797 µs | **40,000x** |
-| `find("#id")` | **20 ns** | 799 µs | **40,000x** |
-| `select("div > p")` | **24.7 µs** | 4.361 ms | **176x** |
-
-**CSS selectors dominate:** Class and ID selectors run in nanoseconds vs microseconds.
-
-</details>
-
-<details>
-<summary><strong>Memory efficiency (100MB HTML)</strong></summary>
-
-| Library | Memory | Efficiency |
-|---------|--------|------------|
-| fast-scrape | **145 MB** | 1x baseline |
-| lxml | 2,100 MB | 14.5x larger |
-| BeautifulSoup4 | 3,200 MB | **22x larger** |
-
-**Result:** 14-22x more memory-efficient than Python competitors.
-
-</details>
-
-**Architecture optimizations:**
-- **Zero-copy serialization** — 50-70% memory reduction in HTML output
-- **Batch processing** — Parallel parsing uses all CPU cores automatically
+## Built on Servo and Cloudflare
 
 **Parsing & Selection (Servo browser engine):**
 - [html5ever](https://crates.io/crates/html5ever) — Spec-compliant HTML5 parser

@@ -4,7 +4,7 @@
 [![MSRV](https://img.shields.io/badge/MSRV-1.100-blue)](https://github.com/bug-ops/scrape-rs)
 [![License](https://img.shields.io/crates/l/scrape-cli)](../../LICENSE-MIT)
 
-**10-50x faster** HTML extraction from command line. Rust-powered, shell-friendly.
+HTML extraction with CSS selectors from the command line. Rust-powered, shell-friendly.
 
 ## Installation
 
@@ -127,6 +127,51 @@ scrape --select title='h1' page.html
 </details>
 
 <details>
+<summary><strong>Records, limits, and trimming the output</strong></summary>
+
+```bash
+printf '%s' '<ul><li><a href="/widget">Widget</a> <span class="price">$19.99</span></li><li><a href="/gadget">Gadget</a></li></ul>' > page.html
+
+# One record per <li>: a missing field stays empty instead of shifting later rows up
+scrape --each li -o csv -s name=a -s price=.price -s url=a@href page.html
+# Output: name,price,url
+#         Widget,$19.99,/widget
+#         Gadget,,/gadget
+
+# At most one match per selector, or one record with --each
+scrape --limit 1 -a href a page.html
+# Output: /widget
+
+# Keep only some JSON keys
+scrape -o json --json-keys text a page.html
+# Output: [{"text":"Widget"},{"text":"Gadget"}]
+
+# Leave the text of matching descendants out
+scrape -1 --strip --exclude .price li page.html
+# Output: Widget
+
+# Resolve links against a base address
+scrape --absolute-urls --base-url https://shop.example/ -a href a page.html
+# Output: https://shop.example/widget
+#         https://shop.example/gadget
+```
+
+With `--each`, `NAME=SELECTOR` is the text of the first match inside the record and `NAME=SELECTOR@ATTR` an
+attribute of it; `:scope` is the record itself. It needs `-s` and `-o json` (one object per line) or `-o csv`.
+
+With `--absolute-urls`, the base is the `<base href>` of the document, else the address a `--url` page was fetched
+from or the one given with `--base-url`. Without a base, relative values stay as written. A base longer than 8 KiB
+is not used: an overlong `<base href>` gives way to the address, and an overlong address leaves the values as written.
+A resolved link can repeat the query of the fetched address, tokens included.
+
+Spreadsheet programs evaluate CSV cells that start with `=`, `+`, `-` or `@` as formulas. `--escape-formulas`
+puts `'` before every cell, header and file name that starts with one of these, their full-width forms, a tab or a
+line break, and before such a sign or a tab that follows a `;` or a line break inside a cell. Negative numbers are
+escaped too. Import the file as comma separated: splitting at a tab or `|` is not covered.
+
+</details>
+
+<details>
 <summary><strong>Text separators, encodings, and streaming</strong></summary>
 
 ```bash
@@ -197,9 +242,19 @@ scrape -0 -a href 'a' page.html | xargs -0 -I{} curl {}
 # Suppress errors
 scrape -q 'h1' *.html 2>/dev/null
 
+# Errors as one JSON object per line on stderr
+scrape --error-format json 'a::text' page.html
+
 # Disable filename prefix
 scrape --no-filename 'h1' *.html
 ```
+
+A JSON error has `kind` (`usage`, `selector`, `input`, `fetch`, `limit` or `output`) and `message`, plus `file`,
+`column` and `hint` when known. A hint says what to write instead of `::text`, `::attr()`, `:contains()` or XPath;
+text errors show it on a `Hint:` line.
+
+In labelled text lines (`name: value` or `file: value`), line breaks are printed escaped, such as `\n`, so a value
+cannot start a line of its own. Use JSON to read exact values.
 
 </details>
 
@@ -289,6 +344,14 @@ A URL fetch logs the host only, never the full URL.
 | `--output FORMAT` | `-o` | Output format: text, json, html, csv |
 | `--select NAME=SEL` | `-s` | Named selector extraction |
 | `--attribute ATTR` | `-a` | Extract attribute instead of text |
+| `--each SELECTOR` | | One record per match, with the `-s` fields read inside it |
+| `--limit N` | | At most `N` matches per selector and input, or records |
+| `--json-keys LIST` | | Keep only some of `attrs`, `html`, `text` in JSON |
+| `--exclude SELECTOR` | | Leave the text of matching descendants out |
+| `--absolute-urls` | | Print URL attributes as absolute URLs |
+| `--base-url URL` | | Base for relative URLs of files and stdin |
+| `--error-format FORMAT` | | Error format on stderr: text (default) or json |
+| `--escape-formulas` | | Keep CSV cells from being read as spreadsheet formulas |
 | `--separator S` | | Put `S` between the pieces of text of a match |
 | `--strip` | | Trim each piece of text and drop empty ones |
 | `--encoding LABEL\|auto` | | Decode files and stdin like a browser; override the charset of a `--url` page |
@@ -308,14 +371,9 @@ A URL fetch logs the host only, never the full URL.
 | `--explain` | | Explain selector specificity and optimization hints |
 
 > [!NOTE]
-> `--url` and `--timeout` require the `url` feature, which is enabled by default.
-
-## Performance
-
-Performance improvements:
-
-- **Batch parallelization** — Scales near-linearly with thread count when processing multiple files
-- **Zero-copy serialization** — 50-70% memory reduction in output generation
+> `--url`, `--timeout`, `--absolute-urls` and `--base-url` require the `url` feature, which is enabled by default.
+> Some options cannot be combined; see the
+> [options reference](https://bug-ops.github.io/scrape-rs/reference/cli-options.html).
 
 ## Exit codes
 
@@ -324,19 +382,20 @@ Performance improvements:
 | 0 | Success, matches found |
 | 1 | No matches found, or no matched element has the `-a` attribute |
 | 2 | Runtime error: an invalid selector, one `--stream` does not support, an input that cannot be read, fetched or decoded, or a document over a parse limit: nested deeper than 512 elements, more than 1024 attributes on a tag, or more than 100000 extra nodes. Also conflicting options |
-| 4 | Argument validation error, such as a repeated `--select` name or a tree-dependent selector with `--stream` |
+| 4 | Argument validation error, such as `--each` without `-s`, a repeated `--select` name or a tree-dependent selector with `--stream` |
 
 With several files, one that cannot be read or passes a parse limit makes the exit code 2, even if other files
 matched. The matches from those other files are still printed.
 
-On a terminal, control characters from page content, file names and errors are shown escaped; pipes and files receive
-them unchanged.
+On a terminal, control characters and Unicode bidirectional controls from page content, file names and errors are
+shown escaped. Pipes and files receive them unchanged, except for the line breaks of labelled text lines.
 
 A closed stdout, as in `scrape 'a' page.html | head`, is not an error: it does not change the exit code.
 
 ## Documentation
 
 - [Command-line guide](https://bug-ops.github.io/scrape-rs/advanced/cli.html)
+- [CLI options and exit codes](https://bug-ops.github.io/scrape-rs/reference/cli-options.html)
 - [Upgrading from 0.3 to 0.4](https://bug-ops.github.io/scrape-rs/migration/upgrading-to-0.4.html)
 
 ## Built on Servo and Cloudflare

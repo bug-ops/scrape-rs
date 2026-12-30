@@ -90,6 +90,7 @@ Errors behave the same way in all three:
 | `write` or `end` after `end` or after a failure | An error |
 | Any use of the stream from inside a handler | An error: "the stream cannot be used while it processes a chunk" |
 | The memory limit is exceeded | An error; the stream is then unusable |
+| An edit needs a [missing end tag](#elements-without-an-end-tag) | Python `RuntimeError`, Node.js code `GenericFailure`, WebAssembly `Error`, from `write` or `end`; the message names the tag |
 
 The rest of this chapter uses Rust. The sections on [selectors](#selectors-in-streaming-mode) and [limits](#errors-and-limits) apply to every language.
 
@@ -241,18 +242,30 @@ The editing methods on `StreamingElement` are:
 
 ### Elements without an end tag
 
-The stream does not infer optional end tags. A non-void element written without its own, such as `<p>x` or an `<li>` followed by the next one, stays open until the end tag of an enclosing element closes it or the input ends. Everything up to there counts as its content, so `set_inner_content`, `replace` and `remove` drop the following siblings too.
+The stream does not infer optional end tags. A non-void element written without its own, such as `<p>x` or an `<li>` followed by the next one, stays open until the end tag of an enclosing element closes it or the input ends, so everything up to there counts as its content.
 
-Nothing tells the caller that this happened, and edits of the end of the element behave as follows. In the examples the handler is on `li` or `p`:
+`append`, `after`, `set_inner_content`, `replace`, `remove` and `remove_and_keep_content` need the end tag of the element. If it has none, the stream fails with `Error::MissingEndTag`: the `write` that reads an enclosing end tag returns it, or `end` does if the input ends first. The stream is unusable then, and the output passed to the sink is incomplete, so discard it.
 
-| Call | Input | Output |
-|------|-------|--------|
-| `append("[x]")`, `after("[x]")` | `<p>a` | `<p>a`: the content is lost |
-| `append("[x]")` | `<ul><li>a<li>b</ul>` | `<ul><li>a<li>b[x]</ul>`: written once, before the enclosing end tag |
-| `after("[x]")` | `<ul><li>a<li>b</ul>` | `<ul><li>a<li>b</ul>[x]`: written once, behind the enclosing end tag |
-| `remove()` | `<ul><li>a</ul>` | `<ul>`: the enclosing end tag is deleted |
+```rust
+use scrape_core::{Error, StreamingSoup};
 
-`replace` and `remove_and_keep_content` delete the enclosing end tag as `remove` does. One end tag makes these changes for one element only: the outermost one it closes, its own element included, that was edited with `append`, `after`, `replace`, `remove` or `remove_and_keep_content`. Those of the elements inside it are dropped. Other edits of an outer element do not count: with only `set_attribute`, `prepend` or `set_inner_content` on the `ul`, `remove()` on an `li` still deletes `</ul>`. `before` and `prepend` are not affected. Void elements such as `<br>` and `<img>` have no content, so none of this applies to them.
+let mut streaming = StreamingSoup::new();
+streaming.on_element("li", |el| {
+    el.remove();
+    Ok(())
+})?;
+
+let error = streaming.start().write(b"<ul><li>a<li>b</ul>").unwrap_err();
+assert!(matches!(error, Error::MissingEndTag { tag_name } if tag_name == "li"));
+# Ok::<(), scrape_core::Error>(())
+```
+
+`before`, `prepend` and attribute edits need no end tag. Void elements such as `<br>` and `<img>` and self-closing SVG and MathML elements have no content, so every edit of them works.
+
+Two cases are not detected:
+
+- Only the names of the tags are compared, so an element that HTML closed before its literal end tag passes the check. A browser ends the paragraph of `<p>x<div>keep</div></p>z` at `<div>`, yet removing `p` gives `z`: the `div` goes too, without an error.
+- Nothing is checked after a switch to [pass-through](#pass-through-at-the-limit), where `stats().passed_through` is the only sign of an incomplete edit.
 
 ## Feed it from a reader
 
@@ -349,6 +362,7 @@ The input is read as UTF-8 unless a byte order mark or a `meta` declaration says
 
 ## Errors and limits
 
+- An edit that needs a [missing end tag](#elements-without-an-end-tag) stops the stream with `Error::MissingEndTag`.
 - A handler that returns `Err` stops the stream. The failing `write` returns that error, and every later call fails with `Error::InvalidStreamingState`, because the underlying rewriter cannot be reused after a failure.
 - `StreamingConfig::new().buffer_size(n)` sets the initial parsing buffer (default 8 KiB, at most 1 MiB is preallocated); the buffer still grows when the input needs it. `strict_mode(true)` asks the parser to fail on malformed input instead of recovering.
 - Memory is **not constant**, but it is capped: 64 MiB by default. Past the limit, `write` or `end` returns `Error::StreamingMemoryLimit`, and later calls return `Error::InvalidStreamingState`. To keep the data flowing instead, see [pass through](#pass-through-at-the-limit).

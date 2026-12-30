@@ -29,7 +29,8 @@
 //! ## Features
 //!
 //! - **Fast parsing**: Built on `html5ever` for spec-compliant HTML5 parsing
-//! - **CSS selectors**: Full CSS selector support via the `selectors` crate
+//! - **CSS selectors**: matched by the `selectors` crate, see the [supported
+//!   selectors](query#supported-css-selectors)
 //! - **Memory efficient**: Arena-based allocation for DOM nodes
 //!
 //! ## CSS Selector Support

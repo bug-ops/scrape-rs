@@ -1,7 +1,7 @@
 //! Parallel batch parsing using Rayon.
 //!
 //! This module provides functions for parsing multiple HTML documents in parallel,
-//! utilizing all available CPU cores for maximum throughput.
+//! utilizing all available CPU cores.
 
 use rayon::prelude::*;
 
@@ -22,9 +22,8 @@ fn batch_span(documents: usize) -> tracing::span::EnteredSpan {
 ///
 /// # Performance
 ///
-/// Expected speedup is near-linear with the number of CPU cores (e.g., 3.5-4x
-/// on a 4-core system). For small documents or small batches, the overhead of
-/// parallelization may outweigh the benefits.
+/// For small documents or small batches, the overhead of parallelization may
+/// outweigh the benefits.
 ///
 /// # Examples
 ///

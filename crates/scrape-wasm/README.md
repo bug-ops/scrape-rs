@@ -5,7 +5,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue)](https://www.typescriptlang.org/)
 [![License](https://img.shields.io/npm/l/@fast-scrape/wasm)](../../LICENSE-MIT)
 
-**Native-comparable** HTML parsing in the browser via WebAssembly. Achieves **1.5-2x faster** performance than DOMParser on large documents.
+HTML parsing with CSS selectors in the browser via WebAssembly.
 
 ## Installation
 
@@ -182,27 +182,6 @@ function extractLinks(soup: Soup): string[] {
 
 </details>
 
-## Performance
-
-Native-speed parsing in browsers:
-
-<details open>
-<summary><strong>Browser performance vs native DOMParser</strong></summary>
-
-| Operation | @fast-scrape/wasm | Native DOMParser | Notes |
-|-----------|------------------|------------------|-------|
-| Parse 100KB HTML | **2.1 ms** | 3.2 ms | 1.5x faster |
-| find(".class") | **0.3 µs** | N/A | CSS selector optimization |
-| find("#id") | **0.2 µs** | N/A | ID selector optimization |
-| Memory (100KB doc) | **8.4 MB** | 12.2 MB | 30% more efficient |
-
-**Key advantages:**
-- Compiled Rust guarantees memory safety
-- CSS selectors run in nanoseconds
-- 50-70% memory reduction via zero-copy serialization
-
-</details>
-
 ## Bundle size
 
 The `.wasm` file, including the streaming parser, the XML parser and the decoders for every encoding:
@@ -211,8 +190,6 @@ The `.wasm` file, including the streaming parser, the XML parser and the decoder
 |-------|------|
 | Gzip | about **570 KB** |
 | Uncompressed | about 1.35 MB |
-
-**Tip:** Zero-copy serialization provides 50-70% memory savings in HTML extraction.
 
 ## Browser support
 

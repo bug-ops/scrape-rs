@@ -2,7 +2,8 @@
 //!
 //! A [`Matcher`] remembers per compound selector and element what it has found out about
 //! combinators, counts the positions among siblings once per group of siblings, and walks in
-//! loops. Single compound selectors are matched by the `selectors` crate.
+//! loops. It takes over `:has()` and `of S` as well. Compound selectors that need none of this are
+//! matched by the `selectors` crate.
 
 use std::{borrow::Cow, collections::HashMap, iter::successors};
 
@@ -18,8 +19,7 @@ use selectors::{
         SelectorCaches,
     },
     matching::{
-        SubjectOrPseudoElement, matches_compound_selector, matches_selector,
-        to_unconditional_case_sensitivity,
+        SubjectOrPseudoElement, matches_compound_selector, to_unconditional_case_sensitivity,
     },
     parser::{Combinator, Component, NthSelectorData, Selector, SelectorList},
 };
@@ -36,18 +36,19 @@ type Context<'c> = MatchingContext<'c, ScrapeSelector>;
 ///
 /// The remembered answers hold for one document and one scope only, so both are fixed here.
 /// However many elements are matched, each compound selector is tried at most once per element,
-/// and the answers take at most two bits per node for each combinator. For positions among
-/// siblings, as `:nth-of-type()` asks for, each group of siblings is walked once for each way of
-/// counting, however many compound selectors of the list use it; each written `of S` is a way of
-/// its own.
+/// and the answers about combinators take at most two bits per node for each of them, those
+/// inside `:has()` included. For positions among siblings, as `:nth-of-type()` asks for, each
+/// group of siblings is walked once for each way of counting, however many compound selectors of
+/// the list use it; each written `of S` is a way of its own, which keeps one position per sibling
+/// and counts no further than the element asked about.
 ///
-/// These bounds do not cover what is inside `:has()`, combinators inside `:nth-child(.. of S)`,
-/// or lists with combinators in the same compound selector as one of these two.
+/// `:-scrape-contains()` is outside these bounds: it reads the text under every element it is
+/// tried on.
 pub struct Matcher<'a> {
     doc: &'a Document,
     scope: Option<OpaqueElement>,
     members: Vec<Complex<'a>>,
-    counts: Counts<'a>,
+    counts: Counts,
     caches: SelectorCaches,
 }
 
@@ -90,15 +91,16 @@ impl<'a> Matcher<'a> {
 
 /// The ways of counting siblings that a selector list asks for, each with the nodes it has
 /// counted.
-type Counts<'s> = Vec<(Count<'s>, Answers)>;
+type Counts = Vec<(Count, Answers)>;
 
 /// What one call of [`Matcher::matches`] hands down the recursion.
-struct Walk<'c, 's> {
+struct Walk<'c> {
     context: Context<'c>,
-    counts: &'c mut Counts<'s>,
+    counts: &'c mut Counts,
 }
 
-/// The compound selectors of a complex selector, from right to left.
+/// The compound selectors of a complex selector: from right to left, those of a relative selector
+/// in `:has()` from left to right. Either way the walk starts at the first one.
 type Complex<'s> = Vec<Compound<'s>>;
 
 struct Compound<'s> {
@@ -107,7 +109,7 @@ struct Compound<'s> {
     offset: usize,
     /// The combinator that leads to the compound on the left.
     combinator: Option<Combinator>,
-    /// The components one by one, when a list among them has combinators of its own.
+    /// The components one by one, when the `selectors` crate cannot take them all.
     parts: Option<Vec<Part<'s>>>,
     /// The type selector: elements of another name need no counting.
     name: Option<&'s CssLocalName>,
@@ -115,10 +117,13 @@ struct Compound<'s> {
     counts: Vec<usize>,
     /// About the compounds on the left, by the node the combinator leads to: whether they match
     /// it, or for a descendant or `~` combinator, it or a node further along.
+    ///
+    /// In `:has()`, about this compound and those after it, by the node the combinator starts
+    /// from: whether they are found at a descendant of it, or at a later sibling.
     found: Answers,
 }
 
-fn complex<'s>(selector: &'s Selector<ScrapeSelector>, counts: &mut Counts<'s>) -> Complex<'s> {
+fn complex<'s>(selector: &'s Selector<ScrapeSelector>, counts: &mut Counts) -> Complex<'s> {
     selector
         .iter_raw_match_order()
         .as_slice()
@@ -136,7 +141,7 @@ impl<'s> Compound<'s> {
         selector: &'s Selector<ScrapeSelector>,
         offset: usize,
         components: &'s [Component<ScrapeSelector>],
-        table: &mut Counts<'s>,
+        table: &mut Counts,
     ) -> Self {
         let (components, combinator) = match components.split_last() {
             Some((&Component::Combinator(combinator), rest)) => (rest, Some(combinator)),
@@ -144,7 +149,7 @@ impl<'s> Compound<'s> {
         };
         let parts = components
             .iter()
-            .any(holds_combinators)
+            .any(needs_parts)
             .then(|| components.iter().map(|component| Part::new(component, table)).collect())
             .flatten();
         let name = components.iter().find_map(|component| match component {
@@ -153,14 +158,38 @@ impl<'s> Compound<'s> {
         });
         let mut counts = Vec::new();
         collect_counts(components, table, &mut counts);
-        // Inner counting comes first in the table, so sorting keeps it first here.
         counts.sort_unstable();
         counts.dedup();
         Self { selector, offset, combinator, parts, name, counts, found: Answers::default() }
     }
 
+    /// Whether `element` matches the components of the compound, combinators aside.
+    ///
+    /// Every query runs this for every element it looks at, so the call is worth saving.
+    #[expect(clippy::inline_always, reason = "left to the compiler, plain scans are 10% slower")]
+    #[inline(always)]
+    fn matches(&mut self, element: ElementWrapper<'_>, walk: &mut Walk<'_>) -> bool {
+        #[cfg(test)]
+        tests::count_step();
+
+        // Most compounds count nothing, and need no look at the name of the element.
+        if !self.counts.is_empty() {
+            self.count(element, walk);
+        }
+        match &mut self.parts {
+            None => matches_compound_selector(
+                &mut self.selector.iter_from(self.offset),
+                element,
+                &mut walk.context,
+                SubjectOrPseudoElement::No,
+            )
+            .to_bool(false),
+            Some(parts) => parts.iter_mut().all(|part| part.matches(element, walk)),
+        }
+    }
+
     /// Counts the siblings of `element` in the ways that have not reached it yet.
-    fn count(&self, element: ElementWrapper<'_>, walk: &mut Walk<'_, '_>) {
+    fn count(&self, element: ElementWrapper<'_>, walk: &mut Walk<'_>) {
         if self.name.is_some_and(|name| !element.has_local_name(name)) {
             return;
         }
@@ -174,42 +203,29 @@ impl<'s> Compound<'s> {
 }
 
 /// A way of numbering siblings; matching keeps the positions for each apart.
-#[derive(Clone, Copy)]
-struct Count<'s> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Count {
     of_type: bool,
     from_end: bool,
-    /// The selectors after `of`, empty without them.
-    filter: &'s [Selector<ScrapeSelector>],
 }
 
-impl<'s> Count<'s> {
+impl Count {
     /// Adds the ways that `data` needs; `:first-child` and `:last-child` need none.
-    fn add(
-        data: &NthSelectorData,
-        filter: &'s [Selector<ScrapeSelector>],
-        table: &mut Counts<'s>,
-        counts: &mut Vec<usize>,
-    ) {
+    fn add(data: &NthSelectorData, table: &mut Counts, counts: &mut Vec<usize>) {
         let of_type = data.ty.is_of_type();
-        if filter.is_empty() && (data.is_simple_edge() || data.ty.is_only() && !of_type) {
+        if data.is_simple_edge() || data.ty.is_only() && !of_type {
             return;
         }
         let ends: &[bool] =
             if data.ty.is_only() { &[false, true] } else { &[data.ty.is_from_end()] };
         for &from_end in ends {
-            let count = Self { of_type, from_end, filter };
-            let known = table.iter().position(|(other, _)| count.is(*other));
+            let count = Self { of_type, from_end };
+            let known = table.iter().position(|(other, _)| count == *other);
             counts.push(known.unwrap_or_else(|| {
                 table.push((count, Answers::default()));
                 table.len() - 1
             }));
         }
-    }
-
-    fn is(self, other: Self) -> bool {
-        self.of_type == other.of_type
-            && self.from_end == other.from_end
-            && std::ptr::eq(self.filter, other.filter)
     }
 
     /// Walks the siblings of `element` once and stores the position of each in the matching
@@ -220,25 +236,13 @@ impl<'s> Count<'s> {
         counted: &mut Answers,
         context: &mut Context<'_>,
     ) {
-        let (back, on): (Step<'_>, Step<'_>) = if self.from_end {
-            (Element::next_sibling_element, Element::prev_sibling_element)
-        } else {
-            (Element::prev_sibling_element, Element::next_sibling_element)
-        };
+        let (back, on): (Step<'_>, Step<'_>) = steps_from(self.from_end);
         let edge = successors(Some(element), back).last();
 
         let mut all = 0;
         let mut by_name = HashMap::new();
         for sibling in successors(edge, on) {
             counted.set(sibling.id(), true);
-            if !self.filter.is_empty()
-                && !self
-                    .filter
-                    .iter()
-                    .any(|selector| matches_selector(selector, 0, None, sibling, context))
-            {
-                continue;
-            }
             let position = if self.of_type {
                 by_name.entry(sibling.lowercase_name()).or_insert(0)
             } else {
@@ -246,13 +250,23 @@ impl<'s> Count<'s> {
             };
             *position += 1;
             context
-                .nth_index_cache(self.of_type, self.from_end, self.filter)
+                .nth_index_cache(self.of_type, self.from_end, &[])
                 .insert(sibling.opaque(), *position);
         }
     }
 }
 
 type Step<'d> = fn(&ElementWrapper<'d>) -> Option<ElementWrapper<'d>>;
+
+/// The steps against and along the direction of counting: from the first sibling on, or
+/// `from_end` from the last one.
+fn steps_from<'d>(from_end: bool) -> (Step<'d>, Step<'d>) {
+    if from_end {
+        (Element::next_sibling_element, Element::prev_sibling_element)
+    } else {
+        (Element::prev_sibling_element, Element::next_sibling_element)
+    }
+}
 
 impl<'d> ElementWrapper<'d> {
     /// The tag name as `:nth-of-type()` compares it, ignoring ASCII case.
@@ -266,22 +280,16 @@ impl<'d> ElementWrapper<'d> {
     }
 }
 
-/// The counting that matching `components` on one element can ask for, inner counting first so
-/// that the selectors after `of` find their positions ready.
-fn collect_counts<'s>(
-    components: &'s [Component<ScrapeSelector>],
-    table: &mut Counts<'s>,
+/// The counting that the `selectors` crate or a [`Part::Counting`] can ask for when `components`
+/// are matched on one element. What is inside `:has()` or `of S` counts for itself.
+fn collect_counts(
+    components: &[Component<ScrapeSelector>],
+    table: &mut Counts,
     counts: &mut Vec<usize>,
 ) {
     for component in components {
         match component {
-            Component::Nth(data) => Count::add(data, &[], table, counts),
-            Component::NthOf(data) => {
-                for selector in data.selectors() {
-                    collect_counts(selector.iter_raw_match_order().as_slice(), table, counts);
-                }
-                Count::add(data.nth_data(), data.selectors(), table, counts);
-            }
+            Component::Nth(data) => Count::add(data, table, counts),
             Component::Is(list) | Component::Where(list) | Component::Negation(list) => {
                 for selector in list.slice() {
                     collect_counts(selector.iter_raw_match_order().as_slice(), table, counts);
@@ -292,18 +300,58 @@ fn collect_counts<'s>(
     }
 }
 
-/// Whether `selector` has a combinator that a [`Matcher`] can take over, in itself or in a list.
-pub(super) fn has_combinator(selector: &Selector<ScrapeSelector>) -> bool {
+/// Whether `selector` needs a [`Matcher`]: it has a combinator, `:has()` or `of S`, in itself or
+/// in a list.
+fn needs_matcher(selector: &Selector<ScrapeSelector>) -> bool {
     selector
         .iter_raw_match_order()
-        .any(|component| component.is_combinator() || holds_combinators(component))
+        .any(|component| component.is_combinator() || needs_parts(component))
 }
 
-/// Whether `component` is a list with such a selector in it.
-fn holds_combinators(component: &Component<ScrapeSelector>) -> bool {
-    match component {
+/// Whether matching a single element needs a [`Matcher`].
+///
+/// An `of S` that looks at nothing but each sibling itself takes the `selectors` crate one walk
+/// along them, and saves it compiling the selector.
+pub(super) fn needs_matcher_for_one(selector: &Selector<ScrapeSelector>) -> bool {
+    selector.iter_raw_match_order().any(|component| match component {
+        Component::NthOf(data) => !data.selectors().iter().all(looks_at_one_element),
         Component::Is(list) | Component::Where(list) | Component::Negation(list) => {
-            list.slice().iter().any(has_combinator)
+            list.slice().iter().any(needs_matcher_for_one)
+        }
+        other => other.is_combinator() || needs_parts(other),
+    })
+}
+
+/// Whether `selector` has no combinator and nothing that walks to other elements to count them or
+/// to look for them.
+fn looks_at_one_element(selector: &Selector<ScrapeSelector>) -> bool {
+    !needs_matcher(selector)
+        && selector.iter_raw_match_order().all(|component| match component {
+            Component::Nth(_) => false,
+            Component::Is(list) | Component::Where(list) | Component::Negation(list) => {
+                list.slice().iter().all(looks_at_one_element)
+            }
+            _ => true,
+        })
+}
+
+/// Whether `selector` asks for a type that `element` does not have, which decides the match
+/// without a [`Matcher`].
+pub(super) fn names_another_type(
+    selector: &Selector<ScrapeSelector>,
+    element: ElementWrapper<'_>,
+) -> bool {
+    selector.iter().any(|component| {
+        matches!(component, Component::LocalName(name) if !element.has_local_name(&name.lower_name))
+    })
+}
+
+/// Whether a compound with `component` has to be matched component by component.
+fn needs_parts(component: &Component<ScrapeSelector>) -> bool {
+    match component {
+        Component::Has(_) | Component::NthOf(_) => true,
+        Component::Is(list) | Component::Where(list) | Component::Negation(list) => {
+            list.slice().iter().any(needs_matcher)
         }
         _ => false,
     }
@@ -313,24 +361,10 @@ fn holds_combinators(component: &Component<ScrapeSelector>) -> bool {
 fn matches_from(
     compounds: &mut [Compound<'_>],
     element: ElementWrapper<'_>,
-    walk: &mut Walk<'_, '_>,
+    walk: &mut Walk<'_>,
 ) -> bool {
     let Some((compound, left)) = compounds.split_first_mut() else { return false };
-    #[cfg(test)]
-    tests::count_step();
-
-    compound.count(element, walk);
-    let here = match &mut compound.parts {
-        None => matches_compound_selector(
-            &mut compound.selector.iter_from(compound.offset),
-            element,
-            &mut walk.context,
-            SubjectOrPseudoElement::No,
-        )
-        .to_bool(false),
-        Some(parts) => parts.iter_mut().all(|part| part.matches(element, walk)),
-    };
-    if !here {
+    if !compound.matches(element, walk) {
         return false;
     }
 
@@ -365,7 +399,7 @@ fn search<'d>(
     compounds: &mut [Compound<'_>],
     first: ElementWrapper<'d>,
     next: Step<'d>,
-    walk: &mut Walk<'_, '_>,
+    walk: &mut Walk<'_>,
 ) -> bool {
     let mut at = Some(first);
     let mut answer = false;
@@ -394,6 +428,112 @@ fn search<'d>(
     answer
 }
 
+/// Whether the `compounds` of a relative selector are found from `from`, led there by the
+/// combinator of the first one.
+///
+/// The answers do not depend on the element that `:has()` is asked of, so all of them share what
+/// has been found out, and only as much of the tree is walked as the question takes.
+fn leads_to(compounds: &mut [Compound<'_>], from: ElementWrapper<'_>, walk: &mut Walk<'_>) -> bool {
+    let Some((compound, rest)) = compounds.split_first_mut() else { return false };
+    match compound.combinator {
+        Some(Combinator::NextSibling) => {
+            from.next_sibling_element().is_some_and(|next| holds_at(compound, rest, next, walk))
+        }
+        Some(Combinator::LaterSibling) => at_later_sibling(compound, rest, from, walk),
+        Some(Combinator::Child) => from.first_element_child().is_some_and(|child| {
+            holds_at(compound, rest, child, walk) || at_later_sibling(compound, rest, child, walk)
+        }),
+        Some(Combinator::Descendant) => at_descendant(compound, rest, from, walk),
+        None | Some(Combinator::PseudoElement | Combinator::SlotAssignment | Combinator::Part) => {
+            false
+        }
+    }
+}
+
+/// Whether `compound` matches `element` and the compounds of `rest` are found from there.
+fn holds_at(
+    compound: &mut Compound<'_>,
+    rest: &mut [Compound<'_>],
+    element: ElementWrapper<'_>,
+    walk: &mut Walk<'_>,
+) -> bool {
+    compound.matches(element, walk) && (rest.is_empty() || leads_to(rest, element, walk))
+}
+
+/// Whether [`holds_at`] is true for a sibling after `from`, remembered for every sibling passed.
+fn at_later_sibling(
+    compound: &mut Compound<'_>,
+    rest: &mut [Compound<'_>],
+    from: ElementWrapper<'_>,
+    walk: &mut Walk<'_>,
+) -> bool {
+    let mut at = from;
+    let answer = loop {
+        #[cfg(test)]
+        tests::count_step();
+        if let Some(known) = compound.found.get(at.id()) {
+            break known;
+        }
+        let Some(next) = at.next_sibling_element() else { break false };
+        if holds_at(compound, rest, next, walk) {
+            break true;
+        }
+        at = next;
+    };
+
+    let mut passed = Some(from);
+    while let Some(element) = passed {
+        compound.found.set(element.id(), answer);
+        passed = if element == at { None } else { element.next_sibling_element() };
+    }
+    answer
+}
+
+/// Whether [`holds_at`] is true for a descendant of `root`.
+///
+/// Walks the subtree in document order until the first hit. A node is answered "no" once its whole
+/// subtree has been passed, and on a hit its ancestors up to `root` are answered "yes".
+fn at_descendant(
+    compound: &mut Compound<'_>,
+    rest: &mut [Compound<'_>],
+    root: ElementWrapper<'_>,
+    walk: &mut Walk<'_>,
+) -> bool {
+    if let Some(known) = compound.found.get(root.id()) {
+        return known;
+    }
+    let mut parent = root;
+    let mut at = root.first_element_child();
+    loop {
+        while let Some(element) = at {
+            #[cfg(test)]
+            tests::count_step();
+            let known = compound.found.get(element.id());
+            if known == Some(true) || holds_at(compound, rest, element, walk) {
+                for ancestor in successors(Some(parent), |&node| {
+                    if node == root { None } else { node.parent_element() }
+                }) {
+                    compound.found.set(ancestor.id(), true);
+                }
+                return true;
+            }
+            at = if known.is_none() {
+                parent = element;
+                element.first_element_child()
+            } else {
+                element.next_sibling_element()
+            };
+        }
+        compound.found.set(parent.id(), false);
+        if parent == root {
+            return false;
+        }
+        at = parent.next_sibling_element();
+        let Some(up) = parent.parent_element() else { return false };
+        parent = up;
+    }
+}
+
 /// One component of a compound selector that is matched component by component.
 enum Part<'s> {
     /// `:is()` or `:where()`, or `:not()` when `negated`.
@@ -401,6 +541,9 @@ enum Part<'s> {
         negated: bool,
         members: Vec<Complex<'s>>,
     },
+    /// `:has()` with its relative selectors.
+    Has(Vec<Complex<'s>>),
+    NthOf(NthOf<'s>),
     /// A counting pseudo-class, as a selector of its own so that it can be matched alone.
     Counting(Selector<ScrapeSelector>),
     Simple(Simple<'s>),
@@ -408,17 +551,30 @@ enum Part<'s> {
 
 impl<'s> Part<'s> {
     /// `None` for a component that is matched only as part of its whole compound.
-    fn new(component: &'s Component<ScrapeSelector>, counts: &mut Counts<'s>) -> Option<Self> {
-        let mut members = |list: &'s [Selector<ScrapeSelector>]| {
-            list.iter().map(|selector| complex(selector, counts)).collect()
-        };
+    fn new(component: &'s Component<ScrapeSelector>, counts: &mut Counts) -> Option<Self> {
         Some(match component {
             Component::Is(list) | Component::Where(list) => {
-                Self::List { negated: false, members: members(list.slice()) }
+                Self::List { negated: false, members: complexes(list.slice(), counts) }
             }
             Component::Negation(list) => {
-                Self::List { negated: true, members: members(list.slice()) }
+                Self::List { negated: true, members: complexes(list.slice(), counts) }
             }
+            Component::Has(list) => Self::Has(
+                list.iter()
+                    .map(|relative| {
+                        let mut compounds = complex(&relative.selector, counts);
+                        // The anchor is where the walk comes from.
+                        compounds.pop();
+                        compounds.reverse();
+                        compounds
+                    })
+                    .collect(),
+            ),
+            Component::NthOf(data) => Self::NthOf(NthOf {
+                data: *data.nth_data(),
+                members: complexes(data.selectors(), counts),
+                positions: HashMap::new(),
+            }),
             Component::Nth(_) => Self::Counting(
                 parse_selector(&component.to_css_string()).ok()?.slice().first()?.clone(),
             ),
@@ -426,12 +582,16 @@ impl<'s> Part<'s> {
         })
     }
 
-    fn matches(&mut self, element: ElementWrapper<'_>, walk: &mut Walk<'_, '_>) -> bool {
+    fn matches(&mut self, element: ElementWrapper<'_>, walk: &mut Walk<'_>) -> bool {
         match self {
             Self::List { negated, members } => {
                 members.iter_mut().any(|compounds| matches_from(compounds, element, walk))
                     != *negated
             }
+            Self::Has(relatives) => {
+                relatives.iter_mut().any(|compounds| leads_to(compounds, element, walk))
+            }
+            Self::NthOf(nth_of) => nth_of.matches(element, walk),
             Self::Counting(selector) => matches_compound_selector(
                 &mut selector.iter(),
                 element,
@@ -440,6 +600,55 @@ impl<'s> Part<'s> {
             )
             .to_bool(false),
             Self::Simple(simple) => simple.matches(element, &mut walk.context),
+        }
+    }
+}
+
+fn complexes<'s>(
+    selectors: &'s [Selector<ScrapeSelector>],
+    counts: &mut Counts,
+) -> Vec<Complex<'s>> {
+    selectors.iter().map(|selector| complex(selector, counts)).collect()
+}
+
+/// `:nth-child(An+B of S)` or `:nth-last-child()` with `of S`.
+struct NthOf<'s> {
+    data: NthSelectorData,
+    members: Vec<Complex<'s>>,
+    /// For every sibling counted so far: how many match `S` up to and including it, and whether
+    /// it does itself.
+    positions: HashMap<NodeId, (i32, bool)>,
+}
+
+impl NthOf<'_> {
+    fn matches(&mut self, element: ElementWrapper<'_>, walk: &mut Walk<'_>) -> bool {
+        let counted = self.positions.get(&element.id()).copied();
+        let (position, listed) = counted.unwrap_or_else(|| self.count(element, walk));
+        listed && self.data.an_plus_b.matches_index(position)
+    }
+
+    /// Numbers the siblings from the last one counted, or from the edge, up to `element`.
+    fn count(&mut self, element: ElementWrapper<'_>, walk: &mut Walk<'_>) -> (i32, bool) {
+        let (back, on): (Step<'_>, Step<'_>) = steps_from(self.data.ty.is_from_end());
+        let mut first = element;
+        let mut position = 0;
+        while let Some(previous) = back(&first) {
+            if let Some(&(before, _)) = self.positions.get(&previous.id()) {
+                position = before;
+                break;
+            }
+            first = previous;
+        }
+
+        let mut at = first;
+        loop {
+            let listed = self.members.iter_mut().any(|compounds| matches_from(compounds, at, walk));
+            position += i32::from(listed);
+            self.positions.insert(at.id(), (position, listed));
+            match on(&at) {
+                Some(next) if at != element => at = next,
+                _ => return (position, listed),
+            }
         }
     }
 }
@@ -651,7 +860,7 @@ mod tests {
                     let pseudo = rng.pick(&["nth-child", "nth-last-child"]);
                     write!(out, ":{pseudo}(odd of {})", list(rng, depth - 1)).unwrap();
                 }
-                Some(_) => write!(out, ":has(> {})", complex_text(rng, 0)).unwrap(),
+                Some(_) => write!(out, ":has({})", relative_list(rng, depth - 1)).unwrap(),
             }
         }
         out
@@ -675,6 +884,18 @@ mod tests {
         out
     }
 
+    fn relative_list(rng: &mut Rng, depth: usize) -> String {
+        let mut out = String::new();
+        for _ in 0..=rng.below(5) / 4 {
+            if !out.is_empty() {
+                out += ", ";
+            }
+            out += rng.pick(&["", "> ", "+ ", "~ "]);
+            out += &complex_text(rng, depth);
+        }
+        out
+    }
+
     fn element_ids(doc: &Document) -> Vec<NodeId> {
         doc.nodes().filter(|(_, node)| node.kind.is_element()).map(|(id, _)| id).collect()
     }
@@ -682,7 +903,7 @@ mod tests {
     #[test]
     fn test_matcher_agrees_with_matching_one_element_at_a_time() {
         let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
-        let (mut queries, mut hits, mut split) = (0, 0, 0);
+        let (mut queries, mut hits, mut split, mut has_hits) = (0, 0, 0, 0);
         for _ in 0..600 {
             let mut html = String::new();
             tree(&mut rng, 4, &mut html);
@@ -695,6 +916,13 @@ mod tests {
                 let query = list(&mut rng, 2);
                 // Too many combinators or a `:has()` inside `:has()`.
                 let Ok(selectors) = parse_selector(&query) else { continue };
+                // What a walk remembers must not depend on the order it is asked in.
+                let mut ids = ids.clone();
+                if rng.below(2) == 0 {
+                    for last in (1..ids.len()).rev() {
+                        ids.swap(last, rng.below(last + 1));
+                    }
+                }
                 let scope =
                     (rng.below(2) == 0 && !ids.is_empty()).then(|| ids[rng.below(ids.len())]);
                 let mut matcher = Matcher::new(doc, &selectors, scope);
@@ -707,11 +935,49 @@ mod tests {
                         matches_selector_with_caches(doc, id, &selectors, scope, &mut caches);
                     assert_eq!(matcher.matches(id), expected, "{query}\n{html}\n{id:?}");
                     hits += usize::from(expected);
+                    has_hits += usize::from(expected && query.contains(":has("));
                 }
                 queries += 1;
             }
         }
-        assert!(queries > 5000 && hits > 5000 && split > 500, "{queries} {hits} {split}");
+        assert!(
+            queries > 5000 && hits > 5000 && split > 500 && has_hits > 100,
+            "{queries} {hits} {split} {has_hits}"
+        );
+    }
+
+    #[test]
+    fn test_a_hit_after_finished_subtrees_answers_only_its_ancestors() {
+        let html = "<main><div><section><p></p></section><section><p></p><i></i></\
+                    section><section><p><b></b></p></section><section><p></p></section></div></\
+                    main>";
+        let soup = Soup::parse(html);
+        let doc = soup.document();
+
+        for query in [
+            ":has(b)",
+            ":has(p b)",
+            ":has(> p > b)",
+            "section:has(~ section b)",
+            "section:has(+ section > p b)",
+            ":has(~ section > p > b)",
+            "p:has(> b) i, :has(i + p)",
+        ] {
+            let selectors = parse_selector(query).unwrap();
+            for reversed in [false, true] {
+                let mut ids = element_ids(doc);
+                if reversed {
+                    ids.reverse();
+                }
+                let mut matcher = Matcher::new(doc, &selectors, None);
+                let mut caches = SelectorCaches::default();
+                for id in ids {
+                    let expected =
+                        matches_selector_with_caches(doc, id, &selectors, None, &mut caches);
+                    assert_eq!(matcher.matches(id), expected, "{query} {id:?}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -734,17 +1000,60 @@ mod tests {
     /// number of elements.
     fn steps(html: &str, selector: &str) -> (usize, usize) {
         let soup = Soup::parse(html);
-        let doc = soup.document();
+        let ids = element_ids(soup.document());
+        steps_over(soup.document(), selector, &ids)
+    }
+
+    fn steps_over(doc: &Document, selector: &str, ids: &[NodeId]) -> (usize, usize) {
         let selectors = parse_selector(selector).unwrap();
-        let ids = element_ids(doc);
         let mut matcher = Matcher::new(doc, &selectors, None);
 
         STEPS.set(0);
         SIBLING_STEPS.set(0);
-        for &id in &ids {
+        for &id in ids {
             matcher.matches(id);
         }
         (STEPS.get() + SIBLING_STEPS.get(), ids.len())
+    }
+
+    #[test]
+    fn test_steps_of_has_and_of_s_grow_with_the_number_of_elements_only() {
+        let siblings = format!("<h1></h1>{}<p><a></a></p><h1></h1>", "<p></p>".repeat(2000));
+        let nested = format!("{}{}", "<div>".repeat(400), "<p></p>".repeat(2000));
+        let wide = format!("{}<h2></h2>", "<section><p></p></section>".repeat(1000));
+
+        for (html, selector, compounds) in [
+            (&siblings, "p:nth-child(2 of h1 ~ p)", 3),
+            (&siblings, ":is(h1 ~ p):has(a)", 4),
+            (&siblings, "p:has(~ h1)", 2),
+            (&siblings, "p:is(h1 ~ p):nth-child(1 of p)", 4),
+            (&siblings, "p:nth-last-child(1 of h1 ~ p:has(~ h1))", 4),
+            (&siblings, "p:has(~ p a)", 3),
+            (&siblings, "p:has(~ h2 ~ h1)", 3),
+            (&siblings, "p:has(+ p ~ h2)", 3),
+            (&siblings, "p:has(~ p + h2)", 3),
+            (&nested, "div:has(h2)", 2),
+            (&nested, "div:has(> p ~ h2)", 3),
+            (&nested, "div:has(div div h2)", 4),
+            (&nested, "div:has(div > p + h2)", 4),
+            (&nested, "div:has(zz p)", 3),
+            (&nested, "p:nth-child(2 of div p)", 3),
+            (&wide, "section:has(~ h2)", 2),
+            (&wide, ":has(~ section p)", 3),
+            (&wide, ":has(section ~ section > p)", 4),
+            (&wide, "section:nth-child(2 of :has(p))", 3),
+        ] {
+            let soup = Soup::parse(html);
+            let mut ids = element_ids(soup.document());
+            for order in ["forward", "backward"] {
+                let (steps, elements) = steps_over(soup.document(), selector, &ids);
+                assert!(
+                    steps <= 6 * compounds * elements,
+                    "{selector} {order}: {steps} for {elements}"
+                );
+                ids.reverse();
+            }
+        }
     }
 
     #[test]
@@ -803,6 +1112,49 @@ mod tests {
     }
 
     #[test]
+    fn test_only_a_plain_of_s_leaves_one_element_to_the_selectors_crate() {
+        let needs =
+            |selector| parse_selector(selector).unwrap().slice().iter().any(needs_matcher_for_one);
+
+        for selector in
+            [":nth-child(2 of .a)", ":not(:nth-last-child(odd of p:not(.b), [c]))", "p:first-child"]
+        {
+            assert!(!needs(selector), "{selector}");
+        }
+        for selector in [
+            "a b",
+            ":has(a)",
+            ":is(p:has(a))",
+            ":nth-child(2 of a b)",
+            ":nth-child(2 of :has(a))",
+            ":nth-child(2 of :is(:first-of-type))",
+            ":nth-child(2 of :nth-child(1 of p))",
+            ":is(:nth-child(2 of h1 ~ p))",
+        ] {
+            assert!(needs(selector), "{selector}");
+        }
+    }
+
+    #[test]
+    fn test_of_s_counts_no_further_than_the_element() {
+        let soup = Soup::parse(&"<p></p>".repeat(2000));
+        let doc = soup.document();
+        let ids = element_ids(doc);
+        let paragraphs: Vec<_> = ids
+            .into_iter()
+            .filter(|&id| ElementWrapper::new(doc, id).tag_name() == Some("p"))
+            .collect();
+
+        for (selector, at) in [
+            ("p:nth-child(1 of p)", paragraphs[0]),
+            ("p:nth-last-child(1 of p)", paragraphs[paragraphs.len() - 1]),
+        ] {
+            let (steps, _) = steps_over(doc, selector, &[at]);
+            assert!(steps <= 4, "{selector}: {steps}");
+        }
+    }
+
+    #[test]
     fn test_members_of_a_list_count_the_siblings_together() {
         let html = "<p></p>".repeat(2000);
 
@@ -842,6 +1194,44 @@ mod tests {
                 assert!(soup.find_all(&selector).is_ok(), "{selector}");
             }
             assert_eq!(soup.find_all(&chains(MAX_COMBINATORS)[0]).unwrap().len(), 10);
+        });
+    }
+
+    #[test]
+    fn test_has_with_the_most_combinators_matches_on_a_small_stack() {
+        on_a_small_stack(|| {
+            let nested = "<div>".repeat(MAX_COMBINATORS + 10);
+            let siblings = "<p></p>".repeat(MAX_COMBINATORS + 10);
+
+            for (html, tag, combinator) in [
+                (&nested, "div", " "),
+                (&nested, "div", " > "),
+                (&siblings, "p", " + "),
+                (&siblings, "p", " ~ "),
+            ] {
+                let chain = vec![tag; MAX_COMBINATORS].join(combinator);
+                let selector = format!("{tag}:has({} {chain})", combinator.trim());
+
+                let found = Soup::parse(html).find_all(&selector).unwrap().len();
+
+                assert_eq!(found, 10, "{combinator:?}");
+            }
+        });
+    }
+
+    #[test]
+    fn test_the_deepest_nesting_of_of_s_matches_on_a_small_stack() {
+        on_a_small_stack(|| {
+            let nest = |levels: usize| {
+                format!("{}p{}", ":nth-child(1 of ".repeat(levels), ")".repeat(levels))
+            };
+            let deepest =
+                (1..1000).take_while(|&levels| parse_selector(&nest(levels)).is_ok()).last();
+            let soup = Soup::parse("<p></p><p></p>");
+
+            let found = soup.find_all(&nest(deepest.unwrap())).unwrap();
+
+            assert_eq!(found.len(), 1);
         });
     }
 

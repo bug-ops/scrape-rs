@@ -128,7 +128,7 @@ flowchart LR
 **Complexity**: M
 
 ### T-REL-013: Narrow bump script side effects
-- [ ] Replace `cargo update` with `cargo update -w` (workspace only)
+- [x] Replace `cargo update` with `cargo update -w` (workspace only)
 - [ ] Stop swallowing `uv lock` and `pnpm` errors
 - [ ] Optionally update `SECURITY.md` supported version and docs install snippets, or check them in CI
 **Spec reference**: [[spec#FR-REL-018]]
@@ -184,3 +184,19 @@ flowchart LR
 **Dependencies**: T-REL-016
 **Files**: `CONTRIBUTING.md`, `CHANGELOG.md`
 **Complexity**: S
+
+## Change gated-release-cli-records (2026-12-30)
+
+### T-REL-021: Publish only after CI of the tagged commit (#487, #488)
+**Spec reference**: [[spec#FR-REL-028]], [[spec#FR-REL-015]]
+**Acceptance criteria**:
+- [x] The gate script accepts a green run and rejects cancelled, skipped-job and missing runs
+- [x] Every publishing job needs `ci-passed`
+- [x] The three `maturin-action` steps take the locked version
+**Files**: `.github/workflows/{release,python-wheels}.yml`
+
+### T-REL-022: Bump script: workspace lock refresh, next steps, skill versions (#477)
+**Spec reference**: [[spec#FR-REL-017]], [[spec#FR-REL-018]], [[spec#FR-REL-024]]
+**Acceptance criteria**:
+- [x] A dry run and a real run on a scratch copy succeed
+**Files**: `scripts/bump-version.sh`, `CONTRIBUTING.md`

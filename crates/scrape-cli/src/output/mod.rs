@@ -5,12 +5,18 @@ mod csv;
 mod html;
 mod json;
 mod pipe;
+mod record;
 mod text;
 
 use std::io::{self, Write};
 
 pub use self::{
-    bounded::format_within, csv::CsvOutput, html::HtmlOutput, json::JsonOutput, pipe::PipeWriter,
+    bounded::format_within,
+    csv::{CsvOutput, Formulas},
+    html::HtmlOutput,
+    json::JsonOutput,
+    pipe::PipeWriter,
+    record::RecordFormat,
     text::TextOutput,
 };
 use crate::{
@@ -89,12 +95,12 @@ pub trait Output: Sync {
     ) -> io::Result<()> {
         match &matches.selection {
             Selection::Single(ids) => {
-                self.format_single(writer, extractor.results(&matches.soup, ids), context)
+                self.format_single(writer, extractor.results(&matches.page, ids), context)
             }
             Selection::Named(selections) => {
                 let results: Vec<_> = selections
                     .iter()
-                    .map(|(name, ids)| (name.as_str(), extractor.results(&matches.soup, ids)))
+                    .map(|(name, ids)| (name.as_str(), extractor.results(&matches.page, ids)))
                     .collect();
                 self.format_named(writer, &results, context)
             }
@@ -129,22 +135,23 @@ mod fixtures {
 
 #[cfg(test)]
 mod tests {
-    use scrape_core::TextOptions;
-
     use super::{fixtures::context, *};
     use crate::{
         args::NamedSelector,
-        extract::{Capture, Query, Source, tests::RENDERED},
+        document::TextStyle,
+        extract::{Capture, JsonKeys, Query, Source, tests::RENDERED},
         input::Markup,
     };
 
     const TEXT: TextOutput = TextOutput { color: false };
     const JSON: JsonOutput = JsonOutput { pretty: true };
+    const CSV: CsvOutput = CsvOutput { formulas: Formulas::Keep };
+    const ELEMENT: Capture = Capture::Element(JsonKeys::ALL);
     const FORMATS: [(&dyn Output, Capture); 4] = [
         (&TEXT, Capture::Value),
-        (&JSON, Capture::Element),
+        (&JSON, ELEMENT),
         (&HtmlOutput, Capture::Fragment),
-        (&CsvOutput, Capture::Value),
+        (&CSV, Capture::Value),
     ];
 
     /// ESC, BEL, CR, DEL and U+009B as a page can spell them. A reference to U+009B would be read
@@ -167,8 +174,9 @@ mod tests {
             selector: selector.into(),
         });
         let query = if named { Query::named(&selectors) } else { Query::single("p, p\\1b ") };
-        let source = attribute.map_or_else(|| Source::Text(TextOptions::new()), Source::Attribute);
-        let extractor = Extractor { query: query.unwrap(), source, first_only: false, capture };
+        let source =
+            attribute.map_or_else(|| Source::Text(TextStyle::default()), Source::Attribute);
+        let extractor = Extractor { query: query.unwrap(), source, limit: None, capture };
         let matches = extractor.extract(Markup::Html, &html).unwrap();
 
         let mut buf = Vec::new();
@@ -203,7 +211,7 @@ mod tests {
 
             assert!(out.contains("\x7f\u{9b}2J"), "{capture:?}: {out:?}");
             // `serde_json` escapes C0 whatever reads it.
-            assert_eq!(out.contains('\x1b'), capture != Capture::Element, "{out:?}");
+            assert_eq!(out.contains('\x1b'), capture != ELEMENT, "{out:?}");
         }
     }
 
@@ -211,7 +219,7 @@ mod tests {
     fn test_escaped_json_holds_the_same_values() {
         let terminal = OutputContext { controls: Controls::Escape, ..context(Some("\u{9b}")) };
         let parsed = |context: &OutputContext<'_>| -> serde_json::Value {
-            serde_json::from_str(&render(&JSON, Capture::Element, None, true, context)).unwrap()
+            serde_json::from_str(&render(&JSON, ELEMENT, None, true, context)).unwrap()
         };
 
         assert_eq!(parsed(&terminal), parsed(&context(Some("\u{9b}"))));
@@ -241,8 +249,8 @@ mod tests {
             for (query, most) in [(Query::single("p"), 1), (Query::named(&columns), 2)] {
                 let extractor = Extractor {
                     query: query.unwrap(),
-                    source: Source::Text(TextOptions::new()),
-                    first_only: false,
+                    source: Source::Text(TextStyle::default()),
+                    limit: None,
                     capture,
                 };
                 let matches = extractor.extract(Markup::Html, &html).unwrap();

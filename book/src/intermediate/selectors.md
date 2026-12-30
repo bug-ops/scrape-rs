@@ -179,7 +179,7 @@ assert_eq!(soup.find_all(":is(ul, ol) > li")?.len(), 3);
 
 The lists inside these pseudo-classes are **strict**: one invalid item makes the whole selector invalid, so a typo never reads as "no match". `:has()` cannot be nested inside another `:has()`.
 
-> **Note.** The time a selector with `:has()` takes can grow faster than quadratically with the number of elements, above all with sibling combinators inside it. Weigh that before accepting selectors from untrusted input.
+> **Note.** Within one query, combinators, counting pseudo-classes, `:has()` and `of S` do not walk the tree again for every element. What a query has found out is not kept for the next one: calling `Tag::find*`, `select*`, `matches` or `closest` on every element of a long list of siblings takes quadratic time with `+`, `~`, `:has()` or `:nth-child()`. `:-scrape-contains()` costs the number of nodes times their depth. Weigh that before accepting selectors from untrusted input.
 
 ## Form states and language
 

@@ -102,8 +102,7 @@ impl Default for Document {
 impl DocumentImpl<Building> {
     /// Creates a new empty document in building state.
     ///
-    /// The default capacity is 256 nodes, which is sufficient for typical HTML pages
-    /// and reduces reallocations during parsing.
+    /// The default capacity is 256 nodes.
     #[must_use]
     pub fn new() -> Self {
         Self::with_capacity(256)
@@ -806,9 +805,6 @@ element_iter!(
     /// Created by [`ChildrenIter::elements`].
     ChildrenIter => ElementChildrenIter,
     /// Returns an iterator over only element children (skipping text/comment nodes).
-    ///
-    /// This is more efficient than using `.filter()` externally because
-    /// it avoids closure overhead and can be specialized.
     ///
     /// # Examples
     ///

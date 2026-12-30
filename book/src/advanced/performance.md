@@ -90,7 +90,7 @@ assert_eq!(longest, 5);
 
 ## 9. Know the costly selectors
 
-Combinators and counting pseudo-classes such as `:nth-of-type()` cost time in proportion to the number of elements, also together, except inside `:has()` and for combinators inside `:nth-child(.. of S)`. `:has()` can grow faster than quadratically with the number of elements, above all with sibling combinators inside it, a combinator inside `of S` takes quadratic time, and `:-scrape-contains()` grows with nodes times depth. See [CSS Selector Support](../intermediate/selectors.md#relational-and-logical-pseudo-classes).
+Within one query, combinators, counting pseudo-classes such as `:nth-of-type()`, `:has()` and `of S` cost time in proportion to the number of elements, also together. `:-scrape-contains()` grows with nodes times depth. A `Tag` method starts over on each call, so calling `Tag::find*`, `select*`, `matches` or `closest` once per element of a long list of siblings takes quadratic time with `+`, `~`, `:has()` or `:nth-child()`: prefer one query over the whole document. See [CSS Selector Support](../intermediate/selectors.md#relational-and-logical-pseudo-classes).
 
 ## 10. Build and ship for speed
 

@@ -7,14 +7,8 @@ use std::borrow::Cow;
 
 /// Escapes special characters for HTML text content.
 ///
-/// Returns borrowed input when no escaping is needed (common case),
-/// avoiding allocation overhead. Only `&`, `<`, and `>` are escaped.
-///
-/// # Performance
-///
-/// This function uses a fast-path check to avoid allocation when the input
-/// contains no special characters. In typical HTML content, 80-90% of text
-/// nodes require no escaping.
+/// Returns borrowed input when no escaping is needed, without allocating.
+/// Only `&`, `<`, and `>` are escaped.
 ///
 /// # Examples
 ///
@@ -53,13 +47,8 @@ pub fn escape_text(s: &str) -> Cow<'_, str> {
 
 /// Escapes special characters for HTML attribute values.
 ///
-/// Returns borrowed input when no escaping is needed (common case),
-/// avoiding allocation overhead. Escapes `&`, `"`, `<`, and `>`.
-///
-/// # Performance
-///
-/// Similar to [`escape_text`], uses a fast-path check to avoid allocation
-/// for attribute values without special characters.
+/// Returns borrowed input when no escaping is needed, without allocating.
+/// Escapes `&`, `"`, `<`, and `>`.
 ///
 /// # Examples
 ///

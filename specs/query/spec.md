@@ -304,7 +304,7 @@ WHEN `Tag::matches(selector)` or `Tag::matches_compiled(selector)` is called, TH
 **Verified by**: `tests/accept_batch342_tag_api.rs`
 
 ### FR-QRY-040: Relational and list pseudo-classes
-WHEN `:has()`, `:is()`, `:where()` or `:nth-child(.. of S)` is matched THE SYSTEM SHALL follow CSS semantics and specificity, and the indexed fast path SHALL NOT take an id or class from a nested list. The cost of `:has()` and `of S` is documented in the `CompiledSelector` rustdoc.
+WHEN `:has()`, `:is()`, `:where()` or `:nth-child(.. of S)` is matched THE SYSTEM SHALL follow CSS semantics and specificity, and the indexed fast path SHALL NOT take an id or class from a nested list. Within one query, matching `:has()` and `of S` SHALL take time in proportion to the number of elements (FR-QRY-046); the costs that remain (a new evaluation for every per-element call, `:-scrape-contains()`) are documented in the `CompiledSelector` rustdoc and the book.
 **Priority**: must
 **Source**: `crates/scrape-core/src/query/selector.rs`, `query/compiled.rs`
 **Verified by**: `crates/scrape-core/tests/accept_363.rs`
@@ -339,11 +339,11 @@ WHEN a selector runs on a document from `parse_xml` THE SYSTEM SHALL compare typ
 **Source**: `crates/scrape-core/src/query/{pseudo,find}.rs`
 **Verified by**: `crates/scrape-core/tests/accept_447_xml.rs`
 
-### FR-QRY-046: Matching time of combinators and counting pseudo-classes
-WHEN a selector with combinators, also inside `:is()`, `:where()` or `:not()`, is matched against many elements THE SYSTEM SHALL evaluate each compound selector at most once per element, keeping at most 64 bytes per node for these answers. For counting pseudo-classes (`:nth-*`, `*-of-type`), also left of a combinator, THE SYSTEM SHALL walk each group of siblings once for each way of counting, shared by all selectors of the list (each written `of S` being a way of its own), so that the time stays linear in the number of elements. Exempt are what is inside `:has()`, combinators inside `:nth-child(.. of S)`, and lists with combinators in the same compound selector as one of these two.
+### FR-QRY-046: Matching time of combinators, counting and relational pseudo-classes
+WHEN a selector with combinators, also inside `:is()`, `:where()`, `:not()`, `:has()` or `:nth-child(.. of S)`, is matched against many elements within one query THE SYSTEM SHALL evaluate each compound selector at most once per element, keeping at most 64 bytes per node for these answers. For counting pseudo-classes (`:nth-*`, `*-of-type`, `of S`) it SHALL walk each group of siblings once for each way of counting, shared by all selectors of the list, so that the time stays linear in the number of elements. `:has()` SHALL be evaluated without recursion on tree depth or sibling count. Answers are not kept between calls: `Tag::find*`, `select*`, `matches` or `closest` called once per element start over each time, and `:-scrape-contains()` costs the number of nodes times the depth.
 **Priority**: must
-**Source**: `crates/scrape-core/src/query/matcher.rs`
-**Verified by**: `query/matcher.rs` tests (step counts that include sibling steps, and a differential test against matching one element at a time)
+**Source**: `crates/scrape-core/src/query/{matcher,selector}.rs`
+**Verified by**: `query/matcher.rs` tests (step counts, small stack, differential test against matching one element at a time); `crates/scrape-core/tests/accept_selector_scaling*.rs`
 
 ### FR-QRY-047: Combinator limit
 WHEN a selector string has more than 256 combinators in total, counted over all selectors of the list and those nested in them (`:has()` included), THE SYSTEM SHALL fail with `QueryError::InvalidSelector`.

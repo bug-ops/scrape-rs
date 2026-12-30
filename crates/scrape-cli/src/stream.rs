@@ -7,10 +7,12 @@ use std::{
     sync::mpsc,
 };
 
-use anyhow::{Context, Result};
-use scrape_core::{StreamingConfig, StreamingSoup, state};
+use scrape_core::{Error, StreamingConfig, StreamingSoup, state};
 
-use crate::extract::{Extraction, Query};
+use crate::{
+    extract::{Extraction, Query},
+    failure::Failure,
+};
 
 /// Bytes read at a time; the matches of one chunk are all that is held back.
 const CHUNK_LEN: usize = 64 * 1024;
@@ -23,7 +25,15 @@ pub enum StreamError {
     Output(io::Error),
     /// This input cannot be read or parsed.
     #[error(transparent)]
-    Input(#[from] anyhow::Error),
+    Input(#[from] Failure),
+}
+
+/// A streaming error over one input.
+fn input_failure(error: Error) -> Failure {
+    match error {
+        Error::StreamingMemoryLimit { .. } => Failure::Limit(error.into()),
+        other => Failure::input(other),
+    }
 }
 
 /// How streaming one input ended without an error.
@@ -47,13 +57,18 @@ impl<'a> Stream<'a> {
     ///
     /// # Errors
     ///
-    /// Returns an error if the selector is invalid or the streaming parser does not support it.
-    pub fn new(selector: &'a str, attribute: &'a str) -> Result<Self> {
+    /// Returns [`Failure::Selector`] if the selector is invalid or the streaming parser does not
+    /// support it.
+    pub fn new(selector: &'a str, attribute: &'a str) -> Result<Self, Failure> {
         Query::single(selector)?;
         let stream = Self { selector, attribute };
-        stream
-            .parser(mpsc::channel().0)
-            .with_context(|| format!("the selector '{selector}' is not supported with --stream"))?;
+        if let Err(error) = stream.parser(mpsc::channel().0) {
+            let message = format!(
+                "the selector '{selector}' is not supported with --stream: {:#}",
+                anyhow::Error::from(error)
+            );
+            return Err(Failure::selector(selector, message, None));
+        }
         Ok(stream)
     }
 
@@ -88,7 +103,7 @@ impl<'a> Stream<'a> {
         emit: &mut dyn FnMut(&[Extraction]) -> io::Result<ControlFlow<()>>,
     ) -> Result<Streamed, StreamError> {
         let (sender, values) = mpsc::channel();
-        let mut parser = self.parser(sender).map_err(anyhow::Error::from)?;
+        let mut parser = self.parser(sender).map_err(input_failure)?;
         let mut found = false;
         let mut drain = || {
             let batch: Vec<_> =
@@ -108,7 +123,7 @@ impl<'a> Stream<'a> {
                 Ok(0) => break,
                 Ok(len) => pending + len,
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-                Err(e) => return Err(anyhow::Error::from(e).into()),
+                Err(e) => return Err(Failure::input(e).into()),
             };
             // The parser would replace bytes that are not UTF-8, so only checked ones reach it.
             let (valid, invalid) = match str::from_utf8(&chunk[..len]) {
@@ -117,7 +132,7 @@ impl<'a> Stream<'a> {
             };
             let written = parser.write(&chunk[..valid]);
             let flow = drain()?;
-            written.map_err(anyhow::Error::from)?;
+            written.map_err(input_failure)?;
             if flow.is_break() {
                 return Ok(Streamed::Stopped);
             }
@@ -132,7 +147,7 @@ impl<'a> Stream<'a> {
         }
         let ended = parser.end();
         let flow = drain()?;
-        ended.map_err(anyhow::Error::from)?;
+        ended.map_err(input_failure)?;
 
         Ok(if flow.is_break() { Streamed::Stopped } else { Streamed::Complete { found } })
     }
@@ -141,7 +156,7 @@ impl<'a> Stream<'a> {
 /// Worded as the error of [`io::Read::read_to_string`], which reads a document.
 fn not_utf8() -> StreamError {
     let error = io::Error::new(ErrorKind::InvalidData, "stream did not contain valid UTF-8");
-    StreamError::Input(error.into())
+    StreamError::Input(Failure::input(error))
 }
 
 #[cfg(test)]
@@ -274,5 +289,12 @@ mod tests {
         for selector in ["[[[", "input:checked", ":is(a, p)"] {
             assert!(Stream::new(selector, "href").is_err(), "{selector}");
         }
+    }
+
+    #[test]
+    fn test_the_memory_limit_is_a_limit_failure() {
+        let limit = input_failure(Error::StreamingMemoryLimit { max_memory: 1 });
+
+        assert_matches!(limit, Failure::Limit(_));
     }
 }

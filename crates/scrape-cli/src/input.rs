@@ -2,14 +2,13 @@
 
 use std::{fs, io, path::Path};
 
-use anyhow::Result;
 #[cfg(feature = "url")]
 use encoding_rs::{Encoding, REPLACEMENT, UTF_8};
 #[cfg(feature = "url")]
 use scrape_core::EncodingSource;
 use scrape_core::{DecodeOptions, EncodingReport, ParseError, Soup, SoupConfig};
 
-use crate::extract::{Extractor, Matches};
+use crate::failure::Failure;
 #[cfg(feature = "url")]
 use crate::fetch::Page;
 
@@ -135,6 +134,16 @@ pub enum PageError {
 }
 
 #[cfg(feature = "url")]
+impl From<PageError> for Failure {
+    fn from(error: PageError) -> Self {
+        match error {
+            PageError::Parse(error) => Self::parse(error),
+            other => Self::input(other),
+        }
+    }
+}
+
+#[cfg(feature = "url")]
 fn parse_html_page(
     body: &[u8],
     label: Option<&str>,
@@ -183,74 +192,63 @@ pub enum Decoding<'a> {
     Detect(DecodeOptions<'a>),
 }
 
-/// What was taken from one input.
+/// The document of one input.
 #[derive(Debug)]
-pub struct Extracted {
-    /// What the query found.
-    pub matches: Matches,
+pub struct Input {
+    /// The parsed document.
+    pub soup: Soup,
     /// How the input was decoded, if its encoding was detected.
     pub encoding: Option<EncodingReport>,
 }
 
-impl Extracted {
-    /// Logs how `input` was decoded. Standard output never carries the encoding.
-    pub fn log_encoding(&self, input: &str) {
-        if let Some(report) = self.encoding {
-            log_encoding(input, report);
-        }
-    }
-}
-
 impl Decoding<'_> {
-    /// Reads, decodes and queries the file at `path`.
+    /// Reads, decodes and parses the file at `path`.
     ///
     /// # Errors
     ///
-    /// Returns an error if the file cannot be read, is not UTF-8 without detection, or exceeds
-    /// the parser limits.
-    pub fn extract_file(self, extractor: &Extractor<'_>, path: &Path) -> Result<Extracted> {
+    /// Returns [`Failure::Input`] if the file cannot be read or is not UTF-8 without detection,
+    /// and [`Failure::Limit`] if it exceeds the parser limits.
+    pub fn read_file(self, path: &Path) -> Result<Input, Failure> {
         match self {
-            Self::Utf8(markup) => extract_text(extractor, markup, &fs::read_to_string(path)?),
-            Self::Detect(options) => extract_bytes(extractor, &fs::read(path)?, &options),
+            Self::Utf8(markup) => {
+                parse_text(markup, &fs::read_to_string(path).map_err(Failure::input)?)
+            }
+            Self::Detect(options) => {
+                parse_bytes(&fs::read(path).map_err(Failure::input)?, &options)
+            }
         }
     }
 
-    /// Reads `input` to its end, decodes and queries it.
+    /// Reads `input` to its end, decodes and parses it.
     ///
     /// # Errors
     ///
-    /// Same as [`extract_file`](Self::extract_file).
-    pub fn extract_reader(
-        self,
-        extractor: &Extractor<'_>,
-        mut input: impl io::Read,
-    ) -> Result<Extracted> {
+    /// Same as [`read_file`](Self::read_file).
+    pub fn read(self, mut input: impl io::Read) -> Result<Input, Failure> {
         match self {
             Self::Utf8(markup) => {
                 let mut text = String::new();
-                input.read_to_string(&mut text)?;
-                extract_text(extractor, markup, &text)
+                input.read_to_string(&mut text).map_err(Failure::input)?;
+                parse_text(markup, &text)
             }
             Self::Detect(options) => {
                 let mut bytes = Vec::new();
-                input.read_to_end(&mut bytes)?;
-                extract_bytes(extractor, &bytes, &options)
+                input.read_to_end(&mut bytes).map_err(Failure::input)?;
+                parse_bytes(&bytes, &options)
             }
         }
     }
 }
 
-fn extract_text(extractor: &Extractor<'_>, markup: Markup, text: &str) -> Result<Extracted> {
-    Ok(Extracted { matches: extractor.extract(markup, text)?, encoding: None })
+fn parse_text(markup: Markup, text: &str) -> Result<Input, Failure> {
+    let soup = markup.parse(text).map_err(Failure::parse)?;
+    Ok(Input { soup, encoding: None })
 }
 
-fn extract_bytes(
-    extractor: &Extractor<'_>,
-    bytes: &[u8],
-    options: &DecodeOptions<'_>,
-) -> Result<Extracted> {
-    let (soup, report) = Soup::parse_bytes(bytes, options, SoupConfig::default())?;
-    Ok(Extracted { matches: extractor.query_document(soup), encoding: Some(report) })
+fn parse_bytes(bytes: &[u8], options: &DecodeOptions<'_>) -> Result<Input, Failure> {
+    let (soup, report) =
+        Soup::parse_bytes(bytes, options, SoupConfig::default()).map_err(Failure::parse)?;
+    Ok(Input { soup, encoding: Some(report) })
 }
 
 #[cfg(all(test, feature = "url"))]
@@ -259,7 +257,11 @@ mod tests {
 
     #[test]
     fn test_unsupported_charset_message_cuts_the_label() {
-        let page = Page { body: b"caf\xe9".to_vec(), charset: Some("x".repeat(100)) };
+        let page = Page {
+            body: b"caf\xe9".to_vec(),
+            charset: Some("x".repeat(100)),
+            address: ureq::http::Uri::from_static("http://h/"),
+        };
 
         let Err(error) = Markup::Html.parse_page(&page, None) else {
             panic!("an unknown charset over bytes that are not UTF-8 is an error");

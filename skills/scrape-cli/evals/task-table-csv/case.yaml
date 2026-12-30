@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: task-table-csv
+context:
+  scaffold_script: fixture.sh

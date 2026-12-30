@@ -143,6 +143,21 @@ def test_element_reads_and_edits():
     assert out == b'<div id="a&amp;b"><b>t&lt;c&gt;</div><u></u>y'
 
 
+def test_edit_of_an_element_without_an_end_tag_raises():
+    soup = StreamingSoup()
+    soup.on_element("li", lambda el: el.remove())
+
+    with pytest.raises(RuntimeError, match="<li>"):
+        soup.write(b"<ul><li>a<li>b</ul>")
+
+    soup = StreamingSoup()
+    soup.on_element("p", lambda el: el.append("x"))
+    soup.write(b"<p>a")
+
+    with pytest.raises(RuntimeError, match="<p>"):
+        soup.end()
+
+
 def test_default_memory_limit_is_the_core_one():
     signature = inspect.signature(StreamingSoup)
     assert signature.parameters["max_memory"].default == 64 * 1024 * 1024

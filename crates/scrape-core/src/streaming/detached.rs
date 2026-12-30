@@ -63,7 +63,7 @@ pub(super) enum Edit {
 /// # Ok::<(), scrape_core::Error>(())
 /// ```
 ///
-/// The applied edits have the same limits on
+/// The applied edits need the end tag of the element as direct ones do, see
 /// [elements without an end tag](super::StreamingElement#elements-without-an-end-tag).
 #[derive(Debug)]
 pub struct DetachedElement {

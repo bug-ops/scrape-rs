@@ -48,7 +48,6 @@ impl SelectorExplanation {
     /// # Performance
     ///
     /// This function is O(n) where n is the selector length.
-    /// Target: <1ms for typical selectors.
     #[must_use]
     pub fn analyze(selector: &CompiledSelector) -> Self {
         let specificity = calculate_specificity(selector);

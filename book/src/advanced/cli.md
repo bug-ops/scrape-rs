@@ -41,7 +41,7 @@ curl -s https://example.com | scrape title
 
 By default the output is the **text** of each match, one per line.
 
-A page can contain control characters that would drive your terminal. When standard output or standard error is a terminal, `scrape` shows them escaped (`\x1b`, or `\u001b` inside JSON), carriage returns included; tabs and newlines are kept. Pipes and files receive the bytes unchanged.
+A page can contain control characters that would drive your terminal, and Unicode bidirectional controls that would reorder what you read. When standard output or standard error is a terminal, `scrape` shows them escaped (`\x1b` and `\u{202e}`, or `\u001b` and `\u202e` inside JSON), carriage returns included; tabs and newlines are kept. Pipes and files receive the bytes unchanged.
 
 ## Step 2: attributes and the first match
 
@@ -73,9 +73,12 @@ scrape -o json -1 '.price' page.html
 # [{"attrs":{"class":"price"},"html":"<span class=\"price\">$19.99</span>","text":"$19.99"}]
 
 scrape -o json -p -1 '.price' page.html     # -p / --pretty: indented
+
+scrape -o json --json-keys attrs,text -1 '.price' page.html
+# [{"attrs":{"class":"price"},"text":"$19.99"}]
 ```
 
-Every JSON match is an object with three keys:
+Every JSON match is an object with three keys. `--json-keys` keeps only the ones you list; the others are not computed:
 
 | Key | Value |
 |-----|-------|
@@ -99,6 +102,17 @@ scrape -1 --separator ' | ' --strip 'li.product' page.html
 
 Both apply to text, JSON, and CSV output. They cannot be combined with `-a`, `-o html`, `-i`, or `--explain`.
 
+### Leave text out
+
+The text of an element includes that of every descendant, `script`, `style` and hidden elements too. `--exclude` leaves the text of matching descendants out:
+
+```bash
+scrape -1 --strip --exclude '.price' 'li.product' page.html
+# Widget
+```
+
+The matched element itself is never left out, and attributes and markup are not changed, so `--exclude` cannot be combined with `-a`, `-o html`, `--stream`, `-i`, or `--explain`.
+
 ## Step 4: extract several fields at once
 
 Name each selector with `-s NAME=SELECTOR` (repeatable). With `-s`, every positional argument is an input file:
@@ -119,7 +133,51 @@ scrape -o json -s name='li.product a' -s price='.price' page.html
 # {"name":[{...}],"price":[{...}]}
 ```
 
-Named output follows the order of the `-s` options, and each name must be unique. CSV pairs the *n*th match of each selector into row *n* and leaves a cell empty when a selector has fewer matches. That works when every record has every field; when a field can be missing, the later values shift up a row, so extract as JSON and join the fields in your own code.
+Named output follows the order of the `-s` options, and each name must be unique. CSV pairs the *n*th match of each selector into row *n* and leaves a cell empty when a selector has fewer matches. That works when every record has every field; when a field can be missing, the later values shift up a row. Use `--each` then.
+
+### One record per match
+
+`--each SELECTOR` prints one record for every match, and reads the `-s` fields inside it:
+
+```bash
+scrape --each li.product -o csv -s name=a -s price=.price -s url=a@href page.html
+# name,price,url
+# Widget,$19.99,/widget
+# Gadget,$24.50,/gadget
+
+scrape --each li.product -o json -s name=a -s sku=:scope@data-sku page.html
+# {"name":"Widget","sku":null}
+# {"name":"Gadget","sku":null}
+```
+
+- `NAME=SELECTOR` is the text of the first match below the record, `NAME=SELECTOR@ATTR` an attribute of it. `:scope`, or nothing before `@ATTR`, is the record itself. The `@ATTR` suffix starts at the last `@` that no backslash precedes.
+- A missing value is `null` in JSON and an empty cell in CSV, so records never shift.
+- Ancestor parts of a field selector may match outside the record, as with `querySelectorAll`: with `--each li`, the field `ul a` finds the link although the `ul` encloses the record.
+- A field selector that contains `:scope`, a backslash or a comment is matched record by record. What it asks about the record, or about what surrounds it, is then worked out again for each one: the sibling combinators `+` and `~`, the `:nth-*` and `of-type` pseudo-classes (`of S` included), `:has()` and `:-scrape-contains()` can take time quadratic in the number of records there. Without `:scope` every field selector is matched once per document.
+
+`--each` needs `-s` and `-o json` or `-o csv`. JSON prints one object per line (`-p` indents them); CSV prints a header and one row per record. `-1` and `--limit` count records, and `--strip`, `--separator` and `--exclude` apply to text fields. A run without records exits with `1`: JSON prints nothing, CSV the header only. A record whose fields are all missing still counts.
+
+### Limit the matches
+
+`--limit N` returns at most `N` matches of each selector per input:
+
+```bash
+scrape --limit 2 -a href a page.html
+# /widget
+# /gadget
+```
+
+### Records and lines
+
+With `-s`, or when file names are shown, each text line is `name: value` or `file: value`. So that a value cannot start a line of its own, line breaks in it are printed as `\n`, `\r`, `\x0b`, `\x0c`, `\x1c` to `\x1e`, `\x85`, `\u{2028}` and `\u{2029}`, in pipes too. A backslash in the page is not escaped, so the escaped form is ambiguous: read exact values from JSON. Lines without a label, and `-0` output, are not changed.
+
+Only JSON and CSV keep records apart. `-o html` marks files with `<!-- file -->` comments that the markup of a page can imitate.
+
+### Formulas in CSV
+
+A cell that starts with `=`, `+`, `-` or `@` is evaluated as a formula by spreadsheet programs, and page content can make such cells. `--escape-formulas` puts `'` before every cell, header and file name that starts with one of these, their full-width forms, a tab or a line break; negative numbers are escaped too. It also puts `'` before such a sign or a tab that follows a `;` or a line break inside a cell, since a program that uses `;` as its list separator splits there. Quotes, spaces, NUL and byte order marks before a sign do not hide it, because a program may drop them: the `'` goes in front of them. It is off by default.
+
+The output is comma separated: import it as such. The option does not cover an import that splits cells at another character, such as a tab or `|`.
 
 ## Step 5: many files at once
 
@@ -146,6 +204,8 @@ scrape -o json h1 page.html page2.html
 ```
 
 With `-o csv`, all files make one table with a single header, and the file name is its first column.
+
+With `--each`, a JSON record of a named file is `{"file":"page.html","record":{...}}`.
 
 An unreadable file does not stop the others: its error is printed to standard error, the remaining files are processed, and the exit code is `2`.
 
@@ -220,6 +280,24 @@ The page is decoded as a browser would: by a byte order mark, else the `charset`
 
 An HTTP or HTTPS proxy set in `ALL_PROXY`, `HTTPS_PROXY` or `HTTP_PROXY`, or their lowercase forms, is used; they are checked in that order, whatever the URL scheme, and `NO_PROXY` excludes hosts. A plain `http` URL is forwarded to the proxy instead of being tunnelled with `CONNECT`, so an error answer from the proxy is reported as the response status. `https` URLs are still tunnelled. SOCKS proxies are not supported: when the variable in effect names one, or holds a value that cannot be parsed as a proxy address, the fetch fails with exit code `2` unless `NO_PROXY` excludes the host. An empty variable counts as unset. A redirect from such an excluded host is not followed and also fails.
 
+## Absolute URLs
+
+Links are printed as the page writes them. `--absolute-urls` resolves `action`, `background`, `cite`, `data`, `formaction`, `href`, `longdesc`, `manifest`, `poster` and `src` wherever an attribute is printed: with `-a`, in `@ATTR` fields of `--each`, and in the `attrs` of JSON output.
+
+```bash
+scrape -u https://example.com/shop/ --absolute-urls -a href a
+scrape --absolute-urls --base-url https://shop.example/ -a href a.nav page.html
+# https://shop.example/about
+```
+
+The base is the first `<base href>` of an HTML document, resolved against the address the page was fetched from after redirects, or against `--base-url`. A file or standard input without `<base href>` and without `--base-url` has no base, so its relative values stay as written. Values that cannot be resolved, `srcset` and the markup are not changed.
+
+A `<base>` inside `<svg>` or `<math>` is ignored, as in a browser. A base longer than 8 KiB is not used, because every relative link repeats it: an overlong `<base href>` gives way to the address, and an overlong address leaves the values as written.
+
+User names and passwords of the base are never printed, while a link that the page writes with its own is printed with them. A resolved link can carry other parts of the fetched address: an empty `href` or one such as `#top` repeats its query, tokens included.
+
+`--absolute-urls` needs an attribute to print and cannot be combined with `-o html`, `--stream`, `-i`, or `--explain`. `--base-url` takes an absolute URL, needs `--absolute-urls` and cannot be combined with `--url`. Both need the `url` feature.
+
 ## Step 7: use it in pipelines
 
 ```bash
@@ -234,6 +312,25 @@ scrape -o json -a href a page.html | jq -r '.[].text'
 ```
 
 A closed pipe, as in `scrape a page.html | head -1`, is not an error. With `--stream` it also stops the reading, so endless input ends.
+
+## Errors for scripts
+
+`--error-format json` prints every error on standard error as one JSON object per line:
+
+```bash
+scrape --error-format json 'a::text' page.html
+# {"kind":"selector","message":"Invalid CSS selector 'a::text': ...","column":4,"hint":"`::text` is not CSS: the text of each match is printed by default"}
+```
+
+| Key | Value |
+|-----|-------|
+| `kind` | `usage`, `selector`, `input`, `fetch`, `limit` or `output` |
+| `message` | What went wrong. It never holds the URL |
+| `file` | The input file, if the error concerns one |
+| `column` | The column of a selector error, if known |
+| `hint` | What to write instead, for `::text`, `::attr()`, `:contains()` and XPath. Text errors show it on a `Hint:` line |
+
+`-q` hides the same errors in both formats.
 
 ## Debug a selector
 
@@ -273,7 +370,7 @@ Loaded 352 bytes of HTML
 | Command | Action |
 |---------|--------|
 | `:load <file>` | Parse a file |
-| `:url <url>` | Fetch and parse a URL |
+| `:url <url>` | Fetch and parse a URL (with the `url` feature) |
 | `:count <selector>` | Print the number of matches |
 | `:tree` | Print the elements as an indented outline (first 100) |
 | `:explain <selector>` | Explain a selector |
@@ -291,7 +388,7 @@ In a terminal the line can be edited, and Up recalls the earlier lines of the se
 | `0` | Success, matches found |
 | `1` | No matches, or no matched element has the `-a` attribute |
 | `2` | Runtime error: invalid selector, unreadable file or URL, document over a parse limit (nesting depth, attributes per tag, extra nodes), conflicting options |
-| `4` | Argument validation error, such as no selector given or a repeated `--select` name |
+| `4` | Argument validation error, such as no selector given, `--each` without `-s` or a repeated `--select` name |
 
 The full option list is in [CLI Options and Exit Codes](../reference/cli-options.md).
 

@@ -492,22 +492,20 @@ class StreamingElement:
 
     The stream does not infer optional end tags. A non-void element written without its own, such
     as `<p>x` or an `<li>` followed by the next one, stays open until the end tag of an enclosing
-    element closes it or the input ends. Everything up to there counts as its content, so
-    `set_inner_content`, `replace` and `remove` drop the following siblings too.
+    element closes it or the input ends, so everything up to there counts as its content.
 
-    Nothing tells the caller that this happened, and edits of the end of the element behave as
-    follows:
+    `append`, `after`, `set_inner_content`, `replace`, `remove` and `remove_and_keep_content`
+    need the end tag of the element. If it has none, the stream fails: the `write` that reads an
+    enclosing end tag raises RuntimeError naming the tag, or `end` does if the input ends first.
+    Discard the output of such a stream, which is incomplete. Nothing is checked after a switch
+    to pass-through, where `passed_through` is the only sign.
 
-    - at the end of the input, `append` and `after` content is lost;
-    - at an enclosing end tag, `append` content is written before that tag and `after` content
-      behind it, and `replace`, `remove` and `remove_and_keep_content` delete that tag;
-    - one end tag makes these changes for one element only: the outermost one it closes, its own
-      element included, that was edited with `append`, `after`, `replace`, `remove` or
-      `remove_and_keep_content`. Those of the elements inside it are dropped. Other edits of an
-      outer element, such as `set_attribute`, `prepend` or `set_inner_content`, do not count.
+    `before`, `prepend` and attribute edits need no end tag. Void elements such as `<br>` and
+    `<img>` and self-closing SVG and MathML elements have no content, so every edit of them works.
 
-    `before` and `prepend` are not affected. Void elements such as `<br>` and
-    `<img>` have no content, so none of this applies to them.
+    Only the names of the tags are compared. An element that HTML closed before its literal end
+    tag is not detected: a browser ends the paragraph of `<p>x<div>keep</div></p>z` at `<div>`,
+    yet removing `p` removes the `div` too, without an error.
     """
 
     def tag_name(self) -> str:
@@ -801,8 +799,9 @@ class StreamingSoup:
         """Process a chunk and return the rewritten output available so far.
 
         Raises:
-            RuntimeError: If the memory limit is exceeded or the stream cannot be
-                used. An exception of a handler propagates unchanged.
+            RuntimeError: If the memory limit is exceeded, the stream cannot be
+                used or an edited element has no end tag of its own. An exception
+                of a handler propagates unchanged.
         """
         ...
 

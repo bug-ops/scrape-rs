@@ -13,8 +13,7 @@ use crate::{
 
 /// Parse multiple HTML documents in parallel.
 ///
-/// Uses Rayon for parallel processing. Provides significant speedup
-/// when parsing many documents.
+/// Uses Rayon for parallel processing.
 ///
 /// @param documents - Array of HTML strings to parse
 /// @param config - Optional parsing configuration

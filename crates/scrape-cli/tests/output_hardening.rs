@@ -41,7 +41,7 @@ fn test_nested_matches_of_several_files_keep_their_order_and_bytes() {
         (
             &["-c", "always", "div"],
             "\x1b[35ma.html\x1b[0m: ab\n\x1b[35ma.html\x1b[0m: b\n\x1b[35mc.html\x1b[0m: \
-             c\r\x1b[2J\u{9b}\n",
+             c\\r\x1b[2J\u{9b}\n",
         ),
         (
             &["-o", "html", "div"],
