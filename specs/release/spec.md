@@ -76,9 +76,9 @@ WHEN `validate` runs THE workflow SHALL reject a ref name that does not match `^
 **Verified by**: none found
 
 ### FR-REL-003: crates.io publication through OIDC
-WHEN all build and verification jobs (`validate`, `verify-crates`, `build-cli`, `smoke-cli`, `build-python`, `build-python-sdist`, `build-node`, `pack-npm`, `build-wasm`) succeeded THE workflow SHALL, in environment `crates-io`, obtain a token through `rust-lang/crates-io-auth-action` and publish with `katyo/publish-crates` (`args: --no-verify`, `ignore-unpublished-changes: true`, `publish-delay: 10000`). `verify-crates`, without an OIDC token, SHALL run tests and clippy for `scrape-core` and `scrape-cli` and `cargo package` for both. Only these two crates have `publish = true`.
+WHEN all build and verification jobs (`validate`, `ci-passed`, `build-cli`, `smoke-cli`, `build-python`, `build-python-sdist`, `build-node`, `pack-npm`, `build-wasm`) succeeded THE workflow SHALL, in environment `crates-io`, obtain a token through `rust-lang/crates-io-auth-action` and publish with `katyo/publish-crates` (`args: --no-verify`, `ignore-unpublished-changes: true`, `publish-delay: 10000`). Tests, clippy and `cargo package` are not repeated: the CI run of the commit did them (FR-REL-028). Only these two crates have `publish = true`.
 **Priority**: must
-**Source**: `release.yml` jobs `verify-crates`, `publish-crates`; `Cargo.toml` (`publish = false`); `crates/scrape-core/Cargo.toml`, `crates/scrape-cli/Cargo.toml` (`publish = true`)
+**Source**: `release.yml` jobs `ci-passed`, `publish-crates`; `Cargo.toml` (`publish = false`); `crates/scrape-core/Cargo.toml`, `crates/scrape-cli/Cargo.toml` (`publish = true`)
 **Verified by**: none found
 
 ### FR-REL-004: CLI binaries for five platforms
@@ -100,7 +100,7 @@ WHEN `validate` succeeded THE workflow SHALL build an sdist with `maturin sdist 
 **Verified by**: none found
 
 ### FR-REL-007: PyPI trusted publishing
-WHEN all build and verification jobs (`validate`, `verify-crates`, `build-cli`, `smoke-cli`, `build-python`, `build-python-sdist`, `build-node`, `pack-npm`, `build-wasm`, `collect`) succeeded THE workflow SHALL download the `release-python` artifact into `dist/` and publish with `pypa/gh-action-pypi-publish` using OIDC in environment `pypi`, `skip-existing: true`.
+WHEN all build and verification jobs (`validate`, `ci-passed`, `build-cli`, `smoke-cli`, `build-python`, `build-python-sdist`, `build-node`, `pack-npm`, `build-wasm`, `collect`) succeeded THE workflow SHALL download the `release-python` artifact into `dist/` and publish with `pypa/gh-action-pypi-publish` using OIDC in environment `pypi`, `skip-existing: true`.
 **Priority**: must
 **Source**: `release.yml` job `publish-pypi`
 **Verified by**: none found
@@ -136,7 +136,7 @@ WHEN publishing to npm THE workflow SHALL publish `@fast-scrape/node-linux-x64-g
 **Verified by**: none found; CHANGELOG #333 "Release stops when an npm platform package is missing or fails to publish"
 
 ### FR-REL-012: WASM package publication
-WHEN `validate` succeeded THE workflow SHALL, in `build-wasm`, run `wasm-pack build crates/scrape-wasm --target web --release --scope fast-scrape` with wasm-pack 0.15.2, force the package name `@fast-scrape/wasm`, print the `.wasm` size (warn above 512000 bytes, never fail), `npm pack --ignore-scripts` `pkg/` and upload the tarball; `publish-wasm`, after all build and verification jobs (`validate`, `verify-crates`, `build-cli`, `smoke-cli`, `build-python`, `build-python-sdist`, `build-node`, `pack-npm`, `build-wasm`, `collect`), SHALL publish that tarball with provenance and `--ignore-scripts` via the same `scripts/npm-publish-once.sh`.
+WHEN `validate` succeeded THE workflow SHALL, in `build-wasm`, run `wasm-pack build crates/scrape-wasm --target web --release --scope fast-scrape` with wasm-pack 0.15.2, force the package name `@fast-scrape/wasm`, print the `.wasm` size (warn above 512000 bytes, never fail), `npm pack --ignore-scripts` `pkg/` and upload the tarball; `publish-wasm`, after all build and verification jobs (`validate`, `ci-passed`, `build-cli`, `smoke-cli`, `build-python`, `build-python-sdist`, `build-node`, `pack-npm`, `build-wasm`, `collect`), SHALL publish that tarball with provenance and `--ignore-scripts` via the same `scripts/npm-publish-once.sh`.
 **Priority**: must
 **Source**: `release.yml` jobs `build-wasm`, `publish-wasm`
 **Verified by**: none found
@@ -155,6 +155,7 @@ WHEN the workflow ends THE `release-success` job SHALL fail unless every other j
 
 ### FR-REL-015: Pinned release tooling
 WHEN release jobs install tools THE workflow SHALL pin actions by SHA, wasm-pack `0.15.2`, git-cliff `2.14.2` and Node 24, mirroring the mise pins (CONTRIBUTING requires manual sync); `build-node`, and the Linux legs of `build-cli`, SHALL take their tools from the mise lock file through `setup-mise`.
+The wheel and sdist builds, here and in `python-wheels.yml`, SHALL use the maturin version of `crates/scrape-py/uv.lock` and fail if it cannot be read (#488).
 **Priority**: should
 **Source**: `release.yml`; `.config/mise/config.toml` header comment
 **Verified by**: none found
@@ -166,13 +167,13 @@ WHEN `./scripts/bump-version.sh <version|major|minor|patch> [--dry-run]` runs TH
 **Verified by**: none found; `--dry-run` is the only built-in check
 
 ### FR-REL-017: Manifests touched by the bump
-WHEN a non-dry run executes THE script SHALL update the root `Cargo.toml` version and the `version = "..."` of the `scrape-core` and `scrape-cli` workspace dependency lines, `crates/scrape-node/package.json` (`version` and every `optionalDependencies` value, requires `jq`), the version literals on `bindingPackageVersion` lines of `crates/scrape-node/index.js` (failing if none replaced), `crates/scrape-wasm/package.json`, and each `crates/scrape-node/npm/*/package.json`.
+WHEN a non-dry run executes THE script SHALL update the root `Cargo.toml` version and the `version = "..."` of the `scrape-core` and `scrape-cli` workspace dependency lines, `crates/scrape-node/package.json` (`version` and every `optionalDependencies` value, requires `jq`), the version literals on `bindingPackageVersion` lines of `crates/scrape-node/index.js` (failing if none replaced), `crates/scrape-wasm/package.json`, each `crates/scrape-node/npm/*/package.json`, `version` in `skills/scrape-cli/.claude-plugin/plugin.json` and `metadata.version` in `skills/scrape-cli/SKILL.md`, failing (also with `--dry-run`) if either skill version is missing.
 **Priority**: must
 **Source**: `scripts/bump-version.sh` (`update_*` functions, `main`)
 **Verified by**: none found
 
 ### FR-REL-018: Lock file refresh
-WHEN a non-dry run executes THE script SHALL run `cargo update --quiet` and refresh `uv.lock` (`uv lock`) and both `pnpm-lock.yaml` files (`pnpm install --lockfile-only`) when the tools exist, ignoring failures of the uv and pnpm steps.
+WHEN a non-dry run executes THE script SHALL run `cargo update --workspace` for the root and `fuzz` lock files and refresh `uv.lock` (`uv lock`) and both `pnpm-lock.yaml` files (`pnpm install --lockfile-only`) when the tools exist, ignoring failures of the uv and pnpm steps.
 **Priority**: should
 **Source**: `scripts/bump-version.sh` (`update_lockfiles`)
 **Verified by**: none found
@@ -208,7 +209,7 @@ WHEN a vulnerability is reported THE project SHALL follow `.github/SECURITY.md`:
 **Verified by**: none found
 
 ### FR-REL-024: Release documentation for maintainers
-WHEN a maintainer prepares a release THE documented procedure SHALL be: bump script, update changelog, `chore(release): X.Y.Z` commit, tag `vX.Y.Z`, push with tags, then tick the post-release verification checklist (crates.io, PyPI, npm node, npm wasm, GitHub Release).
+WHEN a maintainer prepares a release THE documented procedure SHALL be: bump script, update changelog, `chore(release): X.Y.Z` commit, merge the release PR, tag that commit on `main` as `vX.Y.Z`, push the tag, then tick the post-release verification checklist (crates.io, PyPI, npm node, npm wasm, GitHub Release).
 **Priority**: should
 **Source**: `CONTRIBUTING.md` "Releasing"; `scripts/bump-version.sh` closing hints
 **Verified by**: none found; parts are inaccurate, see section 9
@@ -224,6 +225,12 @@ WHEN the version contains `-` THE workflow SHALL publish every npm package with 
 **Priority**: must
 **Source**: `.github/workflows/release.yml` (`validate`)
 **Verified by**: `accept_release.rs`
+
+### FR-REL-028: CI gate on the tagged commit
+WHEN a tag is released THE `ci-passed` job (permission `actions: read` only) SHALL wait for the CI push run on `main` of the tagged commit and SHALL fail if no such run appears within 5 minutes, if it does not conclude `success`, or if any of its jobs other than the semver signal did not conclude `success` (skipped included). Every publishing job SHALL need `ci-passed`.
+**Priority**: must
+**Source**: `.github/workflows/release.yml`
+**Verified by**: the gate script run by hand against real CI runs; no workflow dry run
 
 ## 4. Non-Functional Requirements
 
@@ -243,7 +250,7 @@ Idempotent publication in every channel (`ignore-unpublished-changes`, `skip-exi
 One tag, one version across Cargo, npm main and platform packages, WASM, loader literal. Source: FR-REL-002, 009, 017.
 
 ### NFR-PERF-REL-001: Bundle budget
-The release job SHALL warn when the WASM bundle exceeds 1,441,792 bytes; `analyze-size.sh` fails above it.
+CI SHALL warn (FR-CI-013) when the WASM bundle exceeds 1,441,792 bytes; `analyze-size.sh` fails above it.
 
 ### NFR-POR-REL-001: Platform matrix
 CLI 5 platforms; wheels 5 platforms x 2 ABIs; Node 6 packages; WASM single target. Source: `release.yml`.
@@ -282,7 +289,8 @@ Jobs declare timeouts of 10 to 45 minutes except `validate`, `build-python-sdist
 | Pre-release tag (`-rc.1`) | GitHub release flagged prerelease; npm publish has no `--tag` | `release.yml` |
 | First release (no previous tag) | `git cliff --unreleased` | `release.yml` |
 | Crates published, other job fails | crates.io is not rolled back; rerun completes remaining channels | `release.yml` structure |
-| WASM over 1,441,792 bytes | warning only | `release.yml` |
+| WASM over 1,441,792 bytes | warning only | `ci.yml` |
+| Tag on a commit whose CI run failed, skipped jobs or is missing | `ci-passed` fails, nothing is published | `release.yml` |
 | Dry-run bump | prints "Would update" lines, writes nothing | `bump-version.sh` |
 
 ## 7. Success Criteria

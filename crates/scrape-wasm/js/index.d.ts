@@ -125,22 +125,20 @@ export interface ContentOptions {
  *
  * The stream does not infer optional end tags. A non-void element written without its own, such
  * as `<p>x` or an `<li>` followed by the next one, stays open until the end tag of an enclosing
- * element closes it or the input ends. Everything up to there counts as its content, so
- * `setInnerContent`, `replace` and `remove` drop the following siblings too.
+ * element closes it or the input ends, so everything up to there counts as its content.
  *
- * Nothing tells the caller that this happened, and edits of the end of the element behave as
- * follows:
+ * `append`, `after`, `setInnerContent`, `replace`, `remove` and `removeAndKeepContent`
+ * need the end tag of the element. If it has none, the stream fails: the `write` that reads an
+ * enclosing end tag throws an Error naming the tag, or `end` does if the input ends first.
+ * Discard the output of such a stream, which is incomplete. Nothing is checked after a switch
+ * to pass-through, where `passedThrough` is the only sign.
  *
- * - at the end of the input, `append` and `after` content is lost;
- * - at an enclosing end tag, `append` content is written before that tag and `after` content
- *   behind it, and `replace`, `remove` and `removeAndKeepContent` delete that tag;
- * - one end tag makes these changes for one element only: the outermost one it closes, its own
- *   element included, that was edited with `append`, `after`, `replace`, `remove` or
- *   `removeAndKeepContent`. Those of the elements inside it are dropped. Other edits of an
- *   outer element, such as `setAttribute`, `prepend` or `setInnerContent`, do not count.
+ * `before`, `prepend` and attribute edits need no end tag. Void elements such as `<br>` and
+ * `<img>` and self-closing SVG and MathML elements have no content, so every edit of them works.
  *
- * `before` and `prepend` are not affected. Void elements such as `<br>` and
- * `<img>` have no content, so none of this applies to them.
+ * Only the names of the tags are compared. An element that HTML closed before its literal end
+ * tag is not detected: a browser ends the paragraph of `<p>x<div>keep</div></p>z` at `<div>`,
+ * yet removing `p` removes the `div` too, without an error.
  */
 export declare class StreamingElement {
 	private constructor();
@@ -391,8 +389,8 @@ export declare class StreamingSoup {
 	 * Process a chunk of the document.
 	 * @param chunk - Bytes of the document; tags and text may be split between chunks
 	 * @returns The rewritten output that is available so far
-	 * @throws What a handler threw, or an Error if the memory limit is exceeded or the stream
-	 *   cannot be used
+	 * @throws What a handler threw, or an Error if the memory limit is exceeded, the stream
+	 *   cannot be used or an edited element has no end tag of its own
 	 */
 	write(chunk: Uint8Array): Uint8Array;
 

@@ -71,37 +71,47 @@ jobs:
           echo "Version validation successful: $TAG_VERSION"
 
   # ==========================================================================
-  # Test and package the crates. No publishing identity: this compiles third-party code.
+  # Publication cannot be undone, so it waits for the CI run of the tagged commit.
   # ==========================================================================
-  verify-crates:
-    name: Verify crates
+  ci-passed:
+    name: CI passed on the tagged commit
     needs: validate
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    permissions:
+      actions: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
-        with:
-          toolchain: stable
-          components: clippy
-
-      - name: Run tests
+      - name: Wait for the CI run of the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
         run: |
-          cargo test -p scrape-core --all-features
-          cargo test -p scrape-cli
-
-      - name: Run clippy
-        run: |
-          cargo clippy -p scrape-core --all-features -- -D warnings
-          cargo clippy -p scrape-cli -- -D warnings
-
-      # publish-crates skips this build, so the packaged crates are compiled here.
-      - name: Verify the packages
-        run: cargo package -p scrape-core -p scrape-cli
+          # Only a push run on main counts, which also rejects a tag on a commit that is not on main.
+          query="repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&branch=main"
+          appear_by=$((SECONDS + 300))
+          while true; do
+            run=$(gh api "$query" --jq '.workflow_runs[0] // empty | "\(.id) \(.status) \(.conclusion)"')
+            if [[ -n "$run" ]]; then
+              read -r id status conclusion <<<"$run"
+              [[ "$status" == completed ]] && break
+            elif ((SECONDS > appear_by)); then
+              echo "::error::no CI push run on main for $SHA"
+              exit 1
+            fi
+            sleep 30
+          done
+          if [[ "$conclusion" != success ]]; then
+            echo "::error::CI run $id concluded $conclusion"
+            exit 1
+          fi
+          # ci.yml skips jobs by changed paths, so a green run can have tested nothing.
+          not_run=$(gh api --paginate "repos/$GH_REPO/actions/runs/$id/jobs" \
+            --jq '.jobs[] | select(.conclusion != "success" and .name != "Semver (release signal)") | .name')
+          if [[ -n "$not_run" ]]; then
+            echo "::error::CI did not run every job: ${not_run//$'\n'/, }"
+            exit 1
+          fi
 
   # ==========================================================================
   # Publish to crates.io using Trusted Publishing (OIDC)
@@ -109,7 +119,7 @@ jobs:
   # ==========================================================================
   publish-crates:
     name: Publish to crates.io
-    needs: [validate, verify-crates, build-cli, smoke-cli, build-python, build-python-sdist, build-node, pack-npm, build-wasm, collect]
+    needs: [validate, ci-passed, build-cli, smoke-cli, build-python, build-python-sdist, build-node, pack-npm, build-wasm, collect]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
@@ -286,9 +296,22 @@ jobs:
         with:
           persist-credentials: false
 
+      # The action would otherwise take the newest maturin, not the one CI has run.
+      - name: Read the locked maturin version
+        id: maturin
+        shell: bash
+        run: |
+          version=$(tr -d '\r' <crates/scrape-py/uv.lock | sed -n '/^name = "maturin"$/{n;s/^version = "\(.*\)"$/\1/p;}')
+          if [[ -z "$version" ]]; then
+            echo "::error::no maturin version in crates/scrape-py/uv.lock"
+            exit 1
+          fi
+          echo "version=v$version" >>"$GITHUB_OUTPUT"
+
       - name: Build sdist
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
+          maturin-version: ${{ steps.maturin.outputs.version }}
           command: sdist
           args: --out dist -m crates/scrape-py/Cargo.toml
 
@@ -351,7 +374,7 @@ jobs:
   # ==========================================================================
   publish-pypi:
     name: Publish to PyPI
-    needs: [validate, verify-crates, build-cli, smoke-cli, build-python, build-python-sdist, build-node, pack-npm, build-wasm, collect]
+    needs: [validate, ci-passed, build-cli, smoke-cli, build-python, build-python-sdist, build-node, pack-npm, build-wasm, collect]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -559,7 +582,7 @@ jobs:
   # ==========================================================================
   publish-npm:
     name: Publish to npm
-    needs: [validate, verify-crates, build-cli, smoke-cli, build-python, build-python-sdist, build-node, pack-npm, build-wasm, collect]
+    needs: [validate, ci-passed, build-cli, smoke-cli, build-python, build-python-sdist, build-node, pack-npm, build-wasm, collect]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -639,14 +662,6 @@ jobs:
           npm pkg set name=@fast-scrape/wasm
           test "$(npm pkg get name)" = '"@fast-scrape/wasm"'
 
-      - name: Verify bundle size
-        run: |
-          WASM_SIZE=$(stat -c%s crates/scrape-wasm/pkg/scrape_wasm_bg.wasm 2>/dev/null || stat -f%z crates/scrape-wasm/pkg/scrape_wasm_bg.wasm)
-          echo "WASM bundle size: $WASM_SIZE bytes"
-          if [ "$WASM_SIZE" -gt 1441792 ]; then
-            echo "Warning: WASM bundle exceeds 1408 KiB target"
-          fi
-
       # Packed here: publishing a directory would run its lifecycle scripts next to the OIDC token.
       - name: Pack the package
         run: |
@@ -666,7 +681,7 @@ jobs:
   # ==========================================================================
   publish-wasm:
     name: Publish WASM to npm
-    needs: [validate, verify-crates, build-cli, smoke-cli, build-python, build-python-sdist, build-node, pack-npm, build-wasm, collect]
+    needs: [validate, ci-passed, build-cli, smoke-cli, build-python, build-python-sdist, build-node, pack-npm, build-wasm, collect]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -705,7 +720,7 @@ jobs:
   # ==========================================================================
   attest-cli:
     name: Attest CLI archives
-    needs: [validate, verify-crates, build-cli, smoke-cli, build-python, build-python-sdist, build-node, pack-npm, build-wasm, collect]
+    needs: [validate, ci-passed, build-cli, smoke-cli, build-python, build-python-sdist, build-node, pack-npm, build-wasm, collect]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -827,7 +842,7 @@ jobs:
     name: Release Success
     needs:
       - validate
-      - verify-crates
+      - ci-passed
       - build-cli
       - smoke-cli
       - build-python

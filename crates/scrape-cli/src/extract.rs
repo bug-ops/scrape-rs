@@ -1,24 +1,40 @@
 //! HTML extraction logic.
 
-use std::borrow::Cow;
+use std::{borrow::Cow, num::NonZeroUsize};
 
-use anyhow::{Context, Result};
-use scrape_core::{Attributes, CompiledSelector, NodeId, ParseError, Soup, Tag, TextOptions};
+use scrape_core::{CompiledSelector, NodeId, Soup, Tag};
 use serde::{Serialize, Serializer};
 
 use crate::{
-    args::{NamedSelector, OutputFormat},
-    input::Markup,
+    args::NamedSelector,
+    document::{Parsed, TextStyle},
+    failure::Failure,
 };
 
 /// The attributes of an element, serialized as a map in source order.
 #[derive(Debug, Clone, Default)]
-pub struct OrderedAttributes(pub Attributes);
+pub struct OrderedAttributes(pub Vec<(String, String)>);
 
 impl Serialize for OrderedAttributes {
-    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        serializer.collect_map(&self.0)
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(name, value)| (name, value)))
     }
+}
+
+/// The keys of a match that JSON output reports, as `--json-keys` chooses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JsonKeys {
+    /// `attrs`.
+    pub attrs: bool,
+    /// `html`.
+    pub html: bool,
+    /// `text`.
+    pub text: bool,
+}
+
+impl JsonKeys {
+    /// Every key, the default.
+    pub const ALL: Self = Self { attrs: true, html: true, text: true };
 }
 
 /// An element as JSON output reports it.
@@ -29,9 +45,13 @@ pub struct Element {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attrs: Option<OrderedAttributes>,
     /// The outer HTML of the matched element.
-    pub html: String,
-    /// The text content or attribute value; `None` if the element lacks the attribute.
-    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub html: Option<String>,
+    /// The text content or attribute value; `Some(None)`, printed as `null`, if the element lacks
+    /// the attribute.
+    #[expect(clippy::option_option, reason = "a key left out differs from a null value")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<Option<String>>,
 }
 
 /// What one matched element contributes to the output, as much as [`Capture`] asked for.
@@ -51,7 +71,7 @@ impl Extraction {
     pub fn printed(&self) -> Option<&str> {
         match self {
             Self::Value(printed) | Self::Fragment(printed) => printed.as_deref(),
-            Self::Element(element) => element.text.as_deref(),
+            Self::Element(element) => element.text.as_ref().and_then(Option::as_deref),
         }
     }
 }
@@ -61,27 +81,17 @@ impl Extraction {
 pub enum Capture {
     /// Text and CSV output.
     Value,
-    /// JSON output.
-    Element,
+    /// JSON output, with these keys.
+    Element(JsonKeys),
     /// HTML output.
     Fragment,
-}
-
-impl From<OutputFormat> for Capture {
-    fn from(format: OutputFormat) -> Self {
-        match format {
-            OutputFormat::Text | OutputFormat::Csv => Self::Value,
-            OutputFormat::Json => Self::Element,
-            OutputFormat::Html => Self::Fragment,
-        }
-    }
 }
 
 /// Where the value of a matched element comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source<'a> {
-    /// Its text content, joined as the options say.
-    Text(TextOptions<'a>),
+    /// Its text content, joined as the style says.
+    Text(TextStyle<'a>),
     /// The attribute of this name.
     Attribute(&'a str),
 }
@@ -100,27 +110,30 @@ impl Query {
     ///
     /// # Errors
     ///
-    /// Returns an error if the selector is invalid.
-    pub fn single(selector: &str) -> Result<Self> {
-        CompiledSelector::compile(selector)
-            .map(Self::Single)
-            .with_context(|| format!("Invalid CSS selector '{selector}'"))
+    /// Returns [`Failure::Selector`] if the selector is invalid.
+    pub fn single(selector: &str) -> Result<Self, Failure> {
+        CompiledSelector::compile(selector).map(Self::Single).map_err(|e| {
+            let context = format_args!("Invalid CSS selector '{selector}'");
+            Failure::invalid_selector(selector, context, &e)
+        })
     }
 
     /// Compiles the named selectors.
     ///
     /// # Errors
     ///
-    /// Returns an error naming the first invalid selector.
-    pub fn named(selectors: &[NamedSelector]) -> Result<Self> {
+    /// Returns [`Failure::Selector`] naming the first invalid selector.
+    pub fn named(selectors: &[NamedSelector]) -> Result<Self, Failure> {
         selectors
             .iter()
             .map(|NamedSelector { name, selector }| {
-                let compiled = CompiledSelector::compile(selector)
-                    .with_context(|| format!("Invalid CSS selector '{selector}' for '{name}'"))?;
+                let compiled = CompiledSelector::compile(selector).map_err(|e| {
+                    let context = format_args!("Invalid CSS selector '{selector}' for '{name}'");
+                    Failure::invalid_selector(selector, context, &e)
+                })?;
                 Ok((name.clone(), compiled))
             })
-            .collect::<Result<_>>()
+            .collect::<Result<_, _>>()
             .map(Self::Named)
     }
 
@@ -149,9 +162,23 @@ pub enum Selection {
 #[derive(Debug)]
 pub struct Matches {
     /// The document the elements belong to.
-    pub soup: Soup,
+    pub page: Parsed,
     /// The selected elements.
     pub selection: Selection,
+}
+
+/// The elements `selector` matches in document order, at most `limit` of them.
+pub fn select(
+    soup: &Soup,
+    selector: &CompiledSelector,
+    limit: Option<NonZeroUsize>,
+) -> Vec<NodeId> {
+    // Stops at the first match.
+    if limit == Some(NonZeroUsize::MIN) {
+        return soup.find_compiled(selector).iter().map(Tag::node_id).collect();
+    }
+    let limit = limit.map_or(usize::MAX, NonZeroUsize::get);
+    soup.select_compiled(selector).iter().take(limit).map(Tag::node_id).collect()
 }
 
 /// The results of one selector, rendered one at a time.
@@ -162,7 +189,7 @@ pub enum Results<'a> {
         /// What to take from an element.
         extractor: &'a Extractor<'a>,
         /// The document of the elements.
-        soup: &'a Soup,
+        page: &'a Parsed,
         /// The elements in document order.
         ids: &'a [NodeId],
     },
@@ -182,9 +209,9 @@ impl<'a> Results<'a> {
     /// The result at `index`.
     pub fn get(self, index: usize) -> Option<Cow<'a, Extraction>> {
         match self {
-            Self::Selected { extractor, soup, ids } => ids
-                .get(index)
-                .map(|&id| Cow::Owned(extractor.to_extraction(&Tag::new(soup.document(), id)))),
+            Self::Selected { extractor, page, ids } => {
+                ids.get(index).map(|&id| Cow::Owned(extractor.to_extraction(page, &page.tag(id))))
+            }
             Self::Ready(values) => values.get(index).map(Cow::Borrowed),
         }
     }
@@ -196,7 +223,7 @@ impl<'a> Results<'a> {
 }
 
 impl Serialize for Results<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_seq(self.iter())
     }
 }
@@ -208,57 +235,47 @@ pub struct Extractor<'a> {
     pub query: Query,
     /// What the value of an element is.
     pub source: Source<'a>,
-    /// Stop at the first match of each selector.
-    pub first_only: bool,
+    /// Most matches of each selector.
+    pub limit: Option<NonZeroUsize>,
     /// How much of each element to keep.
     pub capture: Capture,
 }
 
 impl Extractor<'_> {
     /// Parses `text` as `markup` and runs the query over it.
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`ParseError`] if the document exceeds the parser limits.
-    pub fn extract(&self, markup: Markup, text: &str) -> Result<Matches, ParseError> {
-        Ok(self.query_document(markup.parse(text)?))
+    #[cfg(test)]
+    pub fn extract(
+        &self,
+        markup: crate::input::Markup,
+        text: &str,
+    ) -> Result<Matches, scrape_core::ParseError> {
+        let page = crate::document::Reading::default().prepare(markup.parse(text)?, None);
+        Ok(self.query_document(page))
     }
 
     /// Runs the query over a parsed document.
-    pub fn query_document(&self, soup: Soup) -> Matches {
+    pub fn query_document(&self, page: Parsed) -> Matches {
+        let select = |selector| select(&page.soup, selector, self.limit);
         let selection = match &self.query {
-            Query::Single(selector) => Selection::Single(self.select(&soup, selector)),
+            Query::Single(selector) => Selection::Single(select(selector)),
             Query::Named(selectors) => Selection::Named(
-                selectors
-                    .iter()
-                    .map(|(name, selector)| (name.clone(), self.select(&soup, selector)))
-                    .collect(),
+                selectors.iter().map(|(name, selector)| (name.clone(), select(selector))).collect(),
             ),
         };
-        Matches { soup, selection }
+        Matches { page, selection }
     }
 
-    /// The results of the elements `ids` of `soup`.
-    pub const fn results<'a>(&'a self, soup: &'a Soup, ids: &'a [NodeId]) -> Results<'a> {
-        Results::Selected { extractor: self, soup, ids }
+    /// The results of the elements `ids` of `page`.
+    pub const fn results<'a>(&'a self, page: &'a Parsed, ids: &'a [NodeId]) -> Results<'a> {
+        Results::Selected { extractor: self, page, ids }
     }
 
     /// Whether any selector matched an element that yields a value.
     pub fn has_value(&self, matches: &Matches) -> bool {
-        let any = |ids: &[NodeId]| {
-            ids.iter().any(|&id| self.yields_value(&Tag::new(matches.soup.document(), id)))
-        };
+        let any = |ids: &[NodeId]| ids.iter().any(|&id| self.yields_value(&matches.page.tag(id)));
         match &matches.selection {
             Selection::Single(ids) => any(ids),
             Selection::Named(selections) => selections.iter().any(|(_, ids)| any(ids)),
-        }
-    }
-
-    fn select(&self, soup: &Soup, selector: &CompiledSelector) -> Vec<NodeId> {
-        if self.first_only {
-            soup.find_compiled(selector).iter().map(Tag::node_id).collect()
-        } else {
-            soup.select_compiled(selector).iter().map(Tag::node_id).collect()
         }
     }
 
@@ -270,16 +287,17 @@ impl Extractor<'_> {
         }
     }
 
-    fn to_extraction(&self, tag: &Tag<'_>) -> Extraction {
+    fn to_extraction(&self, page: &Parsed, tag: &Tag<'_>) -> Extraction {
         #[cfg(test)]
         tests::RENDERED.set(tests::RENDERED.get() + 1);
 
         match self.capture {
-            Capture::Value => Extraction::Value(self.value(tag)),
-            Capture::Element => Extraction::Element(Element {
-                attrs: tag.attrs().cloned().map(OrderedAttributes),
-                html: tag.outer_html(),
-                text: self.value(tag),
+            Capture::Value => Extraction::Value(self.value(page, tag)),
+            // Keys that are left out are not computed.
+            Capture::Element(keys) => Extraction::Element(Element {
+                attrs: keys.attrs.then(|| page.attributes(tag).map(OrderedAttributes)).flatten(),
+                html: keys.html.then(|| tag.outer_html()),
+                text: keys.text.then(|| self.value(page, tag)),
             }),
             Capture::Fragment => {
                 Extraction::Fragment(self.yields_value(tag).then(|| tag.outer_html()))
@@ -287,12 +305,10 @@ impl Extractor<'_> {
         }
     }
 
-    fn value(&self, tag: &Tag<'_>) -> Option<String> {
+    fn value(&self, page: &Parsed, tag: &Tag<'_>) -> Option<String> {
         match self.source {
-            // `text` is the faster path to the same result.
-            Source::Text(options) if options == TextOptions::default() => Some(tag.text()),
-            Source::Text(options) => Some(tag.text_with(&options)),
-            Source::Attribute(name) => tag.get(name).map(str::to_string),
+            Source::Text(style) => Some(page.text(tag, style)),
+            Source::Attribute(name) => page.attribute(tag, name),
         }
     }
 }
@@ -301,7 +317,10 @@ impl Extractor<'_> {
 pub mod tests {
     use std::{assert_matches, cell::Cell};
 
+    use scrape_core::ParseError;
+
     use super::*;
+    use crate::input::Markup;
 
     thread_local! {
         /// Elements rendered so far on this thread.
@@ -314,12 +333,14 @@ pub mod tests {
         attribute: Option<&str>,
         first_only: bool,
         capture: Capture,
-    ) -> Result<Vec<Extraction>> {
-        let source = attribute.map_or_else(|| Source::Text(TextOptions::new()), Source::Attribute);
-        let extractor = Extractor { query: Query::single(selector)?, source, first_only, capture };
-        let matches = extractor.extract(Markup::Html, html)?;
+    ) -> Result<Vec<Extraction>, Failure> {
+        let source =
+            attribute.map_or_else(|| Source::Text(TextStyle::default()), Source::Attribute);
+        let limit = first_only.then_some(NonZeroUsize::MIN);
+        let extractor = Extractor { query: Query::single(selector)?, source, limit, capture };
+        let matches = extractor.extract(Markup::Html, html).map_err(Failure::parse)?;
         match &matches.selection {
-            Selection::Single(ids) => Ok(owned(extractor.results(&matches.soup, ids))),
+            Selection::Single(ids) => Ok(owned(extractor.results(&matches.page, ids))),
             Selection::Named(_) => unreachable!("a single query yields single matches"),
         }
     }
@@ -356,15 +377,24 @@ pub mod tests {
     }
 
     #[test]
+    fn test_select_stops_at_the_limit() {
+        let soup = Soup::parse("<p>1</p><p>2</p><p>3</p>");
+        let selector = CompiledSelector::compile("p").unwrap();
+        let count = |limit| select(&soup, &selector, NonZeroUsize::new(limit)).len();
+
+        assert_eq!([count(0), count(1), count(2), count(9)], [3, 1, 2, 3]);
+    }
+
+    #[test]
     fn test_extract_with_html() {
         let html = "<div class=\"item\">Content</div>";
-        let results = extract(html, "div", None, false, Capture::Element).unwrap();
+        let results = extract(html, "div", None, false, Capture::Element(JsonKeys::ALL)).unwrap();
 
         assert_eq!(results.len(), 1);
         let Extraction::Element(element) = &results[0] else { panic!("expected an element") };
-        assert_eq!(element.html, "<div class=\"item\">Content</div>");
+        assert_eq!(element.html.as_deref(), Some("<div class=\"item\">Content</div>"));
         assert!(element.attrs.is_some());
-        assert_eq!(element.text.as_deref(), Some("Content"));
+        assert_eq!(element.text, Some(Some("Content".into())));
     }
 
     #[test]
@@ -394,8 +424,8 @@ pub mod tests {
         let selectors = [named("title", "h1"), named("link", "a")];
         let extractor = Extractor {
             query: Query::named(&selectors).unwrap(),
-            source: Source::Text(TextOptions::new()),
-            first_only: false,
+            source: Source::Text(TextStyle::default()),
+            limit: None,
             capture: Capture::Value,
         };
         let matches =
@@ -406,7 +436,7 @@ pub mod tests {
         };
         let found: Vec<_> = selections
             .iter()
-            .map(|(name, ids)| (name.as_str(), owned(extractor.results(&matches.soup, ids))))
+            .map(|(name, ids)| (name.as_str(), owned(extractor.results(&matches.page, ids))))
             .map(|(name, results)| (name, results[0].printed().map(str::to_owned)))
             .collect();
         assert_eq!(found, [("title", Some("Title".into())), ("link", Some("Link".into()))]);
@@ -434,8 +464,8 @@ pub mod tests {
     fn test_extract_reports_exceeded_depth() {
         let extractor = Extractor {
             query: Query::single("div").unwrap(),
-            source: Source::Text(TextOptions::new()),
-            first_only: false,
+            source: Source::Text(TextStyle::default()),
+            limit: None,
             capture: Capture::Value,
         };
 
@@ -450,7 +480,7 @@ pub mod tests {
             let extractor = Extractor {
                 query: Query::named(selectors).unwrap(),
                 source: Source::Attribute("href"),
-                first_only: false,
+                limit: None,
                 capture: Capture::Value,
             };
             let matches = extractor.extract(Markup::Html, "<a href>1</a><p>2</p>").unwrap();

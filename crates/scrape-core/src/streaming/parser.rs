@@ -23,6 +23,7 @@ use crate::{
         StreamingDocumentEnd, StreamingElement, StreamingEndTag, StreamingFailure,
         StreamingPassThrough,
         document::{DocumentHandlers, PassThroughFn, pass_through_hook},
+        element::PendingEndTags,
         handlers::{Handler, Registration},
         selector::{StartTags, StreamingSelector, Verification},
     },
@@ -138,6 +139,7 @@ enum Stage {
         bypass: Option<Bypass>,
         max_memory: usize,
         start_tags: Arc<Mutex<StartTags>>,
+        pending_end_tags: PendingEndTags,
     },
     /// The memory limit was reached and the rest of the input is copied to the output.
     PassingThrough(SharedSink),
@@ -225,11 +227,15 @@ impl Unbuilt {
             }
             registrations.push((matched, handler, verdict));
         }
+        let pending_end_tags = PendingEndTags::default();
         for (matched, handler, verdict) in registrations {
             let content_handlers = match handler {
-                Handler::Element(handler) => {
-                    element_handler(handler, Arc::clone(&counters.elements), verdict)
-                }
+                Handler::Element(handler) => element_handler(
+                    handler,
+                    Arc::clone(&counters.elements),
+                    verdict,
+                    pending_end_tags.clone(),
+                ),
                 Handler::Text(handler) => {
                     text_handler(handler, Arc::clone(&counters.text_nodes), verdict)
                 }
@@ -251,6 +257,7 @@ impl Unbuilt {
             bypass,
             max_memory: config.max_memory,
             start_tags,
+            pending_end_tags,
         })
     }
 }
@@ -272,11 +279,17 @@ impl Stage {
                     unbuilt.build(&head)?.write(&head)
                 }
             }
-            Self::Rewriting { mut rewriter, bypass, max_memory, start_tags } => {
+            Self::Rewriting { mut rewriter, bypass, max_memory, start_tags, pending_end_tags } => {
                 match rewriter.write(chunk) {
                     Ok(()) => {
                         start_tags.lock().unwrap_or_else(PoisonError::into_inner).forget();
-                        Ok(Self::Rewriting { rewriter, bypass, max_memory, start_tags })
+                        Ok(Self::Rewriting {
+                            rewriter,
+                            bypass,
+                            max_memory,
+                            start_tags,
+                            pending_end_tags,
+                        })
                     }
                     Err(error) => {
                         pass_through_after(error, bypass, max_memory).map(Self::PassingThrough)
@@ -298,10 +311,12 @@ impl Stage {
                 let stage = unbuilt.build(&head)?;
                 if head.is_empty() { stage.end() } else { stage.write(&head)?.end() }
             }
-            Self::Rewriting { rewriter, bypass, max_memory, .. } => match rewriter.end() {
-                Ok(()) => Ok(false),
-                Err(error) => pass_through_after(error, bypass, max_memory).map(|_| true),
-            },
+            Self::Rewriting { rewriter, bypass, max_memory, pending_end_tags, .. } => {
+                match rewriter.end() {
+                    Ok(()) => pending_end_tags.check().map(|()| false),
+                    Err(error) => pass_through_after(error, bypass, max_memory).map(|_| true),
+                }
+            }
             Self::PassingThrough(_) => Ok(true),
         }
     }
@@ -674,13 +689,14 @@ fn element_handler(
     mut handler: super::handlers::ElementFn,
     calls: Arc<AtomicUsize>,
     verdict: Option<Verdict>,
+    pending_end_tags: PendingEndTags,
 ) -> ContentHandlers {
     ContentHandlers::default().element(move |el: &mut Element<'_, '_>| {
         if Verdict::rejects_element(verdict.as_ref()) {
             return Ok(());
         }
         calls.fetch_add(1, Ordering::Relaxed);
-        handler(&mut StreamingElement::new(el))?;
+        handler(&mut StreamingElement::new(el, &pending_end_tags))?;
         Ok(())
     })
 }
@@ -770,9 +786,11 @@ impl StreamingSoup<state::Processing> {
     ///
     /// Returns a handler's error unchanged, [`Error::StreamingMemoryLimit`] if more than
     /// [`StreamingConfig::max_memory`](crate::StreamingConfig::max_memory) bytes are needed and
-    /// the stream does not [pass through](MemoryLimitAction::PassThrough), or
-    /// [`Error::Streaming`] if the encoding cannot be read or rewriting fails otherwise. The
-    /// stream is unusable afterwards: every later call returns [`Error::InvalidStreamingState`].
+    /// the stream does not [pass through](MemoryLimitAction::PassThrough),
+    /// [`Error::MissingEndTag`] if an end tag closes an edited element that has
+    /// [none of its own](StreamingElement#elements-without-an-end-tag), or [`Error::Streaming`]
+    /// if the encoding cannot be read or rewriting fails otherwise. The stream is unusable
+    /// afterwards: every later call returns [`Error::InvalidStreamingState`].
     ///
     /// # Examples
     ///
@@ -836,7 +854,10 @@ impl StreamingSoup<state::Processing> {
     ///
     /// # Errors
     ///
-    /// Same as [`write`](Self::write).
+    /// Same as [`write`](Self::write). [`Error::MissingEndTag`] is also returned if the input ends
+    /// inside an edited element. Nothing is checked after a switch to
+    /// [pass-through](MemoryLimitAction::PassThrough), where
+    /// [`passed_through`](StreamingStats::passed_through) is the only sign of an incomplete edit.
     pub fn end(mut self) -> Result<StreamingSoup<state::Finished>> {
         let passed_through = self.data.stage.take().ok_or_else(failed_stream)?.end()?;
         Ok(StreamingSoup {

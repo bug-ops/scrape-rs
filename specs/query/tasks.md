@@ -174,7 +174,7 @@ graph LR
 **Dependencies**: T-QRY-002. **Files**: `query/selector.rs`, `query/error.rs`. **Complexity**: low
 
 ### T-QRY-036: Docs for supported selectors
-- [ ] `query/mod.rs` table and the book list `:link`, `:any-link`, `:root`, `*-of-type`, `:only-child`, `:is`, `:where` and `:has` (the book does; the `mod.rs` table still lacks `:root`, `*-of-type` and `:only-child`)
+- [x] `query/mod.rs` table and the book list `:link`, `:any-link`, `:root`, `*-of-type`, `:only-child`, `:is`, `:where` and `:has`
 **Dependencies**: T-QRY-030. **Files**: `crates/scrape-core/src/query/mod.rs`, `book/src/intermediate/selectors.md`, `book/src/reference/selector-support.md`. **Complexity**: low
 
 ## Change resource-bounds (2026-12-29)
@@ -191,3 +191,14 @@ graph LR
 **Acceptance criteria**:
 - [x] 257 combinators are `InvalidSelector`; 256 match on a 1 MiB stack
 **Files**: `query/selector.rs`
+
+## Change gated-release-cli-records (2026-12-30)
+
+### T-QRY-039: Linear `:has()` and `of S` within one query
+**Spec reference**: [[spec#FR-QRY-040]], [[spec#FR-QRY-046]]
+**Acceptance criteria**:
+- [x] Step counts grow with the number of elements
+- [x] Results agree with matching one element at a time
+- [x] 256 combinators inside `:has()` match on a small stack
+- [x] Rustdoc, README and book state the costs that remain
+**Files**: `query/matcher.rs`, `query/selector.rs`, `book/src/intermediate/selectors.md`, `book/src/advanced/performance.md`

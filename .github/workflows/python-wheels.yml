@@ -7,8 +7,9 @@ on:
     paths:
       - '.github/workflows/python-wheels.yml'
       - '.github/workflows/release.yml'
-      - 'crates/scrape-py/Cargo.toml'
-      - 'crates/scrape-py/pyproject.toml'
+      - 'Cargo.lock'
+      - 'crates/scrape-core/**'
+      - 'crates/scrape-py/**'
 
 env:
   CARGO_TERM_COLOR: always
@@ -130,9 +131,23 @@ jobs:
           python-version: '3.15t'
           update-environment: false
 
+      # The action would otherwise take the newest maturin, not the one CI has run.
+      - name: Read the locked maturin version
+        id: maturin
+        shell: bash
+        run: |
+          # A Windows checkout ends lines with CRLF.
+          version=$(tr -d '\r' <crates/scrape-py/uv.lock | sed -n '/^name = "maturin"$/{n;s/^version = "\(.*\)"$/\1/p;}')
+          if [[ -z "$version" ]]; then
+            echo "::error::no maturin version in crates/scrape-py/uv.lock"
+            exit 1
+          fi
+          echo "version=v$version" >>"$GITHUB_OUTPUT"
+
       - name: Build abi3 wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
+          maturin-version: ${{ steps.maturin.outputs.version }}
           target: ${{ matrix.platform.target }}
           manylinux: ${{ matrix.platform.manylinux }}
           container: ${{ matrix.platform.container }}
@@ -145,6 +160,7 @@ jobs:
       - name: Build abi3t wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
+          maturin-version: ${{ steps.maturin.outputs.version }}
           target: ${{ matrix.platform.target }}
           manylinux: ${{ matrix.platform.manylinux }}
           container: ${{ matrix.platform.container }}

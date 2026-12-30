@@ -165,7 +165,7 @@ flowchart LR
 **Context**: Node 20 claim, performance table, "10-50x", WASM size, stale `CLAUDE.md`.
 **Spec reference**: [[spec#9. Open Questions]]
 - [x] Decide Node minimum (raise `engines` to 22 or add a Node 20 CI leg)
-- [ ] Remove or source performance claims
+- [x] Remove or source performance claims
 - [x] Update `CLAUDE.md` Python range and `mmap`
 **Dependencies**: none
 **Files**: `README.md`, `crates/*/README.md`, `crates/scrape-node/package.json`, `CLAUDE.md`
@@ -230,3 +230,14 @@ flowchart LR
 **Dependencies**: [[../release/tasks]] T-REL-017
 **Files**: `.github/SECURITY.md`
 **Complexity**: S
+
+## Change gated-release-cli-records (2026-12-30)
+
+### T-CI-027: CI as the release gate (#487, #490, #489)
+**Spec reference**: [[spec#FR-CI-009]], [[spec#FR-CI-017]], [[spec#FR-CI-039]]
+**Acceptance criteria**:
+- [x] `zizmor` and `actionlint` accept the workflows
+- [x] `cargo package` of both crates succeeds locally
+- [x] zig 0.17.1 builds meet the glibc 2.28 floor
+- [x] The WASM size budget test reads `ci.yml`
+**Files**: `.github/workflows/{ci,python-wheels}.yml`, `.config/mise/`, `tests/accept_release.rs`

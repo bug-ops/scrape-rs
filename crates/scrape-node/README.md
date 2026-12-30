@@ -5,7 +5,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-Ready-blue)](https://www.typescriptlang.org/)
 [![License](https://img.shields.io/npm/l/@fast-scrape/node)](../../LICENSE-MIT)
 
-**2x faster** HTML parsing than Cheerio. Rust-powered with **300x faster** CSS selector queries.
+HTML parsing with CSS selectors, powered by Rust.
 
 ## Installation
 
@@ -198,23 +198,7 @@ function extractLinks(soup: Soup): string[] {
 - Node.js >= 22
 - Platforms: macOS (arm64, x64), Linux (x64 and arm64, glibc and musl), Windows (x64, arm64)
 
-## Performance
-
-Compared to Cheerio (the popular Node.js choice):
-
-| Test | @fast-scrape/node | Cheerio | Speedup |
-|------|-------------------|---------|---------|
-| Parse 100KB | 2.88 ms | 64.8 ms | **22x** |
-| find(".item") | 45 ns | 422 µs | **9,333x** |
-| select 5 levels | 0.89 µs | 4.4 µs | **4,940x** |
-| Memory (100MB) | 165 MB | 1,800 MB | **11x** |
-
-**Highlights:**
-- **Zero-copy serialization** — 50-70% memory reduction in HTML output
-- **Batch processing** — `parseBatch()` parallelizes across all CPU cores
-- **Query speed dominance** — CSS selectors run in nanoseconds vs microseconds
-
-See [complete benchmarks](https://github.com/bug-ops/scrape-rs#performance) comparing all platforms and competitors.
+## Built on Servo and Cloudflare
 
 **Parsing & Selection (Servo browser engine):**
 - [html5ever](https://crates.io/crates/html5ever) — Spec-compliant HTML5 parser

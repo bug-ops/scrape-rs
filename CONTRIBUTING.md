@@ -70,7 +70,7 @@ While you work, run only the tasks for the part you changed:
 
 | Area | Tasks |
 |------|-------|
-| Rust | `fmt:check`, `lint:clippy`, `lint:clippy-all`, `test:rust`, `test:rust-all`, `test:cli-minimal`, `build:cli`, `bench:build`, `msrv`, `deny` |
+| Rust | `fmt:check`, `lint:clippy`, `lint:clippy-all`, `test:rust`, `test:rust-all`, `test:cli-minimal`, `test:doc`, `build:cli`, `package`, `bench:build`, `msrv`, `deny` |
 | Python bindings | `py:lint`, `py:test` |
 | Node.js bindings | `node:lint`, `node:test` |
 | WASM bindings | `wasm:lint`, `wasm:build`, `wasm:check-dts`, `wasm:test`, `wasm:test-args` |
@@ -253,23 +253,28 @@ Before you push a tag, check that every platform package named in `optionalDepen
    mise exec -- git cliff --unreleased
    ```
 
-3. **Commit and tag**:
+3. **Open the release PR** from a branch with the version bump and the changelog, and merge it:
    ```bash
-   git add -A
-   git commit -m "chore(release): 0.4.0"
-   git tag v0.4.0
+   git switch -c release/v0.4.0
+   git commit -am "chore(release): 0.4.0"
+   git push -u origin release/v0.4.0
+   gh pr create --fill
    ```
 
-4. **Push to trigger release**:
+4. **Tag the merged commit on `main`** to trigger the release:
    ```bash
-   git push && git push --tags
+   git switch main && git pull
+   git tag v0.4.0 <commit of the merged release PR>
+   git push origin v0.4.0
    ```
+
+The release builds everything at once, but publishes nothing until the CI run of the tagged commit on `main` has succeeded with no job skipped, apart from "Semver (release signal)", which runs on pull requests only. So tag the release commit: a commit merged by the Dependabot auto-merge workflow has no such run, and CI skips jobs for a change that does not touch their files.
 
 A version with a pre-release part, such as `0.4.0-rc.1`, goes to npm under the `next` tag and is marked as a pre-release on GitHub.
 
 ### Dry Run
 
-The release workflow has no dry run: it starts only for a `v*.*.*` tag and publishes. A pull request that changes the wheel build runs `.github/workflows/python-wheels.yml`, which builds and tests the wheels without publishing, and CI builds and loads the Node.js addon for `linux-x64-musl`, `linux-arm64-musl` and `win32-arm64-msvc`. `./scripts/bump-version.sh <version> --dry-run` lists the files a version bump would change.
+The release workflow has no dry run: it starts only for a `v*.*.*` tag and publishes. A pull request that changes `crates/scrape-core`, `crates/scrape-py`, `Cargo.lock`, `release.yml` or the wheel workflow runs `.github/workflows/python-wheels.yml`, which builds and tests the wheels without publishing, and CI builds and loads the Node.js addon for `linux-x64-musl`, `linux-arm64-musl` and `win32-arm64-msvc`. `./scripts/bump-version.sh <version> --dry-run` lists the files a version bump would change.
 
 ### Post-Release Verification
 
@@ -282,6 +287,13 @@ After the release workflow completes, verify:
 - [ ] GitHub Release created with changelog
 
 ### Troubleshooting
+
+**"CI passed on the tagged commit" fails**: nothing has been published. If the CI run failed or was cancelled, re-run it and then the release:
+```bash
+gh run rerun <ci-run-id> --failed
+gh run rerun <release-run-id> --failed
+```
+The built artifacts are kept for 7 days. A re-run does not help when the tagged commit is not on `main`, has no CI run, or CI skipped jobs for it. The tag has to move to another commit then, and only a maintainer who may bypass the tag ruleset can delete it.
 
 **Version mismatch error**: The tag version must match `Cargo.toml`. Use the bump script to keep them in sync.
 

@@ -31,16 +31,19 @@ use super::{
 /// assert_eq!(results.len(), 1);
 /// ```
 ///
-/// # Cost of `:has()` and `of S`
+/// # Cost
 ///
-/// Neither a combinator nor a counting pseudo-class such as `:nth-of-type()` makes a query walk
-/// the tree again for every element, also when the pseudo-class stands left of a combinator. The
-/// exceptions are what is inside `:has()`, combinators inside `:nth-child(.. of S)`, and those
-/// inside `:is()`, `:where()` or `:not()` when the same compound selector also has `:has()` or
-/// `of S`. The time a selector with
-/// `:has()` takes can grow faster than quadratically with the number of elements, above all with
-/// sibling combinators inside it, and `of S` with a combinator takes quadratic time. Weigh that
-/// before accepting selectors from untrusted input.
+/// Within one query, neither combinators, counting pseudo-classes such as `:nth-of-type()`,
+/// `:has()` nor `of S` walk the tree again for every element, however they are nested.
+/// `:-scrape-contains()` does: it reads the text under every element it is tried on, which takes
+/// time in the number of nodes times their depth.
+///
+/// What a query has found out is not kept for the next one.
+/// [`Tag::find`](crate::Tag::find), [`Tag::select`](crate::Tag::select),
+/// [`Tag::matches`](crate::Tag::matches), [`Tag::closest`](crate::Tag::closest) and their
+/// relatives start over on each call, so calling one of them on every element of a long list of
+/// siblings takes quadratic time with `+`, `~`, `:has()` or `:nth-child()`. Weigh that before
+/// accepting selectors from untrusted input.
 ///
 /// A selector string is invalid if it has more than 256 combinators in total, counted over all
 /// selectors of the list and those nested in them.

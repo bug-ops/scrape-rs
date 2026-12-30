@@ -116,7 +116,7 @@ flowchart LR
 - [x] `:tree` pre-order and cap (`acceptance_272.rs`)
 - [x] Failed load keeps previous document
 - [x] `:url` honours `--timeout`
-- [ ] Banner lists every command (OQ-CLI-012)
+- [x] Banner lists every command (OQ-CLI-012) (resolved by #478: it points to `:help`)
 **Dependencies**: T-CLI-007
 **Files**: `crates/scrape-cli/src/repl.rs`
 **Complexity**: medium
@@ -247,7 +247,7 @@ flowchart LR
 **Context**: README performance claims have no benchmark in this crate.
 **Spec reference**: [[spec#NFR-PERF-CLI-001]]
 **Acceptance criteria**:
-- [ ] Reproducible benchmark of batch mode or claims removed
+- [x] Reproducible benchmark of batch mode or claims removed
 **Dependencies**: none
 **Files**: `crates/scrape-cli/`
 **Complexity**: medium
@@ -304,3 +304,51 @@ flowchart LR
 - [x] Matches are rendered one at a time
 - [x] A worker holds at most 4 MiB per file and larger output keeps order and bytes
 **Files**: `extract.rs`, `output/bounded.rs`, `main.rs`
+
+## Change gated-release-cli-records (2026-12-30)
+
+### T-CLI-029: Per-record extraction with `--each` (#481)
+**Spec reference**: [[spec#FR-CLI-062]], [[spec#FR-CLI-063]], [[spec#FR-CLI-064]]
+**Acceptance criteria**:
+- [x] Three products with one missing price give three records with one null
+- [x] Table rows with a missing cell stay aligned
+- [x] One field takes text and another an attribute
+- [x] Existing output without `--each` is unchanged
+**Files**: `records.rs`, `args.rs`, `output/`
+
+### T-CLI-030: Output size controls (#482, #485)
+**Spec reference**: [[spec#FR-CLI-065]], [[spec#FR-CLI-066]], [[spec#FR-CLI-067]]
+**Acceptance criteria**:
+- [x] `--limit`, `--json-keys` and `--exclude` behave and conflict as specified
+**Files**: `args.rs`, `document.rs`, `output/`
+
+### T-CLI-031: Typed errors and hints (#483)
+**Spec reference**: [[spec#FR-CLI-069]], [[spec#FR-CLI-070]]
+**Acceptance criteria**:
+- [x] Every kind is reported as one JSON line
+- [x] Hints appear in text and JSON errors
+**Files**: `failure.rs`, `main.rs`
+
+### T-CLI-032: Absolute URLs (#484)
+**Spec reference**: [[spec#FR-CLI-068]]
+**Acceptance criteria**:
+- [x] Relative values resolve against the base
+- [x] User info of the base is not printed
+- [x] A base over 8 KiB is not used
+**Files**: `urls.rs`, `Cargo.toml`
+
+### T-CLI-033: Safe text and CSV output
+**Spec reference**: [[spec#FR-CLI-060]], [[spec#FR-CLI-071]], [[spec#FR-CLI-072]]
+**Acceptance criteria**:
+- [x] Labelled lines escape line breaks
+- [x] Bidirectional controls are escaped on a terminal
+- [x] `--escape-formulas` covers the cases of FR-CLI-071 in writer tests
+**Files**: `output/`, `terminal.rs`
+
+### T-CLI-034: REPL texts and charset parameters (#478, #472, #471)
+**Spec reference**: [[spec#FR-CLI-043]], [[spec#FR-CLI-048]], [[spec#FR-CLI-040]]
+**Acceptance criteria**:
+- [x] The banner points to `:help`
+- [x] No `:url` in texts without the feature
+- [x] A quoted `;` does not split the `Content-Type` header
+**Files**: `repl.rs`, `fetch.rs`

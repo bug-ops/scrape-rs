@@ -1,12 +1,17 @@
 //! Plain text output formatter.
 
-use std::io::{self, Write};
+use std::{
+    borrow::Cow,
+    io::{self, Write},
+};
 
 use super::{Output, OutputContext, Results};
+use crate::terminal::escape_line_breaks;
 
 /// Plain text output formatter.
 ///
-/// Elements without a value, such as those lacking the `--attribute`, are left out.
+/// Elements without a value, such as those lacking the `--attribute`, are left out. A line with a
+/// label, a file name or a selector name, stays one line: page content cannot forge another.
 pub struct TextOutput {
     /// Whether to colorize output.
     pub color: bool,
@@ -22,9 +27,11 @@ impl Output for TextOutput {
         for result in results.iter() {
             let Some(text) = result.printed() else { continue };
             if let Some(filename) = context.filename {
-                self.write_label(writer, "35", &context.controls.apply(filename))?;
+                self.write_label(writer, "35", filename, context)?;
+                write_labelled(writer, text, context)?;
+            } else {
+                writer.write_all(context.controls.apply(text).as_bytes())?;
             }
-            writer.write_all(context.controls.apply(text).as_bytes())?;
             writer.write_all(&[context.delimiter])?;
         }
         Ok(())
@@ -40,10 +47,10 @@ impl Output for TextOutput {
             for result in results.iter() {
                 let Some(text) = result.printed() else { continue };
                 if let Some(filename) = context.filename {
-                    self.write_label(writer, "35", &context.controls.apply(filename))?;
+                    self.write_label(writer, "35", filename, context)?;
                 }
-                self.write_label(writer, "36", &context.controls.apply(name))?;
-                writer.write_all(context.controls.apply(text).as_bytes())?;
+                self.write_label(writer, "36", name, context)?;
+                write_labelled(writer, text, context)?;
                 writer.write_all(&[context.delimiter])?;
             }
         }
@@ -51,13 +58,33 @@ impl Output for TextOutput {
     }
 }
 
+/// Writes a part of a labelled record, on one line if newlines end the records.
+fn write_labelled(
+    writer: &mut dyn Write,
+    text: &str,
+    context: &OutputContext<'_>,
+) -> io::Result<()> {
+    let line =
+        if context.delimiter == b'\n' { escape_line_breaks(text) } else { Cow::Borrowed(text) };
+    writer.write_all(context.controls.apply(&line).as_bytes())
+}
+
 impl TextOutput {
     /// Writes `label: `, in the ANSI colour `ansi` if colour is on.
-    fn write_label(&self, writer: &mut dyn Write, ansi: &str, label: &str) -> io::Result<()> {
+    fn write_label(
+        &self,
+        writer: &mut dyn Write,
+        ansi: &str,
+        label: &str,
+        context: &OutputContext<'_>,
+    ) -> io::Result<()> {
         if self.color {
-            write!(writer, "\x1b[{ansi}m{label}\x1b[0m: ")
+            write!(writer, "\x1b[{ansi}m")?;
+            write_labelled(writer, label, context)?;
+            write!(writer, "\x1b[0m: ")
         } else {
-            write!(writer, "{label}: ")
+            write_labelled(writer, label, context)?;
+            write!(writer, ": ")
         }
     }
 }
@@ -100,6 +127,16 @@ mod tests {
         let null = OutputContext { delimiter: b'\0', ..context(None) };
 
         assert_eq!(single(&texts(&["A", "B"]), &null), "A\0B\0");
+    }
+
+    #[test]
+    fn test_only_labelled_newline_delimited_values_are_kept_on_one_line() {
+        let value = texts(&["a\nb\u{2028}c"]);
+        let null = |filename| OutputContext { delimiter: b'\0', ..context(filename) };
+
+        assert_eq!(single(&value, &context(None)), "a\nb\u{2028}c\n");
+        assert_eq!(single(&value, &context(Some("x\ny"))), "x\\ny: a\\nb\\u{2028}c\n");
+        assert_eq!(single(&value, &null(Some("x"))), "x: a\nb\u{2028}c\0");
     }
 
     #[test]

@@ -8,7 +8,7 @@ use std::ops::{Index, IndexMut};
 /// Arena allocator for contiguous node storage.
 ///
 /// Nodes are stored in a single `Vec`, indexed by their allocation order.
-/// This provides cache-friendly access and eliminates per-node heap allocations.
+/// The nodes themselves are contiguous, so no node is allocated on its own.
 #[derive(Debug)]
 pub struct Arena<T> {
     nodes: Vec<T>,

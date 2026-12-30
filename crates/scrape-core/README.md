@@ -80,8 +80,9 @@ assert_eq!(soup.find_all("li:has(a)").unwrap().len(), 1);
 assert_eq!(soup.text_with(&TextOptions::new().separator("|").strip(true)), "A|B");
 ```
 
-The time a selector with `:has()` takes can grow faster than quadratically with the number of elements, above all with
-sibling combinators inside it.
+A query stays linear in the number of elements with combinators, `:has()` and `of S`; `:-scrape-contains()` costs nodes
+times depth. A `Tag` method starts over on each call, so calling one on every element of a long list of siblings takes
+quadratic time with `+`, `~`, `:has()` or `:nth-child()`.
 
 ## Debug builds
 
@@ -116,23 +117,12 @@ scrape-core = { version = "0.4", features = ["encoding", "parallel"] }
 
 ## Performance
 
-Performance improvements across all metrics:
-
-| Metric | Result | vs Competitors |
-|--------|--------|----------------|
-| **Parse 1KB** | 11 µs | 20-38x faster |
-| **Parse 100KB** | 2.96 ms | 9.5-22x faster |
-| **Parse 1MB** | 15.5 ms | 66-135x faster |
-| **Query (by class)** | 20 ns | 40,000x faster |
-| **Memory (100MB doc)** | 145 MB | 14-22x smaller |
-
-**Architecture optimizations:**
 - **Selector fast-paths** — Direct optimization for tag-only, class-only, ID-only patterns
-- **Arena-based DOM allocation** — Cache-friendly, zero per-node heap allocations
-- **50-70% memory reduction** — Zero-copy serialization via Cow<str>
+- **Arena-based DOM allocation** — Nodes of a document live in one contiguous arena
+- **Zero-copy serialization** — `Cow<str>` avoids copies where the text is unchanged
 - **Parallel batch processing** — Rayon-powered when `parallel` feature is enabled
 
-See full comparative benchmarks in the [main project README](https://github.com/bug-ops/scrape-rs#performance) comparing against BeautifulSoup4, lxml, Cheerio, and other Rust parsers.
+Speed depends on your hardware and documents: run `cargo bench -p scrape-core` in the [repository](https://github.com/bug-ops/scrape-rs) to measure it.
 
 ## Type Safety
 

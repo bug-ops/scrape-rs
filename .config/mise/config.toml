@@ -20,7 +20,7 @@ git-cliff = "2"
 zizmor = "1.33"
 # The release links glibc binaries against an old glibc, and the musl addons against musl.
 # `core:zig` cannot install in mise safe mode.
-"aqua:ziglang/zig" = "0.16.0"
+"aqua:ziglang/zig" = "0.17.1"
 cargo-zigbuild = "0.25"
 "cargo:cargo-fuzz" = "0.13"
 "github:obi1kenobi/cargo-semver-checks" = "0.52"
@@ -88,6 +88,10 @@ run = "cargo build --release --benches --workspace"
 description = "CI job: Test (all features), release CLI build"
 env = { RUSTFLAGS = "-D warnings" }
 run = "cargo build -p scrape-cli --release --all-features"
+
+[tasks.package]
+description = "CI job: Test (all features), build of the packaged crates (publishing skips it)"
+run = "cargo package -p scrape-core -p scrape-cli --allow-dirty"
 
 [tasks."py:build"]
 description = "CI job: Python, build the extension"
@@ -202,7 +206,7 @@ env = { RUSTDOCFLAGS = "--deny rustdoc::broken_intra_doc_links -D warnings" }
 run = "cargo doc --no-deps --all-features --workspace"
 
 [tasks."test:doc"]
-description = "Documentation workflow: doc tests"
+description = "CI job: Test (all features) and Documentation workflow, doc tests"
 run = "cargo test --doc --all-features --workspace"
 
 [tasks.semver]
@@ -228,6 +232,7 @@ run = [
     { task = "test:cli-minimal" },
     { task = "bench:build" },
     { task = "build:cli" },
+    { task = "package" },
     { task = "py:lint" },
     { task = "py:test" },
     { task = "node:lint" },

@@ -1,0 +1,14 @@
+{
+  "name": "scrape-rs",
+  "description": "Agent skills for the scrape-rs tools",
+  "owner": {
+    "name": "Andrei G."
+  },
+  "plugins": [
+    {
+      "name": "scrape-cli",
+      "source": "./skills/scrape-cli",
+      "description": "Extract data from HTML and XML with the scrape command"
+    }
+  ]
+}

@@ -151,7 +151,7 @@ WHEN `-a ATTR` is not set THE SYSTEM SHALL use `Tag::text()` of each match; WHEN
 **Verified by**: `extract.rs` `test_extract_text`, `test_extract_attribute`, `test_extract_missing_attribute_has_no_value`; `cli_test.rs` `test_attribute_extraction`; `accept_batch342_cli.rs` `test_attribute_*`
 
 ### FR-CLI-013: First match only
-WHEN `-1` is set THE SYSTEM SHALL return at most one match per selector (`Soup::find_compiled`), for named selectors one per name.
+WHEN `-1` is set THE SYSTEM SHALL return at most one match per selector for named selectors one per name, and with `--each` at most one record (the same limit as `--limit 1`).
 **Priority**: must
 **Source**: `extract.rs` `Extractor::select`
 **Verified by**: `extract.rs` `test_extract_first_only`; `cli_test.rs` `test_first_only`
@@ -215,7 +215,7 @@ WHEN the format is `text` (default) THE SYSTEM SHALL print each match's text fol
 **Verified by**: `output/text.rs` `test_format_single`, `test_format_single_with_filename`
 
 ### FR-CLI-023: Text output for named selectors
-WHEN named selectors are used with text output THE SYSTEM SHALL print `name: text` records in the order of the `--select` options, one per match with a value, each ending with the delimiter.
+WHEN named selectors are used with text output THE SYSTEM SHALL print `name: text` records in the order of the `--select` options, one per match with a value, each ending with the delimiter; line breaks inside are escaped (FR-CLI-072).
 **Priority**: must
 **Source**: `output/text.rs` `TextOutput::format_named`
 **Verified by**: `output/text.rs` `test_format_named`
@@ -233,7 +233,7 @@ WHEN `-0` is set THE SYSTEM SHALL use NUL instead of newline as the terminator f
 **Verified by**: `cli_test.rs` `test_null_delimiter`; `output/text.rs` `test_format_single_null_delimiter`
 
 ### FR-CLI-026: JSON output
-WHEN the format is `json` THE SYSTEM SHALL print one JSON document per run (per file in batch) followed by a newline: an array for a single selector, an object of arrays in `--select` order for named selectors. Each entry is an object `{attrs, html, text}` whenever markup was captured, otherwise a plain value. `attrs` keeps source order. WHEN the file name is shown the document is wrapped as `{"file": <name>, "results": <document>}` (#380).
+WHEN the format is `json` THE SYSTEM SHALL print one JSON document per run (per file in batch) followed by a newline: an array for a single selector, an object of arrays in `--select` order for named selectors. Each entry is an object `{attrs, html, text}` whenever markup was captured, otherwise a plain value. `attrs` keeps source order; `--json-keys` leaves keys out (FR-CLI-066) and `--each` prints records instead (FR-CLI-064). WHEN the file name is shown the document is wrapped as `{"file": <name>, "results": <document>}` (#380).
 **Priority**: must
 **Source**: `output/json.rs` `JsonOutput`
 **Verified by**: `output/json.rs` `test_format_single_simple`, `test_format_single_with_attrs_in_source_order`, `test_an_element_is_an_object_and_a_missing_value_is_null`, `test_format_named_keeps_the_given_order`; `accept_batch342_cli.rs` `test_json_*`; `cli_test.rs` `test_json_output`, `test_named_selectors`
@@ -271,7 +271,7 @@ WHEN the reader of stdout closes the pipe THE SYSTEM SHALL discard further outpu
 ### Exit codes and diagnostics
 
 ### FR-CLI-032: Exit codes
-THE SYSTEM SHALL exit 0 when something matched and all inputs were queried, 1 when everything was queried with no match, 2 when an input could not be read, decoded, parsed, fetched or queried (or the selector is invalid, or the options conflict), and 4 for the other validation errors from `parse_and_validate` (`ArgsError::Invalid`, which includes `-i` with several files). A conflict is rejected by clap or, where clap cannot express it, by `ArgsError::Conflict`: `--url` with files, `--strip` or `--separator` with `-o html`, and `--stream` with an `-o` other than text (#453). When a failure and a match coexist the code is 2.
+THE SYSTEM SHALL exit 0 when something matched and all inputs were queried, 1 when everything was queried with no match, 2 when an input could not be read, decoded, parsed, fetched or queried (or the selector is invalid, or the options conflict), and 4 for the other validation errors from `parse_and_validate` (`ArgsError::Invalid`, which includes `-i` with several files). A conflict is rejected by clap or, where clap cannot express it, by `ArgsError::Conflict`: `--url` with files, `--strip` or `--separator` with `-o html`, and `--stream` with an `-o` other than text (#453). `--each` without `-s` is one of the exit-4 errors; the other new option conflicts exit 2. When a failure and a match coexist the code is 2.
 **Priority**: must
 **Source**: `main.rs` `Status`, `main`; `args.rs`
 **Verified by**: `cli_test.rs` `test_no_matches` (1), `test_nonexistent_file` (2), `test_missing_selector` (4), `test_csv_requires_named_selectors` (4), `crates/scrape-cli/tests/accept_447_cli.rs`, `crates/scrape-cli/tests/accept_461_cli.rs` `test_output_format_conflicts_exit_2`
@@ -334,7 +334,7 @@ WHEN a page is fetched THE SYSTEM SHALL read the body, decompressed and not yet 
 | 7 | header charset present but unknown | error | error |
 | 8 | otherwise | windows-1252 | error `the page is not valid UTF-8` |
 
-An unknown `--encoding` label is ignored, and `--encoding auto` equals no option. The charset error is `unsupported charset in the Content-Type header: <label>` with the label cut to 40 characters; all decoding errors exit 2. U+FFFD appears only for bytes malformed in the chosen encoding, in HTML only. The XML declaration is not read. A header label unknown to the Encoding Standard over a valid UTF-8 body is ignored without a message, which is right for `utf8mb4` and wrong for a 7-bit encoding such as `utf-7`. The charset is the last `charset` parameter of the header, unquoted, read from its bytes, so a non-ASCII byte elsewhere in the header does not hide it (#466); each non-ASCII byte is shown as U+FFFD, also in the error. A `;` inside a quoted parameter value splits it (#471).
+An unknown `--encoding` label is ignored, and `--encoding auto` equals no option. The charset error is `unsupported charset in the Content-Type header: <label>` with the label cut to 40 characters; all decoding errors exit 2. U+FFFD appears only for bytes malformed in the chosen encoding, in HTML only. The XML declaration is not read. A header label unknown to the Encoding Standard over a valid UTF-8 body is ignored without a message, which is right for `utf8mb4` and wrong for a 7-bit encoding such as `utf-7`. The charset is the last `charset` parameter of the header, unquoted, read from its bytes, so a non-ASCII byte elsewhere in the header does not hide it (#466); each non-ASCII byte is shown as U+FFFD, also in the error. Parameters are split at each `;` outside a quoted string, and backslash escapes of a quoted value are removed (#471).
 **Priority**: must
 **Source**: `fetch.rs` `Page`, `FetchConfig::max_size`, `fetch_url`; `input.rs` `Markup::parse_page`, `HeaderCharset`, `PageError`
 **Verified by**: `acceptance_272.rs` `test_url_body_over_limit_exits_2`; `crates/scrape-cli/tests/accept_461_cli.rs`, `crates/scrape-cli/tests/accept_461_cli_holdout.rs`
@@ -360,7 +360,7 @@ The proxy is the one `ureq` picks up: the first of `ALL_PROXY`, `HTTPS_PROXY`, `
 ### Interactive REPL
 
 ### FR-CLI-043: Session loop
-WHEN `-i` is given THE SYSTEM SHALL first load the input file or `--url` document, if one is given (a load failure exits 2), then print a banner (`scrape-rs interactive mode`, a command summary, a blank line), then repeatedly print the prompt `> `, read a line from stdin, trim it, skip blank lines, record non-blank lines in the history, and stop on `:quit`/`:q` or end of input. Lines starting with `:` are commands; others are selectors. Extraction flags and `--explain` are rejected with `-i` (FR-CLI-006).
+WHEN `-i` is given THE SYSTEM SHALL first load the input file or `--url` document, if one is given (a load failure exits 2), then print a banner (`scrape-rs interactive mode`, a command summary, a blank line), then repeatedly print the prompt `> `, read a line from stdin, trim it, skip blank lines, record non-blank lines in the history, and stop on `:quit`/`:q` or end of input. Lines starting with `:` are commands; others are selectors. Extraction flags and `--explain` are rejected with `-i` (FR-CLI-006). The banner points to `:help` only (#478).
 **Priority**: must
 **Source**: `repl.rs` `Repl::run` (lines 70-101); `main.rs` `run`, `run_repl`
 **Verified by**: `repl.rs` `test_run_reads_until_quit`, `test_run_stops_at_end_of_input`, `test_history_numbers_the_entered_lines`
@@ -390,7 +390,7 @@ WHEN `:url <url>` is entered THE SYSTEM SHALL fetch under the same limits as `--
 **Verified by**: `repl.rs` `test_url_reports_a_failed_fetch`, `test_url_says_that_support_is_not_built_in` (cfg `not(url)`); `cli_test.rs` `test_repl_url_honors_the_timeout_flag`
 
 ### FR-CLI-048: Selector query in the REPL
-WHEN a non-command line is entered with a loaded document THE SYSTEM SHALL list at most the first 10 matches as `[i] <name> <text>`, one line per match, with whitespace runs collapsed and trimmed and then the text shortened to at most 60 bytes on a char boundary, `...` included, followed by `... and N more` for the rest; no match prints `No matches found.`; an invalid selector prints `Error: <cause>`; without a document it prints `No HTML loaded. Use :load or :url first.`
+WHEN a non-command line is entered with a loaded document THE SYSTEM SHALL list at most the first 10 matches as `[i] <name> <text>`, one line per match, with whitespace runs collapsed and trimmed and then the text shortened to at most 60 bytes on a char boundary, `...` included, followed by `... and N more` for the rest; no match prints `No matches found.`; an invalid selector prints `Error: <cause>`; without a document it prints `No HTML loaded. Use :load or :url first.`, without `:url` in a build without the `url` feature, as the help does (#472).
 **Priority**: must
 **Source**: `repl.rs` `execute_selector`, `loaded`, `truncate`
 **Verified by**: `repl.rs` `test_selector_lists_at_most_ten_matches`, `test_truncate`, `test_truncate_edge_cases`, `test_truncate_with_unicode`, `test_run_reads_until_quit`, `crates/scrape-cli/tests/accept_447_cli.rs`
@@ -458,7 +458,7 @@ WHILE stdin and stdout are both terminals THE SYSTEM SHALL read interactive inpu
 **Verified by**: manual PTY check
 
 ### FR-CLI-060: Control characters on a terminal
-WHEN stdout is a terminal THE SYSTEM SHALL write every C0 control except tab and newline, DEL and U+0080-U+009F that comes from content, labels, file names or interactive output as text (`\x1b`; in JSON as `\u007f` or `\u009b`, which keeps the value). Its own colour codes and record delimiters are written as they are, and pipes and files get the bytes unchanged, also with `--color always`. Diagnostics follow the same rule, judged by stderr.
+WHEN stdout is a terminal THE SYSTEM SHALL write every C0 control except tab and newline, DEL, U+0080-U+009F and the bidirectional controls U+202A-U+202E and U+2066-U+2069 that comes from content, labels, file names or interactive output as text (`\x1b`; in JSON as `\u007f` or `\u009b`, which keeps the value). Its own colour codes and record delimiters are written as they are, and pipes and files get the bytes unchanged, also with `--color always`. Diagnostics follow the same rule, judged by stderr.
 **Priority**: must
 **Source**: `crates/scrape-cli/src/terminal.rs`
 **Verified by**: `terminal.rs` unit tests; `output/mod.rs` `test_no_format_passes_a_control_to_a_terminal`, `test_a_pipe_gets_the_bytes_unchanged`; `repl.rs` `test_a_terminal_session_shows_controls_as_text`; `tests/output_hardening.rs`; `args.rs` `test_a_usage_error_shows_the_control_characters_of_arguments`; manual PTY check
@@ -468,6 +468,72 @@ THE SYSTEM SHALL format one match at a time, so that memory does not grow with t
 **Priority**: must
 **Source**: `crates/scrape-cli/src/extract.rs` `Results`, `main.rs` `query_file`, `output/bounded.rs`
 **Verified by**: `output/mod.rs` `test_later_matches_are_not_rendered_once_writing_fails`; `output/bounded.rs` unit tests; `tests/output_hardening.rs` `test_output_too_large_to_hold_keeps_order_header_and_bytes`
+
+### FR-CLI-062: Records with `--each`
+WHEN `--each SELECTOR` is given THE SYSTEM SHALL emit one record per match, in document order, with the `-s` fields in command-line order. It SHALL require at least one `-s` (exit 4) and `-o json` or `-o csv` (exit 2), and conflict with `-a`, `--stream`, `-i`, `--explain` and `--json-keys` (exit 2). Without a record it SHALL exit 1, print no JSON and only the CSV header. A record whose fields are all missing still counts. Without `--each` the `-s` syntax is unchanged.
+**Priority**: must
+**Source**: `crates/scrape-cli/src/{args,records}.rs`
+**Verified by**: `tests/accept_481_records*.rs`
+
+### FR-CLI-063: Record fields
+WHEN a field is `NAME=SELECTOR[@ATTR]` THE SYSTEM SHALL read the first match among the descendants of the record: its text, or attribute ATTR. The suffix is what follows the last `@` not preceded by a backslash and made only of letters, digits, `-`, `_`, `:` or `.`. The selector `:scope`, or an empty one before `@ATTR`, reads the record element itself. A missing element or attribute is a missing value. Ancestor parts of a field selector may match outside the record, as with `querySelectorAll`. Fields SHALL be matched once per document, not once per record, except selectors that may mention `:scope`, whose cost can grow quadratically with sibling combinators.
+**Priority**: must
+**Source**: `crates/scrape-cli/src/records.rs`
+**Verified by**: `tests/accept_481_records*.rs` (differential against `Tag::find_compiled`)
+
+### FR-CLI-064: Record output
+WHEN records are printed as JSON THE SYSTEM SHALL write one object per line, keys in field order, `null` for a missing value, wrapped as `{"file":..,"record":{..}}` when the file name is shown; `-p` indents. As CSV it SHALL write the field names as the header, `file` first when shown, one row per record and an empty cell for a missing value. `-1` and `--limit` count records; `--strip`, `--separator` and `--exclude` apply to text fields.
+**Priority**: must
+**Source**: `crates/scrape-cli/src/output/{record,csv}.rs`
+**Verified by**: `tests/accept_481_records*.rs`
+
+### FR-CLI-065: Match limit
+WHEN `--limit N` (N at least 1) is set THE SYSTEM SHALL return at most N matches per selector and input. It SHALL conflict with `-1`, `--stream`, `-i` and `--explain`.
+**Priority**: should
+**Source**: `crates/scrape-cli/src/args.rs`, `extract.rs`
+**Verified by**: `tests/accept_482_485_output_size*.rs`
+
+### FR-CLI-066: JSON key selection
+WHEN `--json-keys LIST` (a comma separated subset of `attrs`, `html`, `text`) is set THE SYSTEM SHALL print only those keys, in the order attrs, html, text, and SHALL NOT compute the others. It requires `-o json` and conflicts with `--each`, `-i`, `--explain`; `-a` with a list that has neither `text` nor `attrs` is refused (exit 2).
+**Priority**: should
+**Source**: `crates/scrape-cli/src/args.rs`, `output/json.rs`
+**Verified by**: `tests/accept_482_485_output_size*.rs`
+
+### FR-CLI-067: Excluding text
+WHEN `--exclude SELECTOR` is set THE SYSTEM SHALL leave the text of matching descendants out; the matched element itself is never excluded and `html` is unchanged. An invalid selector exits 2 before any input is read. It SHALL conflict with `-a`, `-o html`, `--stream`, `-i` and `--explain`. An exclusion that matches nothing gives the text `Tag::text_with` would give.
+**Priority**: should
+**Source**: `crates/scrape-cli/src/document.rs`
+**Verified by**: `tests/accept_482_485_output_size*.rs`
+
+### FR-CLI-068: Absolute URLs
+WHERE feature `url`, WHEN `--absolute-urls` is set THE SYSTEM SHALL resolve `action`, `background`, `cite`, `data`, `formaction`, `href`, `longdesc`, `manifest`, `poster` and `src` (names compared ignoring ASCII case) in `-a` output, record attributes and JSON `attrs`. The base is the first `<base href>` of HTML (not one in SVG or MathML) resolved against the final `--url` address or `--base-url`, else that address; the `href` of a `base` element is resolved against the address. A base longer than 8 KiB is not used, and user info of the base never appears in output. Values that cannot be resolved, `srcset` and markup stay as written. It SHALL conflict with `--stream`, `-o html`, `-i`, `--explain` and with a run that prints no attribute. `--base-url URL` needs `--absolute-urls` and conflicts with `--url`.
+**Priority**: should
+**Source**: `crates/scrape-cli/src/urls.rs`, `args.rs`
+**Verified by**: `tests/accept_484_urls*.rs`, `tests/cli_urls_and_selectors.rs`
+
+### FR-CLI-069: Error format
+WHEN `--error-format json` is set THE SYSTEM SHALL write each error as one JSON object per line on stderr with `kind` (`usage`, `selector`, `input`, `fetch`, `limit`, `output`), `message` and, when known, `file`, `column` and `hint`, clap usage errors included. `-q` silences what it silences with text errors. No message holds the URL.
+**Priority**: should
+**Source**: `crates/scrape-cli/src/failure.rs`, `args.rs`
+**Verified by**: `tests/accept_483_errors*.rs`
+
+### FR-CLI-070: Hints for idioms that are not CSS
+WHEN a rejected selector uses `::text`, `::attr(x)` or `:contains()`, or starts with `/` (XPath), THE SYSTEM SHALL add a hint naming the replacement, in text and JSON errors.
+**Priority**: could
+**Source**: `crates/scrape-cli/src/failure.rs`
+**Verified by**: `failure.rs` `test_common_idioms_get_a_hint`
+
+### FR-CLI-071: Formula escaping in CSV
+WHEN `--escape-formulas` is set (it needs `-o csv`) THE SYSTEM SHALL prefix `'` to every cell, header and file name included, that a spreadsheet may read as a formula: at the start of the cell and after each `;`, CR or LF inside it, a sign `=`, `+`, `-`, `@` or its full-width form, or a tab, also behind quotes, NUL, a byte order mark or (for signs) spaces; and a leading CR or LF. It is off by default because it changes values such as `-5`. The documentation SHALL say to import the file as comma separated; splitting at a tab or `|` is not covered.
+**Priority**: should
+**Source**: `crates/scrape-cli/src/output/csv.rs`
+**Verified by**: `output/csv.rs` unit tests; `tests/accept_output_values*.rs`
+
+### FR-CLI-072: Line breaks in labelled text lines
+WHEN text lines carry a label (`-s` or a shown file name) and end with newline THE SYSTEM SHALL write LF, CR, VT, FF, U+001C to U+001E, U+0085, U+2028 and U+2029 in labels and values escaped, on pipes too. Backslashes are not escaped. Unlabelled lines and `-0` output are unchanged.
+**Priority**: must
+**Source**: `crates/scrape-cli/src/output/text.rs`
+**Verified by**: `tests/accept_output_values*.rs`, `tests/output_hardening.rs`
 
 ## 4 Non-Functional Requirements
 
@@ -523,6 +589,8 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 | `OutputFormat` | `args.rs` | `Text` (default), `Json`, `Html`, `Csv` |
 | `ColorMode` | `args.rs` | `Auto` (default), `Always`, `Never` |
 | `Status` | `main.rs` | `Matched` (0), `NoMatch` (1), `Failed` (2) |
+| `Failure` | `failure.rs` | one variant per error `kind` |
+| `RecordQuery`, `Records` | `records.rs` | compiled `--each` selector and non-empty fields; a run with its format and limit |
 | `Query` | `extract.rs` | `Single(CompiledSelector)` or `Named(Vec<(String, CompiledSelector)>)` |
 | `Capture` | `extract.rs` | `Text` or `Markup` |
 | `Extractor<'a>` | `extract.rs` | `query`, `attribute: Option<&str>`, `first_only`, `capture` |
@@ -545,6 +613,9 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 |------|-----------|------|------|
 | No selector, no `--select` | `Error: Either <SELECTOR> or --select must be provided` | 4 | `test_missing_selector` |
 | `-o csv` without `-s` | validation error | 4 | `test_csv_requires_named_selectors` |
+| `--each` without `-s` | validation error | 4 | `accept_481_records.rs` |
+| `--each` with `-o text` or `-o html` | rejected | 2 | `accept_481_records.rs` |
+| `--each` with no record | nothing in JSON, header in CSV | 1 | `accept_481_records.rs` |
 | `-s foo` (no `=`) | `Invalid --select format` | 4 | `test_select_without_equals_exits_4` |
 | Repeated `--select` name | `Duplicate --select name` | 4 | `test_select_duplicate_name_exits_4` |
 | `--url` with files | rejected, no stdout | 2 | `test_url_conflicts_with_files` |
@@ -627,10 +698,12 @@ Release binaries are built for 5 targets (CLAUDE.md). `PipeWriter` and tests use
 > [!question] OQ-CLI-011 Validation bypass with `-i` / `--explain`
 > `--explain` with `--select` moves the positional selector into `files` (the shift runs before the early return) so `--explain` then reports "requires a selector". For `-i` this is resolved by #408. Severity: low.
 
-> [!question] OQ-CLI-012 REPL banner is stale
+> [!note] OQ-CLI-012 REPL banner
+> Resolved by #478: the banner points to `:help`. Original finding:
 > The banner lists `:load, :url, :explain, :history, :help, :quit` but omits `:count` and `:tree`, which `:help` and README document partly (README mentions `:tree` only). `repl.rs` line 74.
 
-> [!question] OQ-CLI-013 README performance claims
+> [!note] OQ-CLI-013 README performance claims
+> Resolved by #479: unmeasured figures were removed. Original finding:
 > "10-50x faster" and "50-70% memory reduction" in the CLI README have no benchmark in this crate. Severity: low (docs).
 
 > [!question] OQ-CLI-014 Redirect limit and proxy behaviour are implicit

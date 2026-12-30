@@ -259,6 +259,12 @@ THE SYSTEM SHALL re-export from the crate root the document types, `DocumentInde
 **Source**: `crates/scrape-core/src/lib.rs`
 **Verified by**: doctests importing `scrape_core::{Building, DocumentImpl}`
 
+### FR-DOM-034: Cached positions of state attributes
+THE SYSTEM SHALL find the `id`, `class`, `lang`, `xml:lang`, `contenteditable` and `disabled` attributes of an element in constant time, whatever the number of its attributes, so that `:lang()` and the form states do not rescan attribute lists.
+**Priority**: should
+**Source**: `crates/scrape-core/src/dom/attributes.rs`
+**Verified by**: `dom/attributes.rs` unit test; `crates/scrape-core/tests/accept_state_scaling*.rs`
+
 ## 4. Non-Functional Requirements
 
 ### NFR-PERF-DOM-001: Contiguous storage

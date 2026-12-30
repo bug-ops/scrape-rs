@@ -13,9 +13,11 @@ env:
   CACHE_ON_FAILURE: false
   MISE_TASK_RUN_AUTO_INSTALL: "false"
 
+# A push run is never cancelled: release.yml publishes only after the run of the tagged commit succeeded.
+# Pushes get a group per commit, because a shared group keeps only one pending run.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Minimal permissions (principle of least privilege)
 permissions:
@@ -59,6 +61,9 @@ jobs:
               - 'tests/**'
               - 'benches/**'
               - 'fuzz/**'
+              # tests/skill.rs of scrape-cli reads the agent skill.
+              - 'skills/**'
+              - '.claude-plugin/**'
             python:
               - 'crates/scrape-py/**'
               - 'tests/shared/**'
@@ -264,6 +269,12 @@ jobs:
       - run: mise run test:rust-all
       - name: Build CLI with all features
         run: mise run build:cli
+      - name: Doc tests
+        if: matrix.os == 'ubuntu-latest'
+        run: mise run test:doc
+      - name: Build the packaged crates
+        if: matrix.os == 'ubuntu-latest'
+        run: mise run package
 
   # ==========================================================================
   # STAGE 2 (parallel): Bindings (run in parallel with Rust tests)
@@ -488,6 +499,14 @@ jobs:
         run: mise run wasm:lint
       - name: Build WASM
         run: mise run wasm:build
+      - name: Check bundle size
+        if: matrix.browser == 'chrome'
+        run: |
+          size=$(stat -c%s crates/scrape-wasm/pkg/scrape_wasm_bg.wasm)
+          echo "WASM bundle size: $size bytes"
+          if ((size > 1441792)); then
+            echo "::warning title=WASM bundle size::$size bytes is above the 1408 KiB target"
+          fi
       - name: Check type declarations
         if: matrix.browser == 'chrome'
         run: mise run wasm:check-dts

@@ -155,3 +155,14 @@ Gaps: `-0` with named text, `--timeout 0`, `--help` EXAMPLES block, `url`-less b
 | `Markup::parse_page(&Page, label)` | feature `url` | a `Soup` decoded by the table of [[spec]] FR-CLI-040, or `PageError` | `charset` when `Content-Type` holds a non-ASCII byte (#466) |
 | `Repl::new/with_fetch_config/load/run` | `run` gets a `BufRead` and `Write` | `run` returns after `:quit` or input end, flushing output; `load` keeps the old document on parse error and always returns `Ok` unless writing fails | invalid UTF-8 input is an `io::Error` returned to the caller |
 | `main` | none | exit code per [[spec]] FR-CLI-032 | exit codes of signals (SIGPIPE disposition left to Rust runtime default) |
+
+## Change gated-release-cli-records (2026-12-30)
+
+Decisions: record mode is its own run (`records.rs`), not flags read by the other modes; it uses no new `scrape-core` API; `--each` reuses `-s` with an `@ATTR` suffix; records are JSON lines or CSV only. `url` 2.x is an optional dependency of feature `url`. `--exclude` walks text in the CLI, because a core option would need parity in three bindings.
+
+| Item | Preconditions | Postconditions | Undefined behaviour |
+|---|---|---|---|
+| record-mode invocation | `--each`, at least one uniquely named field, `-o json` or `csv` | one record per match in document order, every field present; exit 0 with records, 1 without, 2 on selector, input or limit errors, 4 on invalid field definitions | none intended |
+| `--absolute-urls` | feature `url`, a run that prints an attribute | resolvable URL attributes are absolute, others as written; no user info of the base | resolution of `srcset` and of URLs inside markup (not done) |
+
+No new public library API.

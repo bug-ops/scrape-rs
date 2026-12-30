@@ -14,6 +14,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+SKILL_DIR="$PROJECT_ROOT/skills/scrape-cli"
 
 DRY_RUN=false
 VERSION_ARG=""
@@ -198,12 +199,55 @@ update_workspace_deps() {
     echo "Updated scrape-core and scrape-cli dependencies in: $file"
 }
 
+# Print SKILL.md with metadata.version of its frontmatter replaced; fail when there is none
+rewrite_skill_version() {
+    awk -v version="$2" '
+        NR == 1 && $0 == "---" { front = 1; print; next }
+        front && $0 == "---" { front = 0 }
+        front && /^[^[:space:]]/ { metadata = ($0 == "metadata:") }
+        front && metadata && /^  version:/ { $0 = "  version: \"" version "\""; found = 1 }
+        { print }
+        END { exit !found }
+    ' "$1"
+}
+
+# Run before any file is written, so that a failure leaves no half-bumped tree
+check_skill_versions() {
+    local manifest="$SKILL_DIR/.claude-plugin/plugin.json"
+    if ! grep -qs '"version"[[:space:]]*:' "$manifest"; then
+        echo "Error: no version field in $manifest"
+        exit 1
+    fi
+    if ! rewrite_skill_version "$SKILL_DIR/SKILL.md" "$1" >/dev/null; then
+        echo "Error: no metadata.version in $SKILL_DIR/SKILL.md"
+        exit 1
+    fi
+}
+
+# Update metadata.version of the agent skill
+update_skill_version() {
+    local file="$SKILL_DIR/SKILL.md"
+    local version="$1"
+
+    if $DRY_RUN; then
+        echo "[dry-run] Would update $file"
+        return
+    fi
+
+    local tmp
+    tmp=$(mktemp)
+    rewrite_skill_version "$file" "$version" >"$tmp"
+    cat "$tmp" >"$file"
+    rm -f "$tmp"
+    echo "Updated: $file"
+}
+
 # Update all lock files across ecosystems
 update_lockfiles() {
     if $DRY_RUN; then
         echo "[dry-run] Would update lock files:"
-        echo "  - Cargo.lock (cargo update)"
-        echo "  - fuzz/Cargo.lock (cargo update)"
+        echo "  - Cargo.lock (cargo update --workspace)"
+        echo "  - fuzz/Cargo.lock (cargo update --workspace)"
         echo "  - crates/scrape-py/uv.lock (uv lock)"
         echo "  - crates/scrape-node/pnpm-lock.yaml (pnpm install --lockfile-only)"
         echo "  - crates/scrape-wasm/pnpm-lock.yaml (pnpm install --lockfile-only)"
@@ -215,10 +259,11 @@ update_lockfiles() {
 
     # Rust
     if command -v cargo &> /dev/null; then
-        (cd "$PROJECT_ROOT" && cargo update --quiet)
+        # --workspace: a plain update would also upgrade every third-party dependency.
+        (cd "$PROJECT_ROOT" && cargo update --workspace --quiet)
         echo "Updated: Cargo.lock"
         # The fuzz package is a workspace of its own and depends on scrape-core by path.
-        cargo update --quiet --manifest-path "$PROJECT_ROOT/fuzz/Cargo.toml"
+        cargo update --workspace --quiet --manifest-path "$PROJECT_ROOT/fuzz/Cargo.toml"
         echo "Updated: fuzz/Cargo.lock"
     else
         echo "Warning: cargo not found, skipping Cargo.lock"
@@ -258,6 +303,8 @@ main() {
     echo "New version: $new_version"
     echo ""
 
+    check_skill_versions "$new_version"
+
     if $DRY_RUN; then
         echo "=== Dry Run Mode ==="
         echo ""
@@ -286,6 +333,10 @@ main() {
         done
     fi
 
+    # Update the agent skill and its plugin manifest
+    update_skill_version "$new_version"
+    update_package_json "$SKILL_DIR/.claude-plugin/plugin.json" "$new_version"
+
     # Update lock files
     update_lockfiles
 
@@ -295,9 +346,10 @@ main() {
     echo "Next steps:"
     echo "  1. Review changes: git diff"
     echo "  2. Update CHANGELOG.md"
-    echo "  3. Commit: git commit -am 'chore(release): $new_version'"
-    echo "  4. Tag: git tag v$new_version"
-    echo "  5. Push: git push && git push --tags"
+    echo "  3. Commit on a release branch: git commit -am 'chore(release): $new_version'"
+    echo "  4. Open a pull request and merge it"
+    echo "  5. Tag that commit on main: git tag v$new_version <commit>"
+    echo "  6. Push the tag: git push origin v$new_version"
 }
 
 main

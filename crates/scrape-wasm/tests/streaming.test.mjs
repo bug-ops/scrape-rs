@@ -158,6 +158,20 @@ describe("StreamingSoup errors", () => {
 			'<div id="a&amp;b"><b>t&lt;c&gt;</div><u></u>y',
 		);
 	});
+
+	it("refuses to edit an element without an end tag", () => {
+		const removing = new StreamingSoup();
+		removing.onElement("li", (el) => el.remove());
+		assert.throws(
+			() => removing.write(Buffer.from("<ul><li>a<li>b</ul>")),
+			/<li>/,
+		);
+
+		const appending = new StreamingSoup();
+		appending.onElement("p", (el) => el.append("x"));
+		appending.write(Buffer.from("<p>a"));
+		assert.throws(() => appending.end(), /<p>/);
+	});
 });
 
 describe("StreamingSoup method wrappers", () => {

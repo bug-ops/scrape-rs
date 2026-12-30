@@ -1,5 +1,7 @@
 //! Streaming element wrapper for `lol_html` Element.
 
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
 use super::{
     StreamingFailure, attribute_value,
     detached::{DetachedElement, Edit, Placement},
@@ -24,6 +26,23 @@ impl From<ContentType> for lol_html::html_content::ContentType {
     }
 }
 
+/// The names of the elements with an edit that still waits for their own end tag, innermost last.
+#[derive(Debug, Clone, Default)]
+pub(super) struct PendingEndTags(Arc<Mutex<Vec<String>>>);
+
+impl PendingEndTags {
+    fn lock(&self) -> MutexGuard<'_, Vec<String>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Fails if an edited element never got its end tag, naming the innermost one.
+    pub(super) fn check(&self) -> Result<()> {
+        self.lock()
+            .last()
+            .map_or(Ok(()), |tag_name| Err(Error::MissingEndTag { tag_name: tag_name.clone() }))
+    }
+}
+
 /// Wrapper around `lol_html`'s Element type providing safe, ergonomic API.
 ///
 /// This type wraps `lol_html`'s `Element` to provide a stable API that is
@@ -33,33 +52,78 @@ impl From<ContentType> for lol_html::html_content::ContentType {
 ///
 /// The stream does not infer optional end tags. A non-void element written without its own, such
 /// as `<p>x` or an `<li>` followed by the next one, stays open until the end tag of an enclosing
-/// element closes it or the input ends. Everything up to there counts as its content, so
-/// [`set_inner_content`](Self::set_inner_content), [`replace`](Self::replace) and
-/// [`remove`](Self::remove) drop the following siblings too.
+/// element closes it or the input ends, so everything up to there counts as its content.
 ///
-/// Nothing tells the caller that this happened, and edits of the end of the element behave as
-/// follows:
+/// [`append`](Self::append), [`after`](Self::after),
+/// [`set_inner_content`](Self::set_inner_content), [`replace`](Self::replace),
+/// [`remove`](Self::remove) and [`remove_and_keep_content`](Self::remove_and_keep_content) need
+/// the end tag of the element. If it has none, the stream fails with
+/// [`Error::MissingEndTag`]: the [`write`](crate::StreamingSoup::write) that reads an enclosing
+/// end tag returns it, or [`end`](crate::StreamingSoup::end) does if the input ends first.
+/// Discard the output of such a stream, which is incomplete.
 ///
-/// - at the end of the input, [`append`](Self::append) and [`after`](Self::after) content is lost;
-/// - at an enclosing end tag, `append` content is written before that tag and `after` content
-///   behind it, and `replace`, `remove` and
-///   [`remove_and_keep_content`](Self::remove_and_keep_content) delete that tag;
-/// - one end tag makes these changes for one element only: the outermost one it closes, its own
-///   element included, that was edited with `append`, `after`, `replace`, `remove` or
-///   `remove_and_keep_content`. Those of the elements inside it are dropped. Other edits of an
-///   outer element, such as `set_attribute`, `prepend` or `set_inner_content`, do not count.
+/// [`before`](Self::before), [`prepend`](Self::prepend) and attribute edits need no end tag. Void
+/// elements such as `<br>` and `<img>` and self-closing SVG and `MathML` elements have no content,
+/// so every edit of them works.
 ///
-/// [`before`](Self::before) and [`prepend`](Self::prepend) are not affected. Void elements such
-/// as `<br>` and `<img>` have no content, so none of this applies to them.
+/// Only the names of the tags are compared. An element that HTML closed before its literal end tag
+/// is not detected: a browser ends the paragraph of `<p>x<div>keep</div></p>z` at `<div>`, yet
+/// removing `p` removes the `div` too, without an error.
+///
+/// ```
+/// use scrape_core::{Error, StreamingSoup};
+///
+/// let mut streaming = StreamingSoup::new();
+/// streaming.on_element("li", |el| {
+///     el.remove();
+///     Ok(())
+/// })?;
+///
+/// let error = streaming.start().write(b"<ul><li>a<li>b</ul>").unwrap_err();
+/// assert!(matches!(error, Error::MissingEndTag { tag_name } if tag_name == "li"));
+/// # Ok::<(), scrape_core::Error>(())
+/// ```
 pub struct StreamingElement<'r, 's, 'e> {
     inner: &'e mut lol_html::send::Element<'r, 's>,
+    pending_end_tags: &'e PendingEndTags,
+    /// Whether an edit of this element already waits for its end tag.
+    awaits_end_tag: bool,
 }
 
 impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// Creates a new `StreamingElement` from a mutable reference to `lol_html`'s Element.
     #[must_use]
-    pub(crate) fn new(element: &'e mut lol_html::send::Element<'r, 's>) -> Self {
-        Self { inner: element }
+    pub(super) fn new(
+        element: &'e mut lol_html::send::Element<'r, 's>,
+        pending_end_tags: &'e PendingEndTags,
+    ) -> Self {
+        Self { inner: element, pending_end_tags, awaits_end_tag: false }
+    }
+
+    /// Makes the stream fail unless the element is closed by an end tag of its own name.
+    ///
+    /// An element without content has no end tag handlers and is left alone.
+    fn require_end_tag(&mut self) {
+        if self.awaits_end_tag {
+            return;
+        }
+        let tag_name = self.inner.tag_name();
+        let Some(end_tag_handlers) = self.inner.end_tag_handlers() else {
+            return;
+        };
+        self.awaits_end_tag = true;
+        self.pending_end_tags.lock().push(tag_name.clone());
+        let pending_end_tags = self.pending_end_tags.clone();
+        end_tag_handlers.push(Box::new(move |end_tag| {
+            // Handlers run innermost first, so the last name is the one of this element.
+            pending_end_tags.lock().pop();
+            // `lol_html` also runs this on the end tag of an ancestor that closes the element.
+            if end_tag.name() == tag_name {
+                Ok(())
+            } else {
+                Err(Error::MissingEndTag { tag_name }.into())
+            }
+        }));
     }
 
     /// Returns an owned copy of this element that records the edits made to it.
@@ -217,6 +281,7 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// element.after("<p>After</p>", ContentType::Html);
     /// ```
     pub fn after(&mut self, content: &str, content_type: ContentType) {
+        self.require_end_tag();
         self.inner.after(content, content_type.into());
     }
 
@@ -241,6 +306,7 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// element.append("<span>Last</span>", ContentType::Html);
     /// ```
     pub fn append(&mut self, content: &str, content_type: ContentType) {
+        self.require_end_tag();
         self.inner.append(content, content_type.into());
     }
 
@@ -254,6 +320,7 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// element.set_inner_content("<p>New content</p>", ContentType::Html);
     /// ```
     pub fn set_inner_content(&mut self, content: &str, content_type: ContentType) {
+        self.require_end_tag();
         self.inner.set_inner_content(content, content_type.into());
     }
 
@@ -267,6 +334,7 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// element.replace("<div>Replacement</div>", ContentType::Html);
     /// ```
     pub fn replace(&mut self, content: &str, content_type: ContentType) {
+        self.require_end_tag();
         self.inner.replace(content, content_type.into());
     }
 
@@ -280,6 +348,7 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// element.remove();
     /// ```
     pub fn remove(&mut self) {
+        self.require_end_tag();
         self.inner.remove();
     }
 
@@ -296,6 +365,7 @@ impl<'r, 's, 'e> StreamingElement<'r, 's, 'e> {
     /// element.remove_and_keep_content();
     /// ```
     pub fn remove_and_keep_content(&mut self) {
+        self.require_end_tag();
         self.inner.remove_and_keep_content();
     }
 }

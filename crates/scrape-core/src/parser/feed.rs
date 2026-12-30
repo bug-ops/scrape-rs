@@ -30,6 +30,8 @@ const MIN_PIECE: usize = 8;
 const BLOCK: usize = 64 * 1024;
 /// Longest tag whose `<` need not end a piece.
 const SHORT_TAG: usize = 32;
+/// Opens a section of text in SVG and `MathML` content.
+const CDATA_OPEN: &str = "<![CDATA[";
 
 /// Parses `html` into `sink`, as a whole document or as the content of `context`.
 ///
@@ -51,13 +53,21 @@ pub(super) fn feed(sink: DocBuilderSink, html: &str, context: Option<QualName>) 
     let options = TokenizerOpts { initial_state, discard_bom: false, ..TokenizerOpts::default() };
     let mut feeder = Feeder {
         html,
-        tokenizer: Tokenizer::new(Watched { tree, emitted: Cell::new(Emitted::Nothing) }, options),
+        tokenizer: Tokenizer::new(
+            Watched {
+                tree,
+                emitted: Cell::new(Emitted::Nothing),
+                in_foreign_content: Cell::new(false),
+            },
+            options,
+        ),
         queue: BufferQueue::default(),
         max_attributes,
         piece: max_attributes.saturating_mul(2).clamp(MIN_PIECE, MAX_PIECE),
         // A tag no longer than this cannot pass the limit, as an attribute takes two bytes.
         short_tag: max_attributes.saturating_mul(2).min(SHORT_TAG),
         construct: None,
+        cdata_end: 0,
     };
     if feeder.run().is_continue() {
         feeder.tokenizer.end();
@@ -73,6 +83,8 @@ struct Feeder<'a> {
     piece: usize,
     short_tag: usize,
     construct: Option<Construct>,
+    /// End of the last CDATA section found, up to which a `<` is text.
+    cdata_end: usize,
 }
 
 impl Feeder<'_> {
@@ -149,6 +161,15 @@ impl Feeder<'_> {
             tree.sink.exceed_attributes(line_at(self.html, offset));
             return ControlFlow::Break(());
         }
+        // A NUL in a CDATA section brings a token, after which a `<` would open a construct.
+        if self.tokenizer.sink.in_foreign_content.take()
+            && let Some(open) = &self.construct
+            && self.html[open.start..].starts_with(CDATA_OPEN)
+        {
+            let text = open.start + CDATA_OPEN.len();
+            self.cdata_end =
+                self.html[text..].find("]]>").map_or(self.html.len(), |offset| text + offset);
+        }
         if tree.sink.wants_release() {
             let live = LiveHandles::default();
             tree.trace_handles(&live);
@@ -159,6 +180,8 @@ impl Feeder<'_> {
     }
 
     /// Remembers the first `<` that no token has followed, after `html[at..end]` was fed.
+    ///
+    /// A `<` in a CDATA section is text and is not remembered.
     fn track_construct(&mut self, at: usize, end: usize) {
         let closed = self.tokenizer.sink.emitted.get() != Emitted::Nothing
             // `</>` ends itself, though no token follows it.
@@ -166,7 +189,7 @@ impl Feeder<'_> {
                 end >= open.start + 3 && self.html[open.start..].starts_with("</>")
             });
         if closed || self.construct.is_none() {
-            let ends_with_lt = self.html[at..end].ends_with('<');
+            let ends_with_lt = end > self.cdata_end && self.html[at..end].ends_with('<');
             self.construct = ends_with_lt.then(|| Construct::new(self.html, end - 1));
         }
     }
@@ -187,6 +210,9 @@ enum Emitted {
 struct Watched {
     tree: TreeBuilder<SinkHandle, DocBuilderSink>,
     emitted: Cell<Emitted>,
+    /// Set when the tokenizer, at a `<!`, learns that it is in SVG or `MathML` content, where
+    /// `<![CDATA[` opens a section.
+    in_foreign_content: Cell<bool>,
 }
 
 impl TokenSink for Watched {
@@ -211,8 +237,13 @@ impl TokenSink for Watched {
         self.tree.end();
     }
 
+    // `html5ever` asks this only in the markup declaration open state.
     fn adjusted_current_node_present_but_not_in_html_namespace(&self) -> bool {
-        self.tree.adjusted_current_node_present_but_not_in_html_namespace()
+        let foreign = self.tree.adjusted_current_node_present_but_not_in_html_namespace();
+        if foreign {
+            self.in_foreign_content.set(true);
+        }
+        foreign
     }
 }
 

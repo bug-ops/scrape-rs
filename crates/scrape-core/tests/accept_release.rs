@@ -96,7 +96,7 @@ fn test_node_package_publishes_the_two_new_platforms() {
 /// User decision D1
 #[test]
 fn test_wasm_size_budget_is_1408_kib() {
-    for file in [".github/workflows/release.yml", "crates/scrape-wasm/scripts/analyze-size.sh"] {
+    for file in [".github/workflows/ci.yml", "crates/scrape-wasm/scripts/analyze-size.sh"] {
         assert!(read(file).contains("1441792"), "{file}");
     }
 }

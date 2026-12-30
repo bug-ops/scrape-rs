@@ -26,7 +26,7 @@ use super::{
     compiled::nested_selectors,
     error::{QueryError, QueryResult},
     filter::lists_class,
-    matcher::{Matcher, has_combinator},
+    matcher::{Matcher, names_another_type, needs_matcher_for_one},
     pseudo::{NonTSPseudoClass, is_link},
 };
 use crate::{
@@ -693,9 +693,11 @@ pub fn matches_selector(
     id: NodeId,
     selectors: &SelectorList<ScrapeSelector>,
 ) -> bool {
-    // A matcher allocates, which a selector without combinators has no use for.
-    if selectors.slice().iter().any(has_combinator) {
-        Matcher::new(doc, selectors, Some(id)).matches(id)
+    // A matcher allocates, which a selector that one walk answers has no use for.
+    if selectors.slice().iter().any(needs_matcher_for_one) {
+        let element = ElementWrapper::new(doc, id);
+        selectors.slice().iter().any(|selector| !names_another_type(selector, element))
+            && Matcher::new(doc, selectors, Some(id)).matches(id)
     } else {
         matches_selector_with_caches(doc, id, selectors, Some(id), &mut SelectorCaches::default())
     }

@@ -7,9 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Breaking Changes
+
+- Streaming edits `append`, `after`, `set_inner_content`, `replace`, `remove` and `remove_and_keep_content` on an element without its own end tag fail with `MissingEndTag`, in all bindings (#PR)
+- CLI: line breaks are escaped in labelled text output, also in pipes (#PR)
+
+### Security
+
+- `:has()`, `of S`, `:lang()` and form state selectors no longer take quadratic time within one query (#PR)
+- CLI: bidirectional control characters are escaped on a terminal, and `--escape-formulas` neutralizes spreadsheet formulas in CSV (#PR)
+
+### Added
+
+- CLI: `--each` record extraction, `--limit`, `--json-keys`, `--exclude`, `--absolute-urls`, `--base-url` and `--error-format json` (#PR)
+- An agent skill that teaches data extraction with the `scrape` CLI (#PR)
+
+### Changed
+
+- Releases publish only after CI of the tagged commit succeeds, and wheels are built with the locked maturin version and checked on core and lockfile changes (#PR)
+- Release binaries are linked with Zig 0.17.1 (#PR)
+
+### Fixed
+
+- A document is no longer rejected for text in an SVG or MathML CDATA section after a NUL byte (#PR)
+- CLI: `--url` ignores a `charset` inside a quoted `Content-Type` parameter, and interactive mode no longer offers `:url` in builds without it (#PR)
+- `bump-version.sh` no longer upgrades unrelated dependencies (#PR)
+
 ### Documentation
 
 - Draft specs for a `scrape` CLI agent skill and scoped record extraction (#486)
+- Removed unmeasured performance claims and corrected stale Rust doc comments (#PR)
 
 ## [0.4.0] - 2026-12-29
 

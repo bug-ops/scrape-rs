@@ -236,7 +236,8 @@ impl Repl {
     /// The loaded document; says so on `out` when there is none.
     fn loaded(&self, out: &mut impl Write) -> io::Result<Option<&Soup>> {
         if self.soup.is_none() {
-            writeln!(out, "No HTML loaded. Use :load or :url first.")?;
+            let commands = if cfg!(feature = "url") { ":load or :url" } else { ":load" };
+            writeln!(out, "No HTML loaded. Use {commands} first.")?;
         }
         Ok(self.soup.as_ref())
     }
@@ -309,10 +310,7 @@ impl Default for Repl {
 
 fn print_banner(out: &mut impl Write) -> io::Result<()> {
     writeln!(out, "scrape-rs interactive mode")?;
-    writeln!(
-        out,
-        "Commands: :load <file>, :url <url>, :explain <selector>, :history, :help, :quit"
-    )?;
+    writeln!(out, "Type :help for the list of commands.")?;
     writeln!(out)
 }
 
@@ -320,9 +318,13 @@ fn print_help(out: &mut impl Write) -> io::Result<()> {
     writeln!(
         out,
         "Commands:
-  :load <file>      Load HTML from file
-  :url <url>        Fetch and load HTML from URL
-  :explain <sel>    Explain a CSS selector
+  :load <file>      Load HTML from file"
+    )?;
+    #[cfg(feature = "url")]
+    writeln!(out, "  :url <url>        Fetch and load HTML from URL")?;
+    writeln!(
+        out,
+        "  :explain <sel>    Explain a CSS selector
   :count <sel>      Count matches for selector
   :tree             Show DOM tree structure
   :history          Show command history

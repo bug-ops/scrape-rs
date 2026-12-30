@@ -5,7 +5,24 @@ use std::io::{self, Write};
 use serde::{Serialize, Serializer};
 
 use super::{Output, OutputContext, Results};
-use crate::terminal::{Notation, TerminalWriter};
+use crate::terminal::{Controls, Notation, TerminalWriter};
+
+/// Writes `document` and a newline, indented if `pretty`.
+pub(super) fn write_line(
+    writer: &mut dyn Write,
+    document: &impl Serialize,
+    pretty: bool,
+    controls: Controls,
+) -> io::Result<()> {
+    // `serde_json` escapes C0 itself but leaves DEL, C1 and the bidirectional controls as they are.
+    let json = TerminalWriter::new(&mut *writer, controls, Notation::Json);
+    if pretty {
+        serde_json::to_writer_pretty(json, document)?;
+    } else {
+        serde_json::to_writer(json, document)?;
+    }
+    writeln!(writer)
+}
 
 /// JSON output formatter.
 ///
@@ -42,23 +59,13 @@ impl JsonOutput {
         results: impl Serialize,
         context: &OutputContext<'_>,
     ) -> io::Result<()> {
-        // `serde_json` escapes C0 itself but leaves DEL and C1 as they are.
-        let json = TerminalWriter::new(&mut *writer, context.controls, Notation::Json);
         match context.filename {
-            Some(file) => self.write_json(json, &FileDocument { file, results }),
-            None => self.write_json(json, &results),
-        }?;
-
-        writeln!(writer)
-    }
-
-    fn write_json(&self, writer: impl Write, document: &impl Serialize) -> io::Result<()> {
-        if self.pretty {
-            serde_json::to_writer_pretty(writer, document)?;
-        } else {
-            serde_json::to_writer(writer, document)?;
+            Some(file) => {
+                let document = FileDocument { file, results };
+                write_line(writer, &document, self.pretty, context.controls)
+            }
+            None => write_line(writer, &results, self.pretty, context.controls),
         }
-        Ok(())
     }
 }
 
@@ -105,9 +112,15 @@ mod tests {
         let soup = Soup::parse("<a title=\"t\" href=\"/page\">Link</a>");
         let link = soup.find("a").unwrap().unwrap();
         let results = [Extraction::Element(Element {
-            attrs: Some(OrderedAttributes(link.attrs().unwrap().clone())),
-            html: "<a></a>".into(),
-            text: Some("Link".into()),
+            attrs: Some(OrderedAttributes(
+                link.attrs()
+                    .unwrap()
+                    .iter()
+                    .map(|(name, value)| (name.into(), value.into()))
+                    .collect(),
+            )),
+            html: Some("<a></a>".into()),
+            text: Some(Some("Link".into())),
         })];
 
         assert_eq!(
@@ -119,8 +132,9 @@ mod tests {
 
     #[test]
     fn test_an_element_is_an_object_and_a_missing_value_is_null() {
-        let element =
-            |attrs| Extraction::Element(Element { attrs, html: "<p>h</p>".into(), text: None });
+        let element = |attrs| {
+            Extraction::Element(Element { attrs, html: Some("<p>h</p>".into()), text: Some(None) })
+        };
 
         assert_eq!(
             single(&[element(Some(OrderedAttributes::default())), element(None), missing()], None),

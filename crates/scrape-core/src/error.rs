@@ -33,6 +33,25 @@ pub enum Error {
         message: String,
     },
 
+    /// A streaming edit needed the end tag of an element that has none of its own.
+    ///
+    /// [`append`](crate::StreamingElement::append), `after`, `set_inner_content`, `replace`,
+    /// `remove` and `remove_and_keep_content` report it when an end tag of another name closes the
+    /// element or the input ends inside it, see
+    /// [elements without an end tag](crate::StreamingElement#elements-without-an-end-tag). The
+    /// stream is unusable then, and the output it produced is incomplete.
+    ///
+    /// Only the names of the tags are compared, so an element that HTML closed before its literal
+    /// end tag is not detected. Nothing is checked after a switch to
+    /// [pass-through](crate::streaming::MemoryLimitAction::PassThrough), where
+    /// [`StreamingStats::passed_through`](crate::StreamingStats::passed_through) is the only sign.
+    #[cfg(feature = "streaming")]
+    #[error("cannot edit <{tag_name}>: the element has no end tag of its own")]
+    MissingEndTag {
+        /// The tag name of the edited element, lowercased.
+        tag_name: String,
+    },
+
     /// An error that a streaming handler reports.
     #[cfg(feature = "streaming")]
     #[error("handler error: {message}")]
